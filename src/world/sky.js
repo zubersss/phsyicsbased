@@ -1,0 +1,99 @@
+// Sun, sky and weather. Clouds live on a simulated map that wind pushes, storms charge and blades cut;
+// everything else (shadows, rain, god rays, how villagers feel) reads from that same map.
+import * as THREE from 'three';
+import { clamp, lerp, smooth, damp, lin, V3, fbm, TAU } from '../core/util.js';
+import { volumeNoise } from '../render/textures.js';
+
+// top, mid, horizon, sun, fog near, fog far, ambient sky, ambient ground; then density, base, falloff, max; grade
+const P = (a, f, g) => ({ c: a.map(h => lin(h)), f, g });
+const PAL = [
+  { // Amberwood: lavender haze behind orange canopies
+    day: P(['#4f8fc8', '#a8cbd8', '#f4e2b4', '#ffcf8c', '#8b84b4', '#c9bfda', '#8d92cc', '#6a5a34'], [0.0066, 16, 0.010, 0.93], [1.08, 0.36]),
+    dusk: P(['#4a4f8c', '#d08a86', '#ffc874', '#ffb45c', '#84689c', '#eab08c', '#8a80c0', '#6e5230'], [0.0066, 16, 0.010, 0.95], [1.1, 0.38]),
+  },
+  { // Emberstone: teal sky, cream light, orange rock
+    day: P(['#2f7f86', '#8fc4a6', '#fbeeb4', '#ffd08c', '#6fa69c', '#efe2ac', '#78a8b4', '#8c5a34'], [0.0032, 14, 0.012, 0.9], [1.1, 0.38]),
+    dusk: P(['#215a68', '#dc9a5c', '#ffd05c', '#ffb052', '#a87468', '#f2ae62', '#6f8ca8', '#8a4a2c'], [0.0036, 14, 0.012, 0.92], [1.14, 0.4]),
+  },
+  { // Cinder Shore: always a little on fire
+    day: P(['#3c7280', '#d8a878', '#ffdc74', '#ffcf80', '#6f7c8a', '#f0bc74', '#7c92ac', '#7c4c34'], [0.0050, 8, 0.013, 0.93], [1.2, 0.38]),
+    dusk: P(['#7a2c48', '#e4582e', '#ffb440', '#ff8a38', '#8c2a4c', '#ff7434', '#a4588c', '#7a2c30'], [0.0056, 8, 0.012, 0.95], [1.24, 0.42]),
+  },
+  { // Moonveil: thin blue air
+    day: P(['#2468a8', '#84bcdc', '#e6f2f6', '#fff0d2', '#7ea6d0', '#dcecf6', '#86aee0', '#8fa4c4'], [0.0046, 36, 0.010, 0.92], [1.08, 0.3]),
+    dusk: P(['#343c80', '#a87cb8', '#ffc4b4', '#ffba94', '#7472b8', '#f0b4c0', '#8488d0', '#7c78a8'], [0.0050, 36, 0.010, 0.94], [1.12, 0.32]),
+  },
+];
+const NIGHT = P(['#070d28', '#14254e', '#2c4c78', '#8fb4ff', '#142040', '#2a4570', '#3c5a9c', '#1a2238'], [0.0050, 14, 0.012, 0.92], [1.05, 0.3]);
+const STORM = ['#2c3844', '#465460', '#6c7a80', '#93a4b4', '#465462', '#66757e', '#5c6c80', '#33383a'].map(h => lin(h));
+const N = 128, SIZE = 2600; export const CLOUD_BASE = 235, CLOUD_TOP = 365;
+
+export class Sky {
+  constructor(shared, fields, clock) {
+    this.u = shared.uniforms; this.fields = fields; this.clock = clock; this.hour = 16.4; this.dayLen = 720; this.cover = 0.46; this.scrub = 0;
+    const n = N * N; this.d = new Float32Array(n); this.ch = new Float32Array(n); this.cut = new Float32Array(n); this.b = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]; this.base = new Float32Array(n);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const wrap = (X, Y) => fbm(X * 0.062, Y * 0.062, 4) * 0.5 + 0.5, u = x / N, v = y / N; this.base[y * N + x] = lerp(lerp(wrap(x, y), wrap(x - N, y), smooth(0.75, 1, u)), lerp(wrap(x, y - N), wrap(x - N, y - N), smooth(0.75, 1, u)), smooth(0.75, 1, v)); }
+    this.off = [0, 0]; this.data = new Uint8Array(n * 4); const t = this.tex = new THREE.DataTexture(this.data, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter;
+    this.flash = 0; this.flashDir = V3(0, 1, 0); this.rain = 0; this.storm = 0; this.strikeT = 3; this.w = [1, 0, 0, 0]; this.day = 1; this.night = 0; this.cur = P(PAL[0].day.c.map(() => '#000000'), [0, 0, 0, 0], [1, 0]);
+    const v = () => ({ value: V3() }); Object.assign(this.u, { uSunDir: v(), uSunCol: v(), uKeyDir: v(), uKeyCol: v(), uSkyTop: v(), uSkyMid: v(), uSkyHor: v(), uFogA: v(), uFogB: v(), uAmbSky: v(), uAmbGnd: v(), uFogP: { value: new THREE.Vector4() }, uNight: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 }, uFlashDir: { value: this.flashDir }, uAurora: { value: 0 }, tCloudMap: { value: t }, uCloud: { value: V3(SIZE, CLOUD_BASE, CLOUD_TOP) }, uCloudT: { value: 0 }, tVol: { value: volumeNoise() }, uFlood: { value: 0 } });
+    for (let i = 0; i < n; i++) this.d[i] = this.target(i); this.upload();
+  }
+  target(i) { const x = i % N, y = i / N | 0, q = this.base[((y - Math.round(this.off[1]) % N + N * 4) % N) * N + (x - Math.round(this.off[0]) % N + N * 4) % N]; return smooth(1 - this.cover - 0.13, 1 - this.cover + 0.22, q) * 0.86; }
+  ci(x, z) { const a = (((x / SIZE + 0.5) * N | 0) % N + N) % N, b = (((z / SIZE + 0.5) * N | 0) % N + N) % N; return b * N + a; }
+  /** Rain intensity falling on a point. */
+  rainAt(x, z) { const i = this.ci(x, z); return smooth(0.32, 0.8, this.ch[i]) * clamp(this.d[i] * 1.4); }
+  coverAt(x, z) { return this.d[this.ci(x, z)]; }
+  disc(x, z, r, fn) { const c = SIZE / N, k = Math.ceil(r / c); for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) { const d = Math.hypot(i, j) * c; if (d < r) fn(this.ci(x + i * c, z + j * c), 1 - d / r, i, j); } }
+  /** Feed a storm: thicker, darker, charged. */
+  charge(x, z, r, a) { this.disc(x, z, r, (i, f) => { this.ch[i] = Math.min(1.15, this.ch[i] + a * f); this.d[i] = Math.min(1.1, this.d[i] + a * f * 1.3); this.cut[i] *= 1 - f * 0.5; }); }
+  /** Open the sky. */
+  clear(x, z, r, a) { this.disc(x, z, r, (i, f) => { const k = Math.min(1, a * f * 2.2); this.cut[i] = Math.max(this.cut[i], k); this.d[i] *= 1 - k; this.ch[i] *= 1 - k; }); }
+  /** Split the clouds along a line, folding the cut material into two banks. */
+  slice(x, z, dx, dz, len, w) {
+    for (let t = -len; t <= len; t += 9) for (let s = -w * 2.6; s <= w * 2.6; s += 9) { const e = 1 - smooth(len * 0.75, len, Math.abs(t)), i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s), a = Math.abs(s) / (w * (0.35 + 0.65 * e)); if (a < 1) { this.cut[i] = Math.max(this.cut[i], 1.6 * e); this.d[i] *= 1 - e; this.ch[i] *= 1 - e; } else if (a < 2) this.d[i] = Math.min(1, this.d[i] + 0.1 * e); }
+  }
+  /** Where a ray meets the cloud deck. */
+  aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (CLOUD_BASE + 40 - o.y) / d.y); return V3(o.x + d.x * t, CLOUD_BASE + 20, o.z + d.z * t); }
+  strikeFlash(dir, k = 1) { this.flash = Math.max(this.flash, k); this.flashDir.copy(dir).normalize(); }
+
+  tick(dt, sim) {
+    const cdt = dt * this.clock.rate; this.hour = (this.hour + cdt * 24 / this.dayLen + this.scrub * dt + 48) % 24; this.u.uCloudT.value += cdt * (1 + Math.abs(this.scrub) * 90);
+    // --- cloud map: advect, relax toward the weather, decay charge
+    this.acc = (this.acc || 0) + dt; if (this.acc > 0.045) {
+      const h = this.acc * Math.sign(this.clock.rate || 1) * (this.clock.rate === 0 ? 0 : 1) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
+      this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const i = y * N + x; let vx = gx, vz = gz;
+        for (const f of F) { let px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
+        const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N, bl = s => (s[a + p] * (1 - fx) + s[a + q] * fx) * (1 - fz) + (s[b2 + p] * (1 - fx) + s[b2 + q] * fx) * fz;
+        const cut = bl(this.cut) * heal, ch = bl(this.ch) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(this.target(i), Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(bl(this.d), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
+      }
+      this.b = [this.d, this.ch, this.cut]; this.d = A; this.ch = B; this.cut = C; this.upload();
+    }
+    // --- storm behaviour near the player
+    const pl = sim.focus; this.storm = damp(this.storm, smooth(0.2, 0.75, this.ch[this.ci(pl.x, pl.z)]), 0.7, dt); this.rain = damp(this.rain, this.rainAt(pl.x, pl.z), 1, dt);
+    this.fields.windTarget.set(this.windBase.x, 0, this.windBase.z).multiplyScalar(1 + this.storm * 2.6); this.strikeT -= dt * this.clock.rate;
+    if (this.strikeT < 0) { this.strikeT = 1.2 + Math.random() * 5; for (let k = 0; k < 14; k++) { const a = Math.random() * TAU, r = 30 + Math.random() * 190, x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r; if (this.ch[this.ci(x, z)] > 0.62 && Math.random() < 0.55) { sim.lightningFromSky(x, z); break; } } }
+    this.flash *= Math.exp(-dt * 7); if (this.flash > 0.12 && Math.random() < dt * 14) this.flash *= 1.7;
+    this.u.uFlood.value = sim.terrain.flood = damp(sim.terrain.flood || 0, 0.55 * this.rain, 0.05, dt);
+  }
+  windBase = V3(2.2, 0, 1.1);
+  upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
+
+  /** Blend palettes by where the camera is, what time it is and what the weather is doing. */
+  look(biome, dt, R) {
+    const u = this.u, k = dt > 0 ? 1 - Math.exp(-dt * 1.1) : 1; for (let i = 0; i < 4; i++) this.w[i] = lerp(this.w[i], biome[i], k);
+    const a = (this.hour - 6.4) / 12.9 * Math.PI, el = Math.sin(a) * 0.80, az = Math.cos(a), sd = u.uSunDir.value.set(az * 0.9, el, 0.42 - 0.2 * Math.sin(a)).normalize(); sd.y = Math.max(sd.y, -0.8);
+    const e = sd.y, dayK = smooth(0.14, 0.52, e), night = smooth(0.02, -0.2, e), st = this.storm; this.day = smooth(-0.05, 0.12, e); this.night = night;
+    const o = this.cur; for (let i = 0; i < 8; i++) { const c = o.c[i].set(0, 0, 0); for (let b = 0; b < 4; b++) { const p = PAL[b]; c.addScaledVector(p.dusk.c[i], this.w[b] * (1 - dayK)).addScaledVector(p.day.c[i], this.w[b] * dayK); } c.lerp(NIGHT.c[i], night); }
+    for (let i = 0; i < 4; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.f[i], PAL[b].day.f[i], dayK); o.f[i] = lerp(v, NIGHT.f[i], night * (i === 1 ? 0 : 1)); } for (let i = 0; i < 2; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.g[i], PAL[b].day.g[i], dayK); o.g[i] = lerp(v, NIGHT.g[i], night); }
+    const sk = st * 0.86, dim = lerp(1, 0.13, night); for (const i of [0, 1, 2, 4, 5, 6, 7]) o.c[i].lerp(this._t ? this._t.copy(STORM[i]).multiplyScalar(dim) : (this._t = V3().copy(STORM[i])).multiplyScalar(dim), sk);
+    u.uSkyTop.value.copy(o.c[0]).multiplyScalar(1.0); u.uSkyMid.value.copy(o.c[1]).multiplyScalar(0.92); u.uSkyHor.value.copy(o.c[2]).multiplyScalar(0.92); u.uFogA.value.copy(o.c[4]).multiplyScalar(0.6); u.uFogB.value.copy(o.c[5]).multiplyScalar(0.7); u.uAmbSky.value.copy(o.c[6]).multiplyScalar(lerp(0.80, 0.82, night)); u.uAmbGnd.value.copy(o.c[7]).multiplyScalar(0.55);
+    u.uFogP.value.set(o.f[0] * (1 + st * 1.2), o.f[1], o.f[2], Math.min(0.97, o.f[3] + st * 0.03));
+    const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
+    if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
+    u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash; u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
+    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.005, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1.0, 1.75, night);
+    c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.62); c.uTintH.value.set(1.03, 1, 0.95);
+  }
+}

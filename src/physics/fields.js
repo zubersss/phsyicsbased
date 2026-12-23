@@ -1,0 +1,172 @@
+// Force fields: the heart of the game.
+//
+// Every power is expressed as a handful of analytic fields. The same maths runs twice: here on the
+// CPU (rigid bodies, creatures, cloth, clouds, fire) and in GLSL (grass, trees, particles, rain,
+// water), so a tornado that lifts a cart also bends the grass under it and drags the rain sideways.
+import * as THREE from 'three';
+import { clamp, smooth, V3, noise2 } from '../core/util.js';
+
+export const F = { JET: 1, GUST: 2, VORTEX: 3, WELL: 4, LIFT: 5, TIME: 6, BLAST: 7, CRUSH: 8 };
+export const MAX_FIELDS = 10;
+
+const q = V3(), t0v = V3();
+
+export class Fields {
+  constructor(clock) {
+    this.clock = clock;
+    this.list = [];
+    this.wind = V3(2.2, 0, 1.1);          // prevailing wind, m/s
+    this.windTarget = V3(2.2, 0, 1.1);
+    this.windOff = new THREE.Vector2();   // integral of the wind, so gust fronts travel smoothly
+    const v4 = () => Array.from({ length: MAX_FIELDS }, () => new THREE.Vector4());
+    this.uniforms = {
+      uFn: { value: 0 }, uFp: { value: v4() }, uFd: { value: v4() }, uFi: { value: v4() },
+      uWind: { value: this.wind }, uWindOff: { value: this.windOff },
+    };
+  }
+  /** type, centre, radius, strength; dir/param/life/onStep/onEnd are optional. */
+  add(type, p, r, s, o = {}) {
+    const f = { type, p: p.clone(), r, s, d: (o.d || V3(0, 1, 0)).clone(), param: o.param || 0, life: o.life ?? Infinity, age: 0, t0: this.clock.t, k: 0, fadeIn: o.fadeIn ?? 0.15, fadeOut: o.fadeOut ?? 0.4, dead: false, ...o.extra };
+    if (this.list.length >= MAX_FIELDS) { const i = this.list.findIndex(g => g.type === F.GUST || g.type === F.BLAST); this.list.splice(Math.max(0, i), 1); }
+    this.list.push(f);
+    return f;
+  }
+  end(f) { if (f) f.life = Math.min(f.life, f.age + f.fadeOut); }
+  update(dt) {
+    this.wind.lerp(this.windTarget, 1 - Math.exp(-dt * 0.8));
+    this.windOff.x += this.wind.x * dt * this.clock.rate; this.windOff.y += this.wind.z * dt * this.clock.rate;
+    for (const f of this.list) {
+      f.age += dt;
+      f.k = clamp(f.age / f.fadeIn) * (f.life === Infinity ? 1 : clamp((f.life - f.age) / f.fadeOut));
+      if (f.type === F.GUST) f.p.addScaledVector(f.d, dt * (f.speed || 26));
+      f.onStep?.(f, dt);
+      if (f.age >= f.life) { f.dead = true; f.onEnd?.(f); }
+    }
+    this.list = this.list.filter(f => !f.dead);
+    const u = this.uniforms; u.uFn.value = Math.min(MAX_FIELDS, this.list.length);
+    for (let i = 0; i < u.uFn.value; i++) {
+      const f = this.list[i];
+      u.uFp.value[i].set(f.p.x, f.p.y, f.p.z, f.r);
+      u.uFd.value[i].set(f.d.x, f.d.y, f.d.z, f.type === F.TIME ? f.k : f.s * f.k);
+      u.uFi.value[i].set(f.type, f.age, f.type === F.TIME ? f.s : f.param, f.t0);
+    }
+  }
+  /** Air velocity at p. */
+  windAt(p, out, base = 1) {
+    const g = noise2((p.x - this.windOff.x) * 0.045, (p.z - this.windOff.y) * 0.045) * 0.5 + 0.5;
+    out.copy(this.wind).multiplyScalar(base * (0.35 + 1.3 * g * g));
+    for (const f of this.list) {
+      if (f.type === F.TIME || f.type === F.WELL || f.type === F.LIFT) continue;
+      q.copy(p).sub(f.p); const s = f.s * f.k, R = f.r;
+      if (f.type === F.JET) {
+        const a = q.dot(f.d); if (a < -1 || a > R) continue;
+        const r2 = q.addScaledVector(f.d, -a).lengthSq(), w = 1.2 + Math.max(a, 0) * 0.22;
+        out.addScaledVector(f.d, s * Math.exp(-r2 / (w * w)) * smooth(-1, 1, a) * smooth(R, R * 0.5, a));
+      } else if (f.type === F.GUST) {
+        out.addScaledVector(f.d, s * Math.exp(-2 * q.lengthSq() / (R * R)));
+      } else if (f.type === F.VORTEX) {
+        const r = Math.hypot(q.x, q.z); if (r > R * 4) continue;
+        const h = clamp(q.y / Math.max(f.param, 1)), c = R * (0.22 + 0.78 * h), over = Math.max(r - c, 0) / (R * 0.9), e = s * Math.exp(-over * over) * smooth(1.25, 0.9, q.y / Math.max(f.param, 1)), inv = 1 / Math.max(r, 0.4);
+        out.x += e * (-q.z * inv - q.x * inv * 0.42); out.z += e * (q.x * inv - q.z * inv * 0.42);
+        out.y += e * 0.75 * Math.exp(-(r * r) / (c * c * 1.6));
+      } else if (f.type === F.BLAST) {
+        const r = Math.max(q.length(), 0.3), sh = (r - f.age * f.param) / 3;
+        if (r < R * 2) out.addScaledVector(q, s * Math.exp(-sh * sh) / (r * (1 + r * 0.09)));
+      } else if (f.type === F.CRUSH) {
+        const r = Math.hypot(q.x, q.z); if (r < R && q.y < f.param) out.y -= s * smooth(R, R * 0.6, r);
+      }
+    }
+    return out;
+  }
+  /** Extra acceleration at p (gravity wells, weightless zones). Returns how much normal gravity remains. */
+  accelAt(p, out) {
+    out.set(0, 0, 0); let g = 1;
+    for (const f of this.list) {
+      if (f.type === F.WELL) {
+        q.copy(f.p).sub(p); const r = q.length(); if (r > f.r) continue;
+        const w = f.s * f.k * smooth(f.r, f.r * 0.5, r) / (0.35 + r * 0.09);
+        out.addScaledVector(q.multiplyScalar(1 / Math.max(r, 0.5)), w * smooth(0, 1.2, r));
+        g = Math.min(g, 1 - 0.92 * smooth(f.r, f.r * 0.45, r) * f.k);
+      } else if (f.type === F.LIFT) {
+        q.copy(p).sub(f.p); const r = q.length(); if (r > f.r) continue;
+        const k = f.k * smooth(f.r, f.r * 0.8, r); g *= 1 - k;
+        out.y += k * f.s * clamp((f.p.y + f.r * 0.25 - p.y) * 0.5, -1, 1);
+      } else if (f.type === F.CRUSH) {
+        const r = Math.hypot(p.x - f.p.x, p.z - f.p.z); if (r < f.r) out.y -= f.s * f.k * smooth(f.r, f.r * 0.6, r);
+      }
+    }
+    return g;
+  }
+  /** Local rate of time at p: 1 is normal, 0 is stasis. */
+  timeAt(p) {
+    let s = 1;
+    for (const f of this.list) if (f.type === F.TIME) {
+      const r = p.distanceTo(f.p); if (r < f.r) s *= 1 + (f.s - 1) * f.k * smooth(f.r, f.r * 0.96, r);
+    }
+    return s;
+  }
+  /** Strongest violent wind at p, ignoring the weather. Creatures use it to decide when to panic. */
+  dangerAt(p) {
+    let m = 0;
+    for (const f of this.list) {
+      const r = p.distanceTo(f.p);
+      if (f.type === F.VORTEX) m = Math.max(m, f.k * smooth(f.r * 7, f.r * 2, Math.hypot(p.x - f.p.x, p.z - f.p.z)));
+      else if (f.type === F.WELL) m = Math.max(m, f.k * smooth(f.r * 1.6, f.r * 0.8, r));
+      else if (f.type === F.BLAST) m = Math.max(m, f.k * smooth(f.r * 2.4, f.r, r));
+    }
+    return m;
+  }
+  sourceOfDanger(p) {
+    let best = null, d = 1e9;
+    for (const f of this.list) if (f.type === F.VORTEX || f.type === F.WELL || f.type === F.BLAST) { const r = p.distanceTo(f.p); if (r < d) { d = r; best = f; } }
+    return best && t0v.copy(best.p);
+  }
+}
+
+export const FIELDS_GLSL = /* glsl */`
+#define NF ${MAX_FIELDS}
+uniform int uFn;
+uniform vec4 uFp[NF], uFd[NF], uFi[NF];
+uniform vec3 uWind;
+uniform vec2 uWindOff;
+vec3 windAt(vec3 p){
+  float g=vnoise((p.xz-uWindOff)*.045);
+  vec3 w=uWind*(.35+1.3*g*g);
+  for(int i=0;i<uFn;i++){
+    int t=int(uFi[i].x+.5); if(t==4||t==5||t==6) continue;
+    vec3 q=p-uFp[i].xyz, d=uFd[i].xyz; float R=uFp[i].w, s=uFd[i].w, P=uFi[i].z;
+    if(t==1){ float a=dot(q,d); q-=d*a; float k=1.2+max(a,0.)*.22; w+=d*(s*exp(-dot(q,q)/(k*k))*smoothstep(-1.,1.,a)*smoothstep(R,R*.5,a)); }
+    else if(t==2) w+=d*(s*exp(-2.*dot(q,q)/(R*R)));
+    else if(t==3){ float r=length(q.xz), h=clamp(q.y/max(P,1.),0.,1.), c=R*(.22+.78*h), o=max(r-c,0.)/(R*.9);
+      float e=s*exp(-o*o)*smoothstep(1.25,.9,q.y/max(P,1.)), iv=1./max(r,.4);
+      w.xz+=e*(vec2(-q.z,q.x)*iv-q.xz*iv*.42); w.y+=e*.75*exp(-r*r/(c*c*1.6)); }
+    else if(t==7){ float r=max(length(q),.3), sh=(r-uFi[i].y*P)/3.; w+=q*(s*exp(-sh*sh)/(r*(1.+r*.09)))*step(r,R*2.); }
+    else if(t==8) w.y-=s*smoothstep(R,R*.6,length(q.xz))*step(q.y,P);
+  }
+  return w;
+}
+vec4 accelAt(vec3 p){ // xyz extra acceleration, w remaining share of normal gravity
+  vec4 o=vec4(0,0,0,1);
+  for(int i=0;i<uFn;i++){
+    int t=int(uFi[i].x+.5); float R=uFp[i].w, s=uFd[i].w; vec3 q=uFp[i].xyz-p; float r=length(q);
+    if(t==4&&r<R){ o.xyz+=q/max(r,.5)*(s*smoothstep(R,R*.5,r)/(.35+r*.09)*smoothstep(0.,1.2,r)); o.w=min(o.w,1.-.92*smoothstep(R,R*.45,r)); }
+    else if(t==5&&r<R){ float k=smoothstep(R,R*.8,r); o.w*=1.-k*clamp(s*.5,0.,1.); o.y+=k*s*clamp((uFp[i].y+R*.25-p.y)*.5,-1.,1.); }
+    else if(t==8) o.y-=s*smoothstep(R,R*.6,length(q.xz));
+  }
+  return o;
+}
+// Local clock: inside a stasis bubble time crawls from the moment the bubble opened.
+float timeAt(vec3 p){
+  float T=uTime;
+  for(int i=0;i<uFn;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5){
+    float k=uFd[i].w*smoothstep(uFp[i].w,uFp[i].w*.96,distance(p,uFp[i].xyz));
+    T=mix(T,uFi[i].w+(T-uFi[i].w)*uFi[i].z,k);
+  }
+  return T;
+}
+float timeRateAt(vec3 p){
+  float s=1.;
+  for(int i=0;i<uFn;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5) s*=mix(1.,uFi[i].z,uFd[i].w*smoothstep(uFp[i].w,uFp[i].w*.96,distance(p,uFp[i].xyz)));
+  return s;
+}
+`;

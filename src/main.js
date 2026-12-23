@@ -1,0 +1,112 @@
+// Boot order, the simulation loop and the glue between systems.
+import * as THREE from 'three';
+import { V3, clamp, lerp, damp, rand, smooth, nextTask, TAU } from './core/util.js';
+import { Fields, F } from './physics/fields.js';
+import { Renderer, QUALITY } from './render/pipeline.js';
+import { strokeTexture, leafAtlas } from './render/textures.js';
+import { Particles, Rain, PT } from './render/particles.js';
+import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
+import { Vegetation } from './world/vegetation.js';
+import { Grass } from './world/grass.js';
+import { Ground } from './world/ground.js';
+import { Sky } from './world/sky.js';
+import { Water } from './world/water.js';
+import { Props } from './world/props.js';
+import { Village } from './world/village.js';
+import { Destruction } from './world/destruction.js';
+import { Physics, RAPIER } from './physics/world.js';
+import { Player } from './player/controller.js';
+import { Powers } from './player/powers.js';
+import { Magic } from './render/magic.js';
+import { Fauna } from './life/fauna.js';
+import { Folk } from './life/folk.js';
+import { Audio } from './audio.js';
+import { UI } from './ui.js';
+
+const params = new URLSearchParams(location.search), TEST = params.has('test');
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('verdigris:' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('verdigris:' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
+const mobile = matchMedia('(pointer: coarse)').matches;
+
+class Game {
+  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; }
+
+  async boot() {
+    const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
+    const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST }; this.shared = shared;
+    this.quality = params.get('q') || store.get('quality', null) || (mobile ? 'low' : 'medium');
+    if (!QUALITY[this.quality]) this.quality = 'medium';
+    this.fields = new Fields(this.clock); Object.assign(shared.uniforms, this.fields.uniforms);
+    this.terrain = new Terrain(); await this.terrain.build(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
+    this.terrain.isIce = (x, z) => Math.hypot(x - TARN.x, z - TARN.z) < TARN.r + 12 && this.terrain.waterLevel(x, z) > -50;
+    await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
+    await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
+    let atlas; await step(0.36, 'Mixing paint', () => { shared.uniforms.tStroke = { value: strokeTexture() }; atlas = leafAtlas(); });
+    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('paint', 1); });
+    const R = this.R;
+    await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
+    await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
+    await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
+    await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
+    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); });
+    await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
+    await step(0.80, 'Stitching a robe', () => { this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
+    await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
+    await step(0.91, 'Waking the villagers', () => { this.folk = new Folk(this); });
+    await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
+    R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, c, r); this.veg.updateShadow(i, c, r); };
+    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.grass.update(cam.position, R.frustum, this.terrain); };
+    this.resize(); addEventListener('resize', () => this.resize());
+    await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
+    ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
+  }
+  resize() { const w = innerWidth, h = innerHeight; this.R.resize(w, h, Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.5)); }
+  setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; }
+
+  loop(t) {
+    requestAnimationFrame(q => this.loop(q)); const raw = (t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
+    this.update(dt); this.render(); this.adapt(raw);
+  }
+  /** Hold the frame rate by trading resolution, then quality tier. */
+  adapt(raw) {
+    if (raw > 0.5) return; const s = this.stats; s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; this.adT = (this.adT || 0) + raw; if (this.adT < 1.2) return; this.adT = 0; const R = this.R, tgt = mobile ? 30 : 48; let d = R.dyn;
+    if (s.fps < tgt * 0.86) d -= 0.09; else if (s.fps > tgt * 1.16) d += 0.05; d = clamp(d, 0.5, 1);
+    if (d <= 0.52 && s.fps < tgt * 0.6) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && !store.get('quality', null)) { const o = Object.keys(QUALITY), i = o.indexOf(this.quality); if (i > 0) { this.quality = o[i - 1]; R.setQuality(this.quality); this.water.setQuality(); this.fx.setQuality(); this.slow = 0; return; } } } else this.slow = 0;
+    if (Math.abs(d - R.dyn) > 0.04) { R.dyn = d; this.resize(); }
+  }
+
+  update(dt) {
+    const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); this.time += dt; this.shared.uniforms.uTime.value = clock.t; const rew = clock.rate < 0;
+    this.player.input(dt, live); this.powers.update(dt, live); fields.update(dt); this.sky.tick(dt, this);
+    if (!rew) this.phys.step(dt, this); else this.phys.rewind(dt, -clock.rate);
+    this.ground.tick(dt, this); this.veg.tick(rew ? 0 : dt, this); this.village.tick(dt, this); this.destroy.tick(dt);
+    this.player.update(dt); this.fauna.tick(dt); this.folk.tick(dt); this.ambience(dt); this.pushers();
+    this.fx.tick(dt * (rew ? 1 : 1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate);
+    this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
+  }
+  render() { this.R.render(() => this.magic.portalViews()); this.R.lights.length = 0; }
+  /** What presses the grass down: the wearer, then whoever is nearest. */
+  pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0); } }
+  lamps() { const R = this.R; for (const b of this.phys.list) if (b.lamp && b.enabled) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); if (b.p.distanceToSquared(this.focus) < 4900) R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }
+
+  /** Leaves, embers, motes, snow: each country has its own air. */
+  ambience(dt) {
+    if (this.clock.rate < 0) return; const T = this.terrain, c = this.R.cam.position, b = T.biome(c.x, c.z), fx = this.fx, p = V3(), v = V3(), at = (r, h0, h1) => { const a = rand() * TAU, d = Math.sqrt(rand()) * r; p.set(c.x + Math.cos(a) * d, 0, c.z + Math.sin(a) * d); p.y = T.height(p.x, p.z) + lerp(h0, h1, rand()); return p; }, chance = r => rand() < r * dt, gust = this.fields.wind.length() / 2.5;
+    if (b[0] > 0.3) { for (let i = 0; i < 3; i++) if (chance(5 * gust)) { at(30, 5, 13); if (T.depth(p.x, p.z) < 0) fx.emit(PT.LEAF, p, v.set(0, -0.5, 0), 9, 0.13 + rand() * 0.07, rand() * 0.75); } if (this.sky.night > 0.35 && this.sky.rain < 0.2) { for (let i = 0; i < 2; i++) if (chance(12)) fx.emit(PT.FIREFLY, at(34, 0.4, 2.6), v.set(rand() - 0.5, 0.1, rand() - 0.5), 7, 0.05); } else if (chance(16)) fx.emit(PT.MOTE, at(18, 0.3, 5), v.set(0, 0.05, 0), 6, 0.018 + rand() * 0.02); }
+    if (b[1] > 0.3) { if (chance(6 * gust)) fx.emit(PT.DUST, at(40, 0, 0.6), v.copy(this.fields.wind).multiplyScalar(0.7), 4, 0.9 + rand(), 0.1); if (chance(10)) fx.emit(PT.MOTE, at(20, 0.4, 5), v.set(0, 0, 0), 6, 0.02); }
+    if (b[2] > 0.3) { for (let i = 0; i < 2; i++) if (chance(17)) fx.emit(PT.EMBER, at(34, 0, 3), v.set(rand() - 0.5, 1 + rand(), rand() - 0.5), 5, 0.035 + rand() * 0.03); if (chance(2.2)) fx.emit(PT.SMOKE, at(60, 0, 1), v.set(0, 1.3, 0), 9, 2.6 + rand() * 2, 0.2); }
+    if (b[3] > 0.3) { for (let i = 0; i < 3; i++) if (chance(10 * gust)) fx.emit(PT.SNOW, at(26, 0.5, 8), v.copy(this.fields.wind).multiplyScalar(0.6), 6, 0.025 + rand() * 0.02); }
+  }
+
+  // --- things any system may ask for
+  splash(p, r, amp) { this.water.splash(p, r, amp); const n = Math.min(26, 5 + amp * 8 | 0); this.fx.burst(PT.SPLASH, p, n, { r: r * 0.6, speed: 1.5 + amp * 1.4, up: 1.6 + amp, life: 0.8, size: 0.06 + amp * 0.03 }); this.audio?.at('splash', p, clamp(amp * 0.5, 0.1, 1)); }
+  thud(b, sp) { this.audio?.at(b.metal ? 'clang' : b.kind === 'shard' && b.stone ? 'stone' : 'thud', b.p, clamp(sp * 0.08, 0.05, 0.9)); if (sp > 4 && this.terrain.height(b.p.x, b.p.z) > b.p.y - b.area - 0.6) this.fx.burst(PT.DUST, b.p, Math.min(8, sp | 0), { r: 0.4, speed: 1.2, life: 1.2, size: 0.35, hue: 0.1 }); }
+  breakBody(b, where, burnt) { this.destroy.breakBody(b, where, burnt); }
+  lightningFromSky(x, z) { this.powers.skyStrike(x, z); }
+  note(id) { if (this.found.has(id)) return; this.found.add(id); this.ui.discover(id); }
+  say(who, text) { this.ui.say(who, text); }
+}
+
+const game = new Game(); window.game = game; if (TEST) Object.assign(window, { THREE, V3, F, PT, RAPIER, smooth, damp });
+const start = () => game.boot().catch(e => { console.error(e); game.ui.fail(e); });
+window.claude?.hot?.snapshot?.(() => ({ hour: game.sky?.hour, p: game.player?.p.toArray(), found: [...game.found] }));
+if (window.claude?.hot?.ready) window.claude.hot.ready(d => { game.saved = d; start(); }); else { game.saved = window.claude?.hot?.data; start(); }

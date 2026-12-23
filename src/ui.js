@@ -1,0 +1,1 @@
+export class UI { constructor(g){this.g=g;} progress(p,m){ console.log((p*100|0)+"% "+m); } ready(){ window.READY=1; this.g.paused=false; } fail(e){ window.FAILED=String(e.stack||e); } discover(i){console.log("note",i);} say(){} tick(){} }

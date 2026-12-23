@@ -1,0 +1,126 @@
+// Rigid bodies. Rapier solves contacts; this layer adds what the powers need: per-object time scale,
+// wind drag and gravity fields, buoyancy, slicing, breaking, portals and a rewindable history.
+import * as THREE from 'three';
+import RAPIER from '../../vendor/rapier.js';
+import { V3, clamp, rand } from '../core/util.js';
+import { N, WORLD } from '../world/terrain.js';
+
+export { RAPIER };
+const _a = V3(), _b = V3(), _w = V3(), _acc = V3(), _f = V3(), _q = new THREE.Quaternion(), ONE = V3(1, 1, 1);
+export const HZ = 15, HIST = 14 * HZ;
+
+/** Instanced drawing for one prop shape. */
+export class PropBatch {
+  constructor(R, geom, surf, cap, opts = {}) {
+    this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage);
+    const g = this.g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)));
+    this.geom = geom; this.max = 0; g.instanceCount = 0; this.mesh = R.add(g, surf, opts); this.n = 0;
+  }
+  slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); this.g.instanceCount = this.max; return s; }
+  release(s) { if (s < 0) return; this.buf.array.fill(0, s * 16, s * 16 + 16); this.buf.needsUpdate = true; this.free.push(s); }
+  set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.buf.array, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; this.buf.needsUpdate = true; }
+  hide(s) { this.buf.array.fill(0, s * 16, s * 16 + 12); this.buf.needsUpdate = true; }
+  /** Immediate mode: begin(), then push() each instance every frame. */
+  begin() { this.n = 0; }
+  push(m, t0, t1, t2, t3) { if (this.n < this.cap) this.set(this.n++, m, t0, t1, t2, t3); }
+  end() { this.g.instanceCount = this.n; this.mesh.visible(this.n > 0); }
+}
+
+export class Body {
+  constructor(ph, o) {
+    Object.assign(this, { ph, name: 'thing', area: 0.6, drag: 1.1, vol: 0.3, tint: rand(), burn: 0, burning: false, flammable: false, metal: false, strength: 0, fixed: false, hp: Infinity, batch: null, slot: -1, scale: ONE, sync: null, sliceable: true, float: 1, enabled: true }, o);
+    this.p = V3(); this.q = new THREE.Quaternion(); this.v = V3(); this.m = new THREE.Matrix4(); this.ts = 1; this.h = []; this.born = ph.clock.t; this.held = false; this.inWater = false; this.cool = 0;
+    if (this.batch) this.slot = this.batch.slot(); const t = this.rb.translation(), r = this.rb.rotation(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.anchor = { p: this.p.clone(), q: this.q.clone() }; this.draw();
+  }
+  get mass() { return this.rb.mass() || 1; }
+  read() { const t = this.rb.translation(), r = this.rb.rotation(), v = this.rb.linvel(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
+  draw() { this.m.compose(this.p, this.q, this.scale); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
+  setVel(v) { this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  impulse(v) { if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  spin(k) { this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
+  teleport(p, q, v) { this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
+  /** A nailed-down piece (a wall, a fence rail) comes loose. */
+  release() { if (!this.fixed) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
+  refix() { this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
+  setEnabled(v) { this.enabled = v; this.rb.setEnabled(v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  heat(a) { if (!this.flammable || this.burning || this.burn > 0.5) return; this.warm = (this.warm || 0) + a; if (this.warm > 0.6 && !this.inWater) this.burning = true; }
+}
+
+export class Physics {
+  async init(terrain, clock, fields) {
+    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0; this.portals = null;
+    const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
+    const h = new Float32Array(N * N); for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) h[x * N + z] = terrain.h[z * N + x];
+    this.ground = w.createCollider(RAPIER.ColliderDesc.heightfield(N - 1, N - 1, h, { x: WORLD, y: 1, z: WORLD }).setFriction(0.95));
+    return this;
+  }
+  add(desc, cols, o = {}) {
+    const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;
+  }
+  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); const i = this.list.indexOf(b); if (i >= 0) this.list.splice(i, 1); }
+  /** Something irreversible happened: remember how to take it back. */
+  log(undo) { if (this.clock.rate > 0) this.events.push({ t: this.clock.t, undo }); if (this.events.length > 400) this.events.splice(0, 100); }
+  near(p, r, fn) { for (const b of [...this.list]) if (b.enabled && b.p.distanceToSquared(p) < r * r) fn(b, b.p.distanceTo(p)); }
+  ray(o, d, max, filter) {
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, undefined, filter); if (!hit) return null;
+    return { t: hit.timeOfImpact, body: this.byCol.get(hit.collider.handle), col: hit.collider, n: V3(hit.normal.x, hit.normal.y, hit.normal.z), p: V3().copy(o).addScaledVector(d, hit.timeOfImpact) };
+  }
+  blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
+
+  step(dt, sim) {
+    this.acc = Math.min(this.acc + dt, 0.05); const H = 1 / 60; let n = 0;
+    while (this.acc >= H - 1e-6 && n++ < 3) { this.acc -= H; this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
+    for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const py = b.p.y, was = b.inWater; b.read(); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); if (b.p.y < -60) this.remove(b); void py; } }
+    this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; for (const b of this.list) { if (b.fixed) { b.h.length = 0; continue; } const L = b.h[b.h.length - 1]; if (L && L[0] === b.p.x && L[1] === b.p.y && L[2] === b.p.z && L[7] === b.burn) L[8]++; else { b.h.push([b.p.x, b.p.y, b.p.z, b.q.x, b.q.y, b.q.z, b.q.w, b.burn, 1]); } let c = 0; for (const s of b.h) c += s[8]; while (b.h.length > 1 && c - b.h[0][8] > HIST) c -= b.h.shift()[8]; } while (this.events.length && this.events[0].t < this.clock.t - 16) { const e = this.events.shift(); e.done?.(); } }
+  }
+  forces(H, sim) {
+    const F = this.fields, T = this.T, quiet = !F.list.length;
+    for (const b of this.list) {
+      if (!b.enabled) continue; if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
+      const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
+      const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
+      const calm = wind < 7 && g > 0.99 && _acc.lengthSq() < 0.04; if (b.rb.isSleeping() && calm) { if (b.burning) this.burn(b, H, sim); continue; }
+      const lv = b.rb.linvel(); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
+      _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 62 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
+      if (wind > 14 && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
+      // Archimedes, plus the river's own current
+      const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length())); } }
+      b.rb.applyImpulse({ x: _f.x * H, y: _f.y * H, z: _f.z * H }, true); if (b.burning) this.burn(b, H, sim);
+      if (this.portals) this.portals.passBody(b); b.think?.(b, H);
+    }
+  }
+  burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
+  impact(e, sim) {
+    const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); for (const [x, y] of [[a, b], [b, a]]) {
+      if (!x) continue; const j = f / 60; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
+      const sp = j / x.mass; if (sp > 1.3) { x.cool = this.clock.t + 0.12; sim.thud(x, sp); if (x.hp < Infinity && sp > x.hp) sim.breakBody(x); }
+    }
+  }
+
+  // ---- time -------------------------------------------------------------------------------------
+  startRewind() { if (this.rew) return; this.rew = true; for (const b of this.list) if (!b.fixed && b.enabled) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); this.hAcc = 0; }
+  /** Play history backwards; `k` is how many seconds of the past pass per second. */
+  rewind(dt, k) {
+    this.hAcc += dt * k * HZ; const f = Math.min(1, this.hAcc); for (const b of this.list) { if (b.fixed || !b.enabled || !b.h.length) continue; const s = b.h[b.h.length - 1]; b.p.lerp(_a.set(s[0], s[1], s[2]), f * 0.5); b.q.slerp(_q.set(s[3], s[4], s[5], s[6]), f * 0.5); b.burn = s[7]; b.burning = false; b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.draw(); }
+    while (this.hAcc >= 1) { this.hAcc -= 1; for (const b of this.list) { if (b.fixed || !b.enabled) continue; const s = b.h[b.h.length - 1]; if (s && --s[8] <= 0 && b.h.length > 1) b.h.pop(); else if (s && s[8] <= 0) s[8] = 1; } }
+    while (this.events.length && this.events[this.events.length - 1].t > this.clock.t) this.events.pop().undo(); this.world.step();
+  }
+  endRewind() { if (!this.rew) return; this.rew = false; this.hAcc = 0; for (const b of this.list) { if (b.fixed || !b.enabled) continue; b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); const n = b.h.length; b.ts = 1; if (n > 1 && b.h[n - 1][8] < 3) { const x = b.h[n - 1], y = b.h[n - 2]; b.setVel(_a.set(x[0] - y[0], x[1] - y[1], x[2] - y[2]).multiplyScalar(HZ)); } else b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); } }
+}
+
+/** Cut a convex triangle mesh with a plane (local space). Returns two geometries with capped faces, or null. */
+export function sliceGeometry(geom, n, d, cap) {
+  const P = geom.attributes.position, I = geom.index, names = Object.keys(geom.attributes), size = names.map(k => geom.attributes[k].itemSize), rd = i => names.map((k, j) => { const a = geom.attributes[k], o = []; for (let c = 0; c < size[j]; c++) o.push(a.getComponent(i, c)); return o; });
+  const pi = names.indexOf('position'), dist = v => v[pi][0] * n.x + v[pi][1] * n.y + v[pi][2] * n.z - d, sides = [[], []], rim = []; const cnt = I ? I.count : P.count;
+  for (let t = 0; t < cnt; t += 3) {
+    const tri = [0, 1, 2].map(k => rd(I ? I.getX(t + k) : t + k)), s = tri.map(dist);
+    for (const side of [0, 1]) { const sg = side ? -1 : 1, poly = []; for (let k = 0; k < 3; k++) { const a = tri[k], b = tri[(k + 1) % 3], da = s[k] * sg, db = s[(k + 1) % 3] * sg; if (da >= 0) poly.push(a); if (da * db < 0) { const u = da / (da - db), v = a.map((x, j) => x.map((q, c) => q + (b[j][c] - q) * u)); poly.push(v); if (!side) rim.push(v[pi]); } } for (let k = 1; k + 1 < poly.length; k++) sides[side].push(poly[0], poly[k], poly[k + 1]); }
+  }
+  if (sides[0].length < 3 || sides[1].length < 3 || rim.length < 3) return null;
+  const c = rim.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]).map(x => x / rim.length), u = V3(rim[0][0] - c[0], rim[0][1] - c[1], rim[0][2] - c[2]).normalize(), w = V3().crossVectors(n, u);
+  const ring = rim.map(v => { const x = V3(v[0] - c[0], v[1] - c[1], v[2] - c[2]); return { v, a: Math.atan2(x.dot(w), x.dot(u)) }; }).sort((a, b) => a.a - b.a).map(r => r.v);
+  const vert = (p, sg) => names.map((k, j) => (k === 'position' ? p : k === 'normal' ? [-n.x * sg, -n.y * sg, -n.z * sg] : cap[k] || new Array(size[j]).fill(0)));
+  for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; sides[0].push(vert(c, 1), vert(b, 1), vert(a, 1)); sides[1].push(vert(c, -1), vert(a, -1), vert(b, -1)); }
+  return sides.map(vs => { const g = new THREE.BufferGeometry(), ctr = [0, 0, 0]; vs.forEach(v => v[pi].forEach((x, k) => (ctr[k] += x / vs.length))); names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(vs.flatMap(v => (k === 'position' ? v[j].map((x, q) => x - ctr[q]) : v[j])), size[j]))); g.userData.centre = V3(...ctr); return g; });
+}
+void ONE;

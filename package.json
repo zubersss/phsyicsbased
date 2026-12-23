@@ -1,0 +1,11 @@
+{
+  "name": "verdigris",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A living, physics-driven sandbox where a green-robed magus bends wind, storm, time, space and gravity.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tools/smoke.mjs"
+  }
+}

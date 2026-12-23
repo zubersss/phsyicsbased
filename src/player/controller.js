@@ -1,0 +1,4 @@
+import { V3 } from '../core/util.js';
+import { Wizard } from './wizard.js';
+export class Player { constructor(sim){ this.sim=sim; this.p=sim.focus; const s=[12,214]; this.p.set(s[0],sim.terrain.height(s[0],s[1]),s[1]); this.v=V3(); this.w=new Wizard(sim.R,sim.shared); this.yaw=Math.PI; this.fly=null; this.st={}; }
+ input(){} update(dt){ const S=this.sim,t=S.terrain; this.w.update(dt,{p:this.p,v:this.v,yaw:this.yaw,speed:this.v.length(),ground:true,glide:false,cast:false,pitch:0,look:V3(Math.sin(this.yaw),0,Math.cos(this.yaw)),...this.st},{fields:S.fields,time:S.clock.t,floor:(x,z)=>t.height(x,z)}); const c=S.R.cam; if(this.fly){ c.position.set(...this.fly.p); c.lookAt(...this.fly.t);} else { c.position.set(this.p.x-Math.sin(this.yaw)*5,this.p.y+2.4,this.p.z-Math.cos(this.yaw)*5); c.lookAt(this.p.x,this.p.y+1.4,this.p.z);} } }
