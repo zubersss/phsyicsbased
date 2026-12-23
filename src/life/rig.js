@@ -1,0 +1,74 @@
+// Creatures: swept-surface sculpting, tiny skeletons and an instanced crowd renderer that keeps every
+// pose in one float texture, so a whole species costs one draw call.
+import * as THREE from 'three';
+import { V3, TAU, clamp, lin, linArr, lerp } from '../core/util.js';
+
+/** Affine 3x4 helpers on flat arrays: [m00 m01 m02 tx, m10 ...]. */
+export function eulerTo(m, o, rx, ry, rz, s = 1) { const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz); m[o] = (cy * cz + sy * sx * sz) * s; m[o + 1] = (sy * sx * cz - cy * sz) * s; m[o + 2] = sy * cx * s; m[o + 4] = cx * sz * s; m[o + 5] = cx * cz * s; m[o + 6] = -sx * s; m[o + 8] = (cy * sx * sz - sy * cz) * s; m[o + 9] = (sy * sz + cy * sx * cz) * s; m[o + 10] = cy * cx * s; }
+const L = new Float32Array(12);
+
+export class Skeleton {
+  /** bones: [name, parentIndex, x, y, z] in model space. */
+  constructor(bones) { this.b = bones; this.n = bones.length; this.id = Object.fromEntries(bones.map((b, i) => [b[0], i])); this.g = new Float32Array(this.n * 12); }
+  /** pose: Float32Array(n * 4) of rx, ry, rz, scale-1. root: 12 floats. Writes skinning rows into out at o. */
+  solve(pose, root, out, o) {
+    const { b, g, n } = this; for (let i = 0; i < n; i++) {
+      const [, p, x, y, z] = b[i], q = i * 4; eulerTo(L, 0, pose[q], pose[q + 1], pose[q + 2], 1 + pose[q + 3]); let P, k; if (p < 0) { P = root; k = 0; L[3] = x; L[7] = y; L[11] = z; } else { P = g; k = p * 12; L[3] = x - b[p][2]; L[7] = y - b[p][3]; L[11] = z - b[p][4]; } const w = i * 12;
+      for (let r = 0; r < 3; r++) { const a = P[k + r * 4], c = P[k + r * 4 + 1], d = P[k + r * 4 + 2], t = P[k + r * 4 + 3]; g[w + r * 4] = a * L[0] + c * L[4] + d * L[8]; g[w + r * 4 + 1] = a * L[1] + c * L[5] + d * L[9]; g[w + r * 4 + 2] = a * L[2] + c * L[6] + d * L[10]; g[w + r * 4 + 3] = a * L[3] + c * L[7] + d * L[11] + t; }
+      const e = o + w; for (let r = 0; r < 3; r++) { const a = g[w + r * 4], c = g[w + r * 4 + 1], d = g[w + r * 4 + 2]; out[e + r * 4] = a; out[e + r * 4 + 1] = c; out[e + r * 4 + 2] = d; out[e + r * 4 + 3] = g[w + r * 4 + 3] - a * x - c * y - d * z; }
+    }
+  }
+  at(i, out) { const w = i * 12, g = this.g; return out.set(g[w + 3], g[w + 7], g[w + 11]); }
+  point(i, x, y, z, out) { const w = i * 12, g = this.g; return out.set(g[w] * x + g[w + 1] * y + g[w + 2] * z + g[w + 3], g[w + 4] * x + g[w + 5] * y + g[w + 6] * z + g[w + 7], g[w + 8] * x + g[w + 9] * y + g[w + 10] * z + g[w + 11]); }
+}
+
+/** Mesh builder. Colours are linear triples; `slot` picks a per-instance palette colour instead. */
+export class Sculpt {
+  constructor() { this.p = []; this.n = []; this.c = []; this.b = []; this.v = []; this.i = []; this.va = 0; this.mat = 0; }
+  as(variant = 0, mat = 0) { this.va = variant; this.mat = mat; return this; }
+  col(c) { return typeof c === 'number' ? [[0, 0, 0], c] : [linArr(c), 0]; }
+  vert(p, n, c, b) { const [k, s] = c; this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.c.push(...k); this.b.push(b[0], b[1], b[2], s); this.v.push(this.va, this.mat); return this.p.length / 3 - 1; }
+  /** rings: [x, y, z, rx, ry, bone | [a, b, w], colour?, belly?]. Sweeps an ellipse along the points. */
+  tube(rings, o = {}) {
+    const { sides = 10, col = '#888', belly = null, up = V3(0, 1, 0), cap = true, flat = 1, squash = 1 } = o, P = rings.map(r => V3(r[0], r[1], r[2])), base = []; let prev = null; const N = rings.length;
+    for (let i = 0; i < N; i++) {
+      const r = rings[i], d = V3().subVectors(P[Math.min(N - 1, i + 1)], P[Math.max(0, i - 1)]).normalize(), u = (prev || up).clone().addScaledVector(d, -(prev || up).dot(d)); if (u.lengthSq() < 1e-3) u.set(0, 0, 1).addScaledVector(d, -d.z); u.normalize(); prev = u; const s = V3().crossVectors(u, d), c = this.col(r[6] ?? col), cb = belly || r[7] ? this.col(r[7] ?? belly) : c, bo = Array.isArray(r[5]) ? r[5] : [r[5], r[5], 0]; const row = [];
+      const r0 = rings[Math.max(0, i - 1)], r1 = rings[Math.min(N - 1, i + 1)], dl = P[Math.min(N - 1, i + 1)].distanceTo(P[Math.max(0, i - 1)]) || 1, sl = -((r1[3] + r1[4]) - (r0[3] + r0[4])) / 2 / dl;
+      for (let k = 0; k <= sides; k++) { const a = k / sides * TAU, ca = Math.cos(a), sa = Math.sin(a), sy = sa < 0 ? squash : 1; const p = P[i].clone().addScaledVector(s, ca * r[3]).addScaledVector(u, sa * r[4] * sy), nn = s.clone().multiplyScalar(ca / Math.max(r[3], 0.004)).addScaledVector(u, sa / Math.max(r[4], 0.004)).normalize().addScaledVector(d, sl * flat).normalize(); const t = belly || r[7] ? clamp(-sa * 1.6 - 0.35) : 0; const cc = t > 0 && !c[1] ? [[lerp(c[0][0], cb[0][0], t), lerp(c[0][1], cb[0][1], t), lerp(c[0][2], cb[0][2], t)], 0] : c; row.push(this.vert(p, nn, cc, bo)); } base.push(row);
+    }
+    for (let i = 0; i + 1 < N; i++) for (let k = 0; k < sides; k++) { const a = base[i][k], b = base[i][k + 1], c = base[i + 1][k], d = base[i + 1][k + 1]; this.i.push(a, b, c, b, d, c); }
+    if (cap) for (const e of [0, N - 1]) { const r = rings[e], d = V3().subVectors(P[e], P[e ? N - 2 : 1]).normalize(), bo = Array.isArray(r[5]) ? r[5] : [r[5], r[5], 0], c = this.vert(P[e].clone().addScaledVector(d, Math.min(r[3], r[4]) * 0.35), d, this.col(r[6] ?? col), bo); for (let k = 0; k < sides; k++) e ? this.i.push(base[e][k], base[e][k + 1], c) : this.i.push(base[e][k + 1], base[e][k], c); }
+    return this;
+  }
+  ball(x, y, z, rx, ry, rz, bone, col, o = {}) { const { sides = 9, n = 6 } = o, c = this.col(col), b = Array.isArray(bone) ? bone : [bone, bone, 0], rows = []; for (let j = 0; j <= n; j++) { const f = j / n * Math.PI, row = []; for (let k = 0; k <= sides; k++) { const a = k / sides * TAU, nx = Math.sin(f) * Math.cos(a), ny = Math.cos(f), nz = Math.sin(f) * Math.sin(a); row.push(this.vert(V3(x + nx * rx, y + ny * ry, z + nz * rz), V3(nx / rx, ny / ry, nz / rz).normalize(), c, b)); } rows.push(row); } for (let j = 0; j < n; j++) for (let k = 0; k < sides; k++) { const a = rows[j][k], d = rows[j][k + 1], e = rows[j + 1][k], f = rows[j + 1][k + 1]; this.i.push(a, d, e, d, f, e); } return this; }
+  /** Thin double-sided plate from an outline, thickness along z of the given frame. */
+  plate(pts, th, bone, col, m) { const c = this.col(col), b = Array.isArray(bone) ? bone : [bone, bone, 0], ro = new THREE.Matrix3().setFromMatrix4(m), ctr = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); for (const s of [1, -1]) { const nn = V3(0, 0, s).applyMatrix3(ro).normalize(), o = this.vert(V3(ctr[0], ctr[1], s * th * 0.5).applyMatrix4(m), nn, c, b), ids = pts.map(q => this.vert(V3(q[0], q[1], s * th * 0.5).applyMatrix4(m), nn, c, b)); for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; s > 0 ? this.i.push(o, ids[i], ids[j]) : this.i.push(o, ids[j], ids[i]); } } return this; }
+  geom() { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(this.b, 4)); g.setAttribute('aV', new THREE.Float32BufferAttribute(this.v, 2)); g.setIndex(this.i); g.instanceCount = 0; return g; }
+}
+export const frame = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1));
+export { lin };
+
+/** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group. */
+export class Crowd {
+  constructor(R, skel, geom, cap) {
+    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 9; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.g = geom; this.n = 0; this.mesh = R.add(geom, Crowd.surface(R, t, skel.n));
+  }
+  static surface(R, tex, nb) {
+    return R.surface({
+      name: 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI;', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: THREE.DoubleSide, flip: true,
+      vert: /* glsl */`
+        int gi=gl_InstanceID, b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
+        if(aB.z>0.){ x0=mix(x0,texelFetch(tBone,ivec2(b1,gi),0),aB.z); y0=mix(y0,texelFetch(tBone,ivec2(b1+1,gi),0),aB.z); z0=mix(z0,texelFetch(tBone,ivec2(b1+2,gi),0),aB.z); }
+        wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); wnor=normalize(vec3(dot(x0.xyz,normal),dot(y0.xyz,normal),dot(z0.xyz,normal)));
+        vec4 I=texelFetch(tBone,ivec2(B,gi),0), S=texelFetch(tBone,ivec2(B+1,gi),0); int grp=int(aV.x+.1)/16, id=int(aV.x+.1)%16; float pick=grp==0?S.x:grp==1?S.y:grp==2?S.z:S.w; if(id>0&&int(pick+.5)!=id) wpos=vec3(0.,-500.,0.);
+        int sl=int(aB.w+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb:aCol*(.82+.36*I.x); vM=aV.y; vP=position; vI=I;`,
+      frag: /* glsl */`
+        vec4 s=texture(tStroke,vP.xy*1.7+vP.zx*1.3+vI.x*7.); albedo=vC*(.74+.5*s.r); N=normalize(N+(s.gba-.5)*.34); trans=.08; if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5){ trans=.55; }
+        float fr=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);`,
+    });
+  }
+  begin() { this.n = 0; }
+  /** Returns the write offset for the next instance, or -1. */
+  next() { return this.n < this.cap ? this.n++ * this.w * 4 : -1; }
+  end() { this.g.instanceCount = this.n; this.mesh.visible(this.n > 0); if (this.n) this.tex.needsUpdate = true; }
+}

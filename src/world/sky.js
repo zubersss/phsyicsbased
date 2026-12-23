@@ -54,7 +54,7 @@ export class Sky {
   }
   /** Where a ray meets the cloud deck. */
   aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (CLOUD_BASE + 40 - o.y) / d.y); return V3(o.x + d.x * t, CLOUD_BASE + 20, o.z + d.z * t); }
-  strikeFlash(dir, k = 1) { this.flash = Math.max(this.flash, k); this.flashDir.copy(dir).normalize(); }
+  strikeFlash(dir, k = 1) { this.flash = Math.min(1, Math.max(this.flash, k)); this.flashDir.copy(dir).normalize(); }
 
   tick(dt, sim) {
     const cdt = dt * this.clock.rate; this.hour = (this.hour + cdt * 24 / this.dayLen + this.scrub * dt + 48) % 24; this.u.uCloudT.value += cdt * (1 + Math.abs(this.scrub) * 90);
@@ -74,7 +74,7 @@ export class Sky {
     const pl = sim.focus; this.storm = damp(this.storm, smooth(0.2, 0.75, this.ch[this.ci(pl.x, pl.z)]), 0.7, dt); this.rain = damp(this.rain, this.rainAt(pl.x, pl.z), 1, dt);
     this.fields.windTarget.set(this.windBase.x, 0, this.windBase.z).multiplyScalar(1 + this.storm * 2.6); this.strikeT -= dt * this.clock.rate;
     if (this.strikeT < 0) { this.strikeT = 1.2 + Math.random() * 5; for (let k = 0; k < 14; k++) { const a = Math.random() * TAU, r = 30 + Math.random() * 190, x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r; if (this.ch[this.ci(x, z)] > 0.62 && Math.random() < 0.55) { sim.lightningFromSky(x, z); break; } } }
-    this.flash *= Math.exp(-dt * 7); if (this.flash > 0.12 && Math.random() < dt * 14) this.flash *= 1.7;
+    this.flash *= Math.exp(-dt * 7); if (this.flash > 0.12 && this.flash < 0.6 && Math.random() < dt * 5) this.flash *= 1.6;
     this.u.uFlood.value = sim.terrain.flood = damp(sim.terrain.flood || 0, 0.55 * this.rain, 0.05, dt);
   }
   windBase = V3(2.2, 0, 1.1);

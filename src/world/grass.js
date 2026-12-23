@@ -32,7 +32,7 @@ export class Grass {
         name: 'grass', attrs: HEAD, uni: UNI, vary: 'V vec3 vC; V float vT; V float vEm;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(d.near, d.far) }, uW: { value: d.w / Math.sqrt(q) }, tLeaf: { value: atlas } },
         vert: ROOT + /* glsl */`
           float clump=vnoise(xz*.55), m=vnoise(xz*.07+3.); float dens=g.grass*smoothstep(.12,.4,clump*.55+m*.6);
-          float hgt=(bio.x*mix(.32,.78,m)+bio.y*mix(.5,.95,m)+bio.z*mix(.4,.9,m)+bio.w*.3)*aB.w*(.55+.75*clump)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.1);
+          float hgt=(bio.x*mix(.26,.62,m)+bio.y*mix(.5,.95,m)+bio.z*mix(.4,.9,m)+bio.w*.3)*aB.w*(.55+.75*clump)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.1);
           float t=position.y, tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0)); float sp=length(w);
           vec2 fc=vec2(cos(aB.z),sin(aB.z)); vec3 lean=vec3(fc.y,0,-fc.x)*aV.z*.9+w*(.055+.035*sin(tl*(3.+aV.y*2.)+xz.x*.8+xz.y*.6))+vec3(ac.x,0.,ac.z)*.05;
           for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float R=uPush[i].w; float k=smoothstep(R,0.,length(e))*step(abs(land.r-uPush[i].y),R+1.); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*k*1.8; hgt*=1.-.45*k; }
@@ -51,8 +51,8 @@ export class Grass {
     const fl = R.surface({
       name: 'flower', attrs: HEAD, uni: UNI, vary: 'V vec2 vU; V vec3 vC; V vec3 vG; V float vK;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(0, 62) }, uW: { value: 1 }, tLeaf: { value: atlas } },
       vert: ROOT + /* glsl */`
-        float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.55; vC=S(120.,150.,54.); float on=0.;
-        if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.42){tile=${TILE.UMBEL}.;vC=S(250.,248.,226.);sz=.6;} else if(aV.x<.7){tile=${TILE.DAISY}.;vC=mix(S(255.,214.,60.),S(255.,250.,236.),step(.5,f2));sz=.42;} else {on=smoothstep(.45,.6,f2)*.9;sz=.62;vC=mix(S(110.,146.,46.),S(214.,176.,60.),aV.y);} }
+        float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.5; vC=S(74.,104.,42.); float on=0.;
+        if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.09){tile=${TILE.UMBEL}.;vC=S(222.,220.,188.);sz=.40;} else if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
         else if(bio.y>.5){ on=smoothstep(.62,.72,k)*.7; tile=${TILE.DAISY}.; vC=mix(S(255.,190.,60.),S(250.,120.,60.),aV.y); sz=.4; }
         else if(bio.z>.5){ on=smoothstep(.40,.56,k); tile=${TILE.FIREWEED}.; vC=mix(S(255.,40.,140.),S(255.,96.,190.),aV.y); sz=.95; }
         else { on=smoothstep(.7,.8,k)*.6; tile=${TILE.DAISY}.; vC=mix(S(150.,190.,255.),S(220.,200.,255.),aV.y); sz=.3; }

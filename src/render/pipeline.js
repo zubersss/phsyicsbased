@@ -104,7 +104,7 @@ export class Renderer {
     this.cascades.forEach((c, i) => {
       c.rt?.dispose(); const s = this.q.shadow, dt = new THREE.DepthTexture(s, s, THREE.UnsignedIntType); dt.compareFunction = THREE.LessEqualCompare; dt.minFilter = dt.magFilter = THREE.LinearFilter;
       c.rt = new THREE.WebGLRenderTarget(s, s, { format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: dt }); c.dirty = true;
-      this.u['tSh' + i].value = dt;
+      this.u['tSh' + i].value = dt; this.gl.setRenderTarget(c.rt); this.gl.clear(true, true, false); // unused cascades still need a real depth texture
     });
   }
   target(w, h, o = {}) { return new THREE.WebGLRenderTarget(Math.max(1, w | 0), Math.max(1, h | 0), { type: HF, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false, ...o }); }
@@ -382,6 +382,6 @@ export class Renderer {
     let last = v.ldr[0];
     if (this.pPaint && this.paintAmount > 0.01) { const p = this.pPaint.uniforms; p.tI.value = last.texture; p.tLn.value = cur.textures[1]; p.uAmt.value = this.paintAmount; this.fs(this.pPaint, v.ldr[1]); last = v.ldr[1]; }
     this.pFinal.uniforms.tI.value = last.texture; this.pFinal.uniforms.uAmt.value = this.paintAmount; this.fs(this.pFinal, null);
-    this.prev.copy(u.uVP.value); if (this.reset > 0) this.reset--;
+    this.prev.copy(u.uVP.value); cam.matrixWorldAutoUpdate = true; if (this.reset > 0) this.reset--;
   }
 }

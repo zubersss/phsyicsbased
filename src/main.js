@@ -28,7 +28,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('verdig
 const mobile = matchMedia('(pointer: coarse)').matches;
 
 class Game {
-  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; }
+  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
@@ -76,11 +76,11 @@ class Game {
 
   update(dt) {
     const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); this.time += dt; this.shared.uniforms.uTime.value = clock.t; const rew = clock.rate < 0;
-    this.player.input(dt, live); this.powers.update(dt, live); fields.update(dt); this.sky.tick(dt, this);
+    this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
     if (!rew) this.phys.step(dt, this); else this.phys.rewind(dt, -clock.rate);
     this.ground.tick(dt, this); this.veg.tick(rew ? 0 : dt, this); this.village.tick(dt, this); this.destroy.tick(dt);
     this.player.update(dt); this.fauna.tick(dt); this.folk.tick(dt); this.ambience(dt); this.pushers();
-    this.fx.tick(dt * (rew ? 1 : 1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate);
+    this.fx.tick(dt * clock.rate); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate);
     this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
   }
   render() { this.R.render(() => this.magic.portalViews()); this.R.lights.length = 0; }
@@ -100,9 +100,11 @@ class Game {
   // --- things any system may ask for
   splash(p, r, amp) { this.water.splash(p, r, amp); const n = Math.min(26, 5 + amp * 8 | 0); this.fx.burst(PT.SPLASH, p, n, { r: r * 0.6, speed: 1.5 + amp * 1.4, up: 1.6 + amp, life: 0.8, size: 0.06 + amp * 0.03 }); this.audio?.at('splash', p, clamp(amp * 0.5, 0.1, 1)); }
   thud(b, sp) { this.audio?.at(b.metal ? 'clang' : b.kind === 'shard' && b.stone ? 'stone' : 'thud', b.p, clamp(sp * 0.08, 0.05, 0.9)); if (sp > 4 && this.terrain.height(b.p.x, b.p.z) > b.p.y - b.area - 0.6) this.fx.burst(PT.DUST, b.p, Math.min(8, sp | 0), { r: 0.4, speed: 1.2, life: 1.2, size: 0.35, hue: 0.1 }); }
+  /** Knock living things outward from a point. */
+  shove(p, r, k) { for (const L of [this.fauna.list, this.folk.list]) for (const a of L) if (!a.gone && !a.inside && a.p.distanceTo(p) < r) { const d = V3().subVectors(a.p, p).setY(0).normalize(); a.fling(d.multiplyScalar(k).setY(k * 0.7)); } }
   breakBody(b, where, burnt) { this.destroy.breakBody(b, where, burnt); }
   lightningFromSky(x, z) { this.powers.skyStrike(x, z); }
-  note(id) { if (this.found.has(id)) return; this.found.add(id); this.ui.discover(id); }
+  note(id) { if (this.found.has(id)) return; this.found.add(id); this.ui.discover(id); this.folk?.news(id); }
   say(who, text) { this.ui.say(who, text); }
 }
 

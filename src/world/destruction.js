@@ -40,6 +40,11 @@ export class Destruction {
   rockGeom(k) { const g = this.sim.veg.rockTypes[k.ty].geom.clone(); for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n); const P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) * k.S.x, P.getY(i) * k.S.y, P.getZ(i) * k.S.z); g.computeVertexNormals(); return g; }
   chunk(g, p, q, k) { return this.sim.props.shard(g, p, q, { density: 2200, name: 'stone', stone: true, vol: 0.5 * k.s ** 3, area: k.s, tint: k.seed }, this.rockSurf); }
 
+  /** Wrench a whole boulder out of the ground as a single loose body. */
+  dislodge(k) {
+    if (!k.alive) return null; const { phys, clock, fx, audio } = this.sim; k.alive = false; this.unseat(k); const g = this.rockGeom(k), b = this.chunk(g, V3(k.x, k.y + 0.05, k.z), k.q, k); if (!b) { k.alive = true; this.seat(k); return null; } b.boulder = k;
+    fx.burst(PT.DUST, b.p, 14, { r: k.s * 0.8, speed: 2, up: 1.2, life: 1.8, size: 0.9 }); fx.burst(PT.CHIP, b.p, 10, { r: k.s * 0.6, speed: 3, up: 1.5, life: 1.2, size: 0.08 }); audio?.at('stone', b.p, 0.9); phys.log(() => { phys.remove(b); k.alive = true; this.seat(k); }); this.regrow.push({ rock: k, at: clock.t + 400 }); return b;
+  }
   /** Cut everything a plane touches inside a radius. n is the plane normal. */
   slice(o, n, dir, reach, half) {
     const { phys, veg, fx, clock, audio, props } = this.sim, d = n.dot(o), side = V3().crossVectors(n, dir).normalize(), inside = (p, r) => { const v = V3().subVectors(p, o), a = v.dot(dir), s = Math.abs(v.dot(side)); return a > -r && a < reach + r && s < half * (0.4 + 0.6 * a / reach) + r; }; let hits = 0;
