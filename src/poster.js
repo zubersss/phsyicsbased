@@ -1,0 +1,21 @@
+// The picture behind the title while the valley loads: a flat, layered print of the same place.
+{
+  const svg = document.getElementById('poster'); let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, W = 1600, out = [];
+  const ridge = (y, amp, step, jag) => { let d = `M0 900V${y}`; for (let x = 0; x <= W; x += step) d += `L${x} ${(y - amp * (0.5 + 0.5 * Math.sin(x * 0.0042 + y)) - amp * jag * r()).toFixed(0)}`; return d + `L${W} 900Z`; };
+  const pine = (x, y, h, c) => { let d = `M${x} ${y - h}`; for (let i = 1; i < 6; i++) { const w = h * 0.055 * i, q = y - h + h * 0.17 * i; d += `L${x + w} ${q}L${x + w * 0.5} ${q - 2}`; } d += `L${x + 3} ${y}L${x - 3} ${y}`; for (let i = 5; i > 0; i--) { const w = h * 0.055 * i, q = y - h + h * 0.17 * i; d += `L${x - w * 0.5} ${q - 2}L${x - w} ${q}`; } return `<path fill="${c}" d="${d}Z"/>`; };
+  const oak = (x, y, h, c, c2) => { let t = `<path fill="#4a2028" d="M${x - h * 0.05} ${y}Q${x - h * 0.02} ${y - h * 0.4} ${x} ${y - h * 0.62}Q${x + h * 0.03} ${y - h * 0.35} ${x + h * 0.06} ${y}Z"/>`; for (let i = 0; i < 9; i++) { const a = i * 0.7, R = h * (0.13 + r() * 0.1); t += `<ellipse cx="${(x + Math.cos(a) * h * 0.24).toFixed(0)}" cy="${(y - h * 0.72 + Math.sin(a) * h * 0.17).toFixed(0)}" rx="${(R * 1.2).toFixed(0)}" ry="${R.toFixed(0)}" fill="${i % 3 ? c : c2}"/>`; } return t; };
+  out.push('<defs><linearGradient id="sk" x2="0" y2="1"><stop offset="0" stop-color="#e2653f"/><stop offset=".42" stop-color="#f7a552"/><stop offset=".72" stop-color="#ffd98f"/></linearGradient><linearGradient id="rb" x2="1"><stop offset="0" stop-color="#0d4436"/><stop offset=".55" stop-color="#1d7a58"/><stop offset="1" stop-color="#4fb37e"/></linearGradient></defs>');
+  out.push(`<rect width="${W}" height="900" fill="url(#sk)"/><circle cx="1130" cy="395" r="118" fill="#fff0c0"/>`);
+  for (let i = 0; i < 6; i++) { const x = r() * W, y = 90 + i * 44; out.push(`<path fill="#ffd9a0" opacity=".5" d="M${x} ${y}q90-26 190-6q90-22 200 4q-190 22-390 2Z"/>`); }
+  out.push(`<path fill="#d9806c" d="${ridge(520, 190, 64, 0.5)}"/><path fill="#b55f62" d="${ridge(590, 130, 46, 0.45)}"/><path fill="#8c4557" d="${ridge(650, 70, 30, 0.4)}"/>`);
+  for (let x = 0; x < W; x += 26 + r() * 22) out.push(pine(x, 690 + r() * 20, 80 + r() * 60, '#703a4e')); out.push(`<path fill="#703a4e" d="${ridge(690, 16, 40, 0.5)}"/>`);
+  for (let x = -20; x < W; x += 70 + r() * 60) if (Math.abs(x - 1130) > 130) out.push(oak(x, 790, 190 + r() * 120, ['#d8512c', '#e8812f', '#c43d2e'][r() * 3 | 0], '#f4a83c')); out.push(`<path fill="#4b2a3c" d="${ridge(790, 20, 60, 0.4)}"/>`);
+  out.push('<path fill="#1c2c2c" d="M0 900V850Q420 842 760 832T1130 776Q1290 786 1600 846V1200H0Z"/>');
+  for (let i = 0; i < 150; i++) { const x = r() * W, y = x < 760 ? 846 : x < 1130 ? 834 - (x - 760) * 0.15 : 780 + (x - 1130) * 0.14; out.push(`<path fill="#1c2c2c" d="M${x.toFixed(0)} ${(y + 8).toFixed(0)}l4-${(16 + r() * 18).toFixed(0)}l5 ${(18 + r() * 10).toFixed(0)}Z"/>`); }
+  // the magus, from behind
+  out.push(`<g transform="translate(1130 780)"><path d="M58 8L82-262" stroke="#3a2230" stroke-width="7" stroke-linecap="round"/><path d="M84-262q-26-18-14-44q4 22 16 22t18-24q10 30-20 46Z" fill="#3a2230"/><circle cx="87" cy="-292" r="10" fill="#8ff0e0"/>
+    <path fill="url(#rb)" d="M-8-214Q-46-200-54-140Q-64-60-86 4Q-40 22 6 12Q50 22 78 0Q56-70 48-140Q40-200 8-214Z"/><path fill="#0b3329" d="M-18-150Q-34-60-40 12L-22 14Q-14-70-8-148ZM18-150Q30-70 34 14L48 12Q36-70 28-150Z"/><path fill="none" stroke="#e3b04c" stroke-width="5" d="M-85 1Q-40 19 6 9Q50 19 77-3"/>
+    <path fill="url(#rb)" d="M0-262Q-34-254-32-216Q-28-194 0-190Q30-194 32-216Q34-250 0-262Z"/><path fill="none" stroke="#e3b04c" stroke-width="6" d="M0-226a58 58 0 1 1-.1 0"/><circle cx="0" cy="-226" r="8" fill="#9fe8c0"/><circle cx="-55" cy="-186" r="8" fill="#7fb0ff"/><circle cx="55" cy="-186" r="8" fill="#ffd070"/><circle cx="-34" cy="-121" r="8" fill="#b98cff"/><circle cx="34" cy="-121" r="8" fill="#ff9ac0"/><path fill="none" stroke="#e3b04c" stroke-width="2" d="M0-206a38 38 0 1 0 .1 0M0-218V-118M-50-168H50"/></g>`);
+  const fit = () => svg.setAttribute('viewBox', innerWidth < innerHeight ? '922 230 416 900' : '0 0 1600 900'); addEventListener('resize', fit); fit(); // keep the magus in frame on a phone
+  svg.innerHTML = out.join('');
+}

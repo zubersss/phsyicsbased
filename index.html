@@ -1,1 +1,47 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><title>Verdigris</title><style>html,body{margin:0;height:100%;background:#000}canvas{width:100%;height:100%;display:block}</style><script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body><canvas id="view"></canvas><script type="module" src="./src/main.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verdigris</title>
+<meta name="claude:search" content="Verdigris is a 3D physics sandbox game played in the browser. You are a robed magus with five tools on your back that control wind, storms, time, space and gravity, in an oil-painted valley of autumn forest, red canyon, burnt shore and snowy peaks. Cast a tornado through a village, seed and split the clouds, rewind a collapse, open portals or throw a tree, while villagers work and animals hunt. An open-world wizard simulator with keyboard, mouse and touch controls.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Grenze+Gotisch:wght@400;600&display=swap">
+<link rel="stylesheet" href="./styles.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="The valley, seen from behind the magus"></canvas>
+
+<div id="title">
+  <svg id="poster" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+  <div class="card">
+    <h1>Verdigris</h1>
+    <p>You wear a green robe and carry five tools: wind, storm, time, space and gravity. The valley obeys all of them.</p>
+    <div id="load"><div class="bar"><i id="fill"></i></div><span id="msg" role="status">Unrolling the canvas</span></div>
+    <div id="go" hidden><button id="begin" class="main">Begin</button><button id="opts">Settings</button></div>
+  </div>
+</div>
+
+<div id="hud" hidden>
+  <div id="compass" aria-hidden="true"><div id="marks"></div></div>
+  <div id="clock"><svg viewBox="0 0 64 34" aria-hidden="true"><path d="M4 30a28 28 0 0 1 56 0" /><circle id="orb" r="5" /></svg><span><b id="where">Amberwood</b><span id="hour">4:24 pm</span></span></div>
+  <button id="menu" aria-label="Pause and menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg></button>
+  <div id="cross" aria-hidden="true"><i></i></div>
+  <div id="arrive" aria-hidden="true"></div>
+  <div id="bubbles"></div>
+  <button id="talk" hidden></button>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="belt"><div id="tools" role="group" aria-label="Powers"></div><div id="acts"></div></div>
+  <div id="pad"><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button></div>
+  <div id="stick" hidden><i></i></div>
+</div>
+
+<div id="panel" hidden role="dialog" aria-label="Paused">
+  <nav><button id="resume" class="main">Resume</button><button data-tab="notes">Field notes</button><button data-tab="travel">Travel</button><button data-tab="help">Controls</button><button data-tab="set">Settings</button></nav>
+  <div class="scroll" id="page"></div>
+</div>
+<script src="./src/poster.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

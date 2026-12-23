@@ -52,7 +52,7 @@ export class Grass {
       name: 'flower', attrs: HEAD, uni: UNI, vary: 'V vec2 vU; V vec3 vC; V vec3 vG; V float vK;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(0, 62) }, uW: { value: 1 }, tLeaf: { value: atlas } },
       vert: ROOT + /* glsl */`
         float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.5; vC=S(74.,104.,42.); float on=0.;
-        if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.09){tile=${TILE.UMBEL}.;vC=S(222.,220.,188.);sz=.40;} else if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
+        if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
         else if(bio.y>.5){ on=smoothstep(.62,.72,k)*.7; tile=${TILE.DAISY}.; vC=mix(S(255.,190.,60.),S(250.,120.,60.),aV.y); sz=.4; }
         else if(bio.z>.5){ on=smoothstep(.40,.56,k); tile=${TILE.FIREWEED}.; vC=mix(S(255.,40.,140.),S(255.,96.,190.),aV.y); sz=.95; }
         else { on=smoothstep(.7,.8,k)*.6; tile=${TILE.DAISY}.; vC=mix(S(150.,190.,255.),S(220.,200.,255.),aV.y); sz=.3; }

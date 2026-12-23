@@ -59,11 +59,12 @@ class Game {
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
-  resize() { const w = innerWidth, h = innerHeight; this.R.resize(w, h, Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.5)); }
-  setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; }
+  resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.5)); }
+  setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; this.dirty = 3; }
 
   loop(t) {
-    requestAnimationFrame(q => this.loop(q)); const raw = (t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
+    requestAnimationFrame(q => this.loop(q)); const raw = Math.max(0, t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
+    if (this.paused && !this.menu) { if (this.dirty > 0) { this.dirty--; this.render(); } return; } // a paused world costs nothing
     this.update(dt); this.render(); this.adapt(raw);
   }
   /** Hold the frame rate by trading resolution, then quality tier. */
