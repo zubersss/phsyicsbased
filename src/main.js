@@ -8,8 +8,10 @@ import { loadMagus } from './player/wizard.js';
 import { loadModel } from './render/model.js';
 import { strokeTexture, leafAtlas, noiseTable } from './render/textures.js';
 import { Particles, Rain, PT } from './render/particles.js';
-import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
+import { Terrain, TerrainMesh, SPRINGS } from './world/terrain.js';
+import { Stage } from './world/stage.js';
 import { Vegetation } from './world/vegetation.js';
+import { FarForest } from './world/far.js';
 import { Grass } from './world/grass.js';
 import { Ground } from './world/ground.js';
 import { Sky } from './world/sky.js';
@@ -45,27 +47,27 @@ class Game {
     this.quality = params.get('q') || store.get('quality', null) || (mobile ? strong() ? 'phone' : 'low' : 'medium');
     if (!QUALITY[this.quality]) this.quality = 'medium';
     this.fields = new Fields(this.clock); Object.assign(shared.uniforms, this.fields.uniforms);
-    this.terrain = new Terrain(); await this.terrain.build(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
-    this.terrain.isIce = (x, z) => Math.hypot(x - TARN.x, z - TARN.z) < TARN.r + 12 && this.terrain.natural(x, z) > -50;
+    this.terrain = new Terrain(); await this.terrain.load(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
+    this.stage = new Stage(this); const ice = V3(); this.terrain.isIce = (x, z) => { const T = this.terrain; return T.land(x, z, 3) > 0.82 && T.natural(x, z) > -2 && Math.hypot(x - SPRINGS.x, z - SPRINGS.z) > SPRINGS.r + 14 && T.flowAt(x, z, ice).lengthSq() < 0.4; }; // still water freezes over in Moonveil
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
     const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
-    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); const t = store.get('tune4', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
+    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.ground.attach(this.R); this.stage.box(); this.R.paintAmount = store.get('oil', 0); const t = store.get('tune4', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
     const R = this.R;
     await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
-    await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
+    await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); this.far = new FarForest(R, this.terrain, this.veg); });
     await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
-    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); });
+    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
     await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
-    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
+    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize());
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
@@ -106,13 +108,15 @@ class Game {
     const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); clock.v = Math.max(0, clock.v + dt * clamp(clock.rate, -7, 7)); this.time += dt; this.shared.uniforms.uTime.value = clock.v; const rew = clock.rate < 0;
     // When time runs fast, whatever can keep up does; the sky, the crops and the forest take the whole of it.
     const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
-    this.R.stir = true; const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
+    this.R.stir = true; this.travel(); const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
     at?.cpu('Physics'); if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
     at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
     at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
     this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); at?.cpu('Water'); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     at?.cpu('Particles'); this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
+  /** Bring the land along: the stage, the forest and the fine surface of the water follow the wearer. */
+  travel(now) { const p = this.player.p; this.stage.follow(p, now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.water.follow(p, now); }
   /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
   life(dt, fast) {
     if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }

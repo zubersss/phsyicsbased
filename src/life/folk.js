@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { V3, TAU, clamp, damp, lerp, rand, rng, wrapAngle, linArr } from '../core/util.js';
 import { PT } from '../render/particles.js';
-import { VILLAGE as VC, ELDER, HALF } from '../world/terrain.js';
+import { VILLAGE as VC, ELDER, VALLEY as HALF, LAND } from '../world/terrain.js';
 import { BOARDWALK, segDist } from '../world/places.js';
 import { Actor } from './actor.js';
 import { Crowd } from './rig.js';
@@ -132,7 +132,7 @@ export class Folk {
     this.near = near; this.flyKite(dt, rew); if (show) this.draw(clamp(dt * S.clock.rate, -0.1, 0.1));
   }
   scan() { // where is the nearest trouble, and is it wet?
-    const S = this.sim, g = S.ground, x = VC.x + (rand() - 0.5) * 120, z = VC.z + (rand() - 0.5) * 120; const hot = p => g.get(g.fire, p.x, p.z) > 0.16; if (this.fireAt && !hot(this.fireAt) && !(this.fireB && this.fireB.burning && !this.fireB.gone)) { let found = null; g.disc(this.fireAt.x, this.fireAt.z, 9, (i, f) => { if (g.fire[i] > 0.16 && !found) found = i; }); if (found !== null) { const n = Math.round(Math.sqrt(g.fire.length)), c = (HALF * 2) / n; this.fireAt = V3(-HALF + (found % n + 0.5) * c, 0, -HALF + ((found / n | 0) + 0.5) * c); } else this.fireAt = null; this.fireB = null; } if (!this.fireAt) { if (hot({ x, z })) this.fireAt = V3(x, 0, z); for (const b of S.phys.list) if (b.burning && Math.hypot(b.p.x - VC.x, b.p.z - VC.z) < 62 && b.p.y - S.terrain.height(b.p.x, b.p.z) < 5) { this.fireAt = V3(b.p.x, 0, b.p.z); this.fireB = b; break; } if (this.fireAt) { const c = this.list.filter(a => !a.inside && !a.busy && !a.kid && a.dist(this.fireAt) < 80).sort((p, q) => p.dist(this.fireAt) - q.dist(this.fireAt)).slice(0, 5); c.forEach((a, i) => { a.drop(); a.alt = 'bucket'; a.full = 0; if (!i) a.say(pick(L.FIRE), 5); }); } }
+    const S = this.sim, g = S.ground, x = VC.x + (rand() - 0.5) * 120, z = VC.z + (rand() - 0.5) * 120; const hot = p => g.get(g.fire, p.x, p.z) > 0.16; if (this.fireAt && !hot(this.fireAt) && !(this.fireB && this.fireB.burning && !this.fireB.gone)) { let found = null; g.disc(this.fireAt.x, this.fireAt.z, 9, (i, f) => { if (g.fire[i] > 0.16 && !found) found = i; }); if (found !== null) { const n = Math.round(Math.sqrt(g.fire.length)), c = LAND / n; this.fireAt = V3(-LAND / 2 + (found % n + 0.5) * c, 0, -LAND / 2 + ((found / n | 0) + 0.5) * c); } else this.fireAt = null; this.fireB = null; } if (!this.fireAt) { if (hot({ x, z })) this.fireAt = V3(x, 0, z); for (const b of S.phys.list) if (b.burning && Math.hypot(b.p.x - VC.x, b.p.z - VC.z) < 62 && b.p.y - S.terrain.height(b.p.x, b.p.z) < 5) { this.fireAt = V3(b.p.x, 0, b.p.z); this.fireB = b; break; } if (this.fireAt) { const c = this.list.filter(a => !a.inside && !a.busy && !a.kid && a.dist(this.fireAt) < 80).sort((p, q) => p.dist(this.fireAt) - q.dist(this.fireAt)).slice(0, 5); c.forEach((a, i) => { a.drop(); a.alt = 'bucket'; a.full = 0; if (!i) a.say(pick(L.FIRE), 5); }); } }
   }
   act(a, dt, task, arg, d) {
     const S = this.sim, P = S.player.p; a.stop = (a.stop || 0) - dt; a.wit -= dt; a.puff = (a.puff || 0) - dt; a.scareT = Math.max(0, (a.scareT || 0) - dt); a.tt -= dt;

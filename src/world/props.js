@@ -46,7 +46,7 @@ export const PROP_FRAG = /* glsl */`
   else if(mt==4){ trans=.35; } else if(mt==9){ trans=.6; } else if(mt==8){ trans=.15; }
   else if(mt==5){ float gl=smoothstep(.15,.55,uNight+uStorm*.5); N=normalize(vN+(s.gba-.5)*.05); albedo=mix(S(20.,28.,34.),S(255.,186.,90.),gl); emis=gl*3.4; gloss=.93; ao=1.; }
   else if(mt==7){ emis=vT.w>.0?0.:4.5; albedo=vCol; }
-  vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.3*st.z; gloss=max(gloss,st.z*.35*step(.3,N.y)); float sn=max(st.w,texture(tBiome,wuv(vW.xz)).w*.85)*smoothstep(.55,.85,N.y+(s.a-.5)*.4); albedo=mix(albedo,S(232.,240.,252.),sn*step(vMt,6.5)); metal*=1.-sn;
+  vec4 st=stateAt(vW.xz); albedo*=1.-.3*st.z; gloss=max(gloss,st.z*.35*step(.3,N.y)); float sn=max(st.w,bioAt(vW.xz).w*.85)*smoothstep(.55,.85,N.y+(s.a-.5)*.4); albedo=mix(albedo,S(232.,240.,252.),sn*step(vMt,6.5)); metal*=1.-sn;
   albedo=mix(albedo,S(22.,18.,18.)*(.6+t),smoothstep(0.,.7,vT.y)); metal*=1.-smoothstep(0.,.3,vT.y); float em=smoothstep(.05,.4,vT.y)*smoothstep(1.,.6,vT.y)*smoothstep(.5,.75,vnoise3(vW*3.+uTime)); albedo=mix(albedo,S(255.,96.,20.),em); emis=max(emis,em*6.);
   if(vT.z>.01){ float a=smoothstep(.62,.7,vnoise3(vL*4.+uTime*9.)); albedo=mix(albedo,vec3(.4,.7,1.),a*vT.z); emis=max(emis,a*vT.z*9.); }`;
 

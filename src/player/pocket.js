@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { V3, clamp, lerp, smooth, rand } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { SHELL } from '../render/magic.js';
+import { EDGE } from '../world/shape.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), UP = V3(0, 1, 0);
 export class Pocket {
@@ -26,7 +27,7 @@ export class Pocket {
     if (!this.globe || this.globe.dead) this.globe = S.magic.shell(SHELL.GLOBE, I.c, I.r, { k: 1 }); this.at = I.c.clone();
   }
   /** Where the pocket would open: its new centre on the ground at p. */
-  shift(p) { const I = this.items; return V3(clamp(p.x, -380, 380) - I.c.x, 0, clamp(p.z, -380, 380) - I.c.z); }
+  shift(p) { const I = this.items; return V3(clamp(p.x, 20 - EDGE, EDGE - 20) - I.c.x, 0, clamp(p.z, 20 - EDGE, EDGE - 20) - I.c.z); }
   drop(p) {
     if (!this.full || this.busy) return false; const S = this.s, I = this.items, d = this.shift(p), T = S.terrain; I.dy = new Map(); const rise = (x, z) => T.height(x + d.x, z + d.z) - T.height(x, z);
     for (const h of I.houses) { const y = rise(h.x, h.z); for (const b of h.pieces) I.dy.set(b, y); I.dy.set(h, y); } for (const e of I.veg) I.dy.set(e.t, rise(e.t.x, e.t.z)); for (const b of I.bodies) if (!I.dy.has(b)) I.dy.set(b, rise(b.p.x, b.p.z)); for (const x of I.wood) I.dy.set(x, rise(x.p.x, x.p.z)); for (const a of I.who) I.dy.set(a, rise(a.p.x, a.p.z));

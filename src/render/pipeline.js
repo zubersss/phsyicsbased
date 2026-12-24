@@ -22,7 +22,7 @@ export const QUALITY = {
 const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = n => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: 2.1, scale: n === 'ultra' ? 0.8 : 0.75 } : QUALITY[n];
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 const JIT = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
-const HF = THREE.HalfFloatType, NEAR = 0.12, FAR = 2600;
+const HF = THREE.HalfFloatType, NEAR = 0.12, FAR = 3600;
 
 const FSV = 'out vec2 uv0; void main(){ uv0=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }';
 const OCT = /* glsl */`
@@ -48,8 +48,8 @@ export class Renderer {
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
       uCam: { value: V3() },
-      uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uVP: { value: m4() }, uPVP: { value: m4() }, uPNJ: { value: m4() }, uStir: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uMip: { value: new THREE.Vector2(0, 1) },
-      tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, tLee: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
+      uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uBox: { value: new THREE.Vector4(-399, -399, 399, 399) }, uVP: { value: m4() }, uPVP: { value: m4() }, uPNJ: { value: m4() }, uStir: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uMip: { value: new THREE.Vector2(0, 1) },
+      tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, tLee: { value: null }, tGrove: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
       uLn: { value: 0 }, uLp: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
       uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
       tScene: { value: null }, tLin: { value: null }, tEnv: { value: null }, uSH: { value: Array.from({ length: 9 }, () => V3()) },
@@ -181,9 +181,12 @@ export class Renderer {
     this.pBlur.uniforms.uDir.value = new THREE.Vector2();
 
     // Clouds: a simulated weather map gives the shapes, a 3D noise gives the edges, the ray march gives the light.
-    this.pLee = this.pass('lee', `${COMMON} uniform vec3 uKeyDir; in vec2 uv0; out vec4 o; void main(){ vec2 xz=(uv0-.5)*WORLD, d=uKeyDir.xz; float l=max(length(d),1e-3), k=uKeyDir.y/l, H=-1e3, T=0.; d/=l;
-      for(int i=0;i<48;i++){ float f=float(i), t=6.+f*3.+f*f*.13; vec2 q=xz+d*t; if(any(greaterThan(abs(q),vec2(WORLD*.5)))) break; float y=landAt(q).r-t*k; if(y>H){H=y;T=t;} } o=vec4(H,T,0,1); }`);
-    this.lee ||= this.target(512, 512, { format: THREE.RGFormat }); this.u.tLee.value = this.lee.texture; this.leeDir = V3();
+    // The shade of the hills over the whole land: a march toward the sun through a small copy of the heights, a few rows of it at a time.
+    this.pLow = this.pass('low', `${COMMON} in vec2 uv0; out vec4 o; void main(){ float h=-1e3; for(int y=0;y<2;y++) for(int x=0;x<2;x++) h=max(h,landAt((uv0+(vec2(x,y)-.5)/2048.-.5)*LAND).r); o=vec4(h,0,0,1); }`);
+    this.low ||= this.target(1024, 1024, { format: THREE.RedFormat }); this.low.texture.wrapS = this.low.texture.wrapT = THREE.MirroredRepeatWrapping; this.lowOld = true;
+    this.pLee = this.pass('lee', `${COMMON} uniform vec3 uKeyDir; uniform sampler2D tLow; in vec2 uv0; out vec4 o; void main(){ vec2 xz=(uv0-.5)*LAND, d=uKeyDir.xz; float l=max(length(d),1e-3), k=uKeyDir.y/l, H=-1e3, T=0.; d/=l;
+      for(int i=0;i<64;i++){ float f=float(i), t=5.+f*3.2+f*f*.29; if(t*k>390.) break; float y=textureLod(tLow,(xz+d*t)/LAND+.5,0.).r-t*k; if(y>H){H=y;T=t;} } o=vec4(H,T,0,1); }`, { tLow: { value: this.low.texture } });
+    this.lee ||= this.target(1024, 1024, { format: THREE.RGFormat }); this.lee.texture.wrapS = this.lee.texture.wrapT = THREE.MirroredRepeatWrapping; this.lee.scissorTest = true; this.u.tLee.value = this.lee.texture; this.leeDir = V3(); this.leeAt = 0;
     // One pixel in four is marched each frame, in turn; the pass after this one carries the others over from where they were.
     this.pCloud = this.pass('clouds', `${H}${ATMOS}
       uniform sampler2D tCloudMap,tD; uniform sampler3D tVol; uniform vec3 uCloud; uniform float uCloudT; uniform vec2 uOff,uCS; out vec4 o;
@@ -205,7 +208,7 @@ export class Renderer {
       void main(){
         vec2 uv=(floor(gl_FragCoord.xy)*2.+uOff+.5)/uCS, e=1.6/uCS; if(max(max(texture(tD,uv).r,max(texture(tD,uv+e).r,texture(tD,uv-e).r)),max(texture(tD,uv+vec2(e.x,-e.y)).r,texture(tD,uv+vec2(-e.x,e.y)).r))<1.){o=vec4(0,0,0,1);return;}
         vec3 d=normalize(worldAt(uv,1.)-uCam); if(d.y<.015){o=vec4(0,0,0,1);return;}
-        float jt=ign(gl_FragCoord.xy+5.588*mod(floor(uFrame*.25),32.)); vec3 au=aurora(d,jt); float t0=(uCloud.y-uCam.y)/d.y,t1=(uCloud.z-uCam.y)/d.y; if(t0>3200.||t1<0.){o=vec4(au,1);return;} t0=max(t0,0.); t1=min(t1,t0+900.);
+        float jt=ign(gl_FragCoord.xy+5.588*mod(floor(uFrame*.25),32.)); vec3 au=aurora(d,jt); float t0=(uCloud.y-uCam.y)/d.y,t1=(uCloud.z-uCam.y)/d.y; if(t0>4600.||t1<0.){o=vec4(au,1);return;} t0=max(t0,0.); t1=min(t1,t0+900.);
         float st=(t1-t0)/float(CSTEPS), t=t0+st*jt; float T=1.; vec3 L=vec3(0); float mt=0.,mw=0.;
         float mu=dot(d,uKeyDir), fw=max(mu,0.), ph=.42+.9*pow(fw,5.)+2.2*pow(fw,32.);
         for(int i=0;i<CSTEPS;i++){ vec3 p=uCam+d*t; float ch; float s=dens(p,1.,ch);
@@ -381,11 +384,18 @@ export class Renderer {
   }
   /** Say that what a target holds is not wanted: a phone's chip then neither loads it before drawing nor writes it back after. */
   forget(n = 1) { const g = this.glx ||= this.gl.getContext(), A = this.att ||= [1, 2, 3, 4].map(k => [0, 1, 2, 3].slice(0, k).map(i => g.COLOR_ATTACHMENT0 + i)); g.invalidateFramebuffer(g.FRAMEBUFFER, A[n - 1]); }
-  fs(mat, target) { this.fsMesh.material = mat; this.gl.setRenderTarget(target); if (target) this.forget(target.textures.length); this.gl.render(this.fsScene, this.fsCam); }
+  fs(mat, target) { this.fsMesh.material = mat; this.gl.setRenderTarget(target); if (target && !target.scissorTest) this.forget(target.textures.length); this.gl.render(this.fsScene, this.fsCam); }
 
+  /** Read part of a picture back without waiting for it: the graphics chip copies it aside, and it is fetched when that is done. */
+  fetch(t, x, y, w, h, out) {
+    const g = this.gl.getContext(), b = g.createBuffer(), was = this.gl.getRenderTarget(); this.gl.setRenderTarget(t); g.bindBuffer(g.PIXEL_PACK_BUFFER, b); g.bufferData(g.PIXEL_PACK_BUFFER, out.byteLength, g.STREAM_READ); g.readPixels(x, y, w, h, g.RGBA, g.UNSIGNED_BYTE, 0); g.bindBuffer(g.PIXEL_PACK_BUFFER, null); this.gl.setRenderTarget(was); const f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush();
+    return new Promise(done => { const poll = () => { if (g.clientWaitSync(f, 0, 0) === g.TIMEOUT_EXPIRED) { setTimeout(poll, 6); return; } g.deleteSync(f); g.bindBuffer(g.PIXEL_PACK_BUFFER, b); g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, out); g.bindBuffer(g.PIXEL_PACK_BUFFER, null); g.deleteBuffer(b); done(); }; setTimeout(poll, 6); });
+  }
   // ---- frame -----------------------------------------------------------------------------------
   updateShadows(force) {
-    const L = this.u.uKeyDir.value; if (force || this.frame % 90 === 0 || this.frame % 3 === 0 && this.leeDir.distanceToSquared(L) > 4e-6) { this.leeDir.copy(L); this.fs(this.pLee, this.lee); }
+    const L = this.u.uKeyDir.value; if (this.lowOld) { this.lowOld = false; this.fs(this.pLow, this.low); }
+    if (this.leeAt === 0 && (force || this.frame % 180 === 0 || this.leeDir.distanceToSquared(L) > 4e-6)) { const e = this.leeDir.distanceTo(L); this.leeN = force || e > 0.05 ? 1 : e > 0.012 ? 4 : 32; this.leeDir.copy(L); this.leeAt = this.leeN; }
+    if (this.leeAt > 0) { const n = 1024 / this.leeN; this.lee.scissor.set(0, --this.leeAt * n, 1024, n); this.pLee.uniforms.uKeyDir.value = this.leeDir; this.fs(this.pLee, this.lee); }
     const up = Math.abs(L.y) > 0.98 ? V3(1, 0, 0) : V3(0, 1, 0), fwd = this.cam.getWorldDirection(V3()); fwd.y *= 0.4;
     const S = this.q.shadow, bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     this.cascades.forEach((c, i) => {

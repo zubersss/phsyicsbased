@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { V3, clamp, damp, dampAngle, wrapAngle, rand, TAU } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { Tape } from '../physics/tape.js';
+import { EDGE } from '../world/shape.js';
 
 const w = V3(), a = V3(), c = V3(), HZ = 8, _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(); let uid = 1;
 export class Actor {
@@ -44,7 +45,7 @@ export class Actor {
       S.obstacles.length && this.block(); return;
     }
     this.roll = damp(this.roll, 0, 8, h); this.pitch = damp(this.pitch, 0, 8, h); const depth = ice ? -1 : wl - gy; this.swim = depth > this.size * 0.55; const k = (this.swim ? 0.5 : 1) / (1 + (this.load || 0) * 0.9); if (this.load > 1.5) { this.pitch = damp(this.pitch, 0, 8, h); this.roll = damp(this.roll, 1.35 * (this.seed > 0.5 ? 1 : -1) * clamp(this.load - 1), 5, h); if (this.load > 2.2) this.stun = Math.max(this.stun, 0.3); } v.x = damp(v.x, this.want.x * k, this.turn + 2, h); v.z = damp(v.z, this.want.z * k, this.turn + 2, h); if (ws > 5 && F.list.length) { v.x += w.x * h * 0.5; v.z += w.z * h * 0.5; } const sp = Math.hypot(v.x, v.z);
-    p.x = clamp(p.x + v.x * h, -392, 392); p.z = clamp(p.z + v.z * h, -392, 392); this.block(); const y = this.floor ? this.floor(p.x, p.z) : Math.max(T.height(p.x, p.z), ice ? T.waterLevel(p.x, p.z) : -99), ty = this.swim ? wl - this.size * 0.42 : y; if (p.y > ty + 0.9) { this.tumbling = true; this.spin = 0; this.stun = 0; this.lay = 0.3; } else p.y = damp(p.y, ty, 16, h); if (p.y < y) p.y = y; if (sp > 0.25) this.yaw = dampAngle(this.yaw, Math.atan2(v.x, v.z), this.turn, h); this.speed = sp; if (this.swim && sp > 0.4 && rand() < h * 2.5) S.water.splash(p, 0.5, -0.2);
+    p.x = clamp(p.x + v.x * h, 12 - EDGE, EDGE - 12); p.z = clamp(p.z + v.z * h, 12 - EDGE, EDGE - 12); this.block(); const y = this.floor ? this.floor(p.x, p.z) : Math.max(T.height(p.x, p.z), ice ? T.waterLevel(p.x, p.z) : -99), ty = this.swim ? wl - this.size * 0.42 : y; if (p.y > ty + 0.9) { this.tumbling = true; this.spin = 0; this.stun = 0; this.lay = 0.3; } else p.y = damp(p.y, ty, 16, h); if (p.y < y) p.y = y; if (sp > 0.25) this.yaw = dampAngle(this.yaw, Math.atan2(v.x, v.z), this.turn, h); this.speed = sp; if (this.swim && sp > 0.4 && rand() < h * 2.5) S.water.splash(p, 0.5, -0.2);
   }
   recover() { this.tumbling = false; this.lay = 0; this.spin = 0; this.roll = wrapAngle(this.roll) * 0.6; this.pitch = wrapAngle(this.pitch) * 0.6; this.v.y = 0; this.onRecover?.(); }
   /** Shoulder room: nobody stands inside anybody else. */

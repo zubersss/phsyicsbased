@@ -6,11 +6,12 @@ import { V3, clamp, rand } from '../core/util.js';
 import { F } from '../physics/fields.js';
 import { PT } from '../render/particles.js';
 import { HALF } from './terrain.js';
+import { ST } from './stage.js';
 
 const FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
 export class Flood {
   constructor(sim) {
-    this.sim = sim; const R = sim.R, n = FN * FN; this.cap = sim.mobile ? 40 : 80; for (const k of ['b', 'w', 'qx', 'qz', 'k']) this[k] = new Float32Array(n); this.fz = new Uint8Array(n); this.on = new Map(); this.free = Array.from({ length: this.cap }, (_, i) => this.cap - 1 - i); this.dirty = new Set(); this.hist = []; this.hT = 0; this.slow = 0; this.hmax = 0; this.vmax = 0; this.volume = 0; this.odd = 0;
+    this.sim = sim; const R = sim.R, n = FN * FN; this.cap = sim.mobile ? 40 : 80; for (const k of ['b', 'w', 'qx', 'qz', 'k']) this[k] = new Float32Array(n); this.fz = new Uint8Array(n); this.kept = new Map(); this.on = new Map(); this.free = Array.from({ length: this.cap }, (_, i) => this.cap - 1 - i); this.dirty = new Set(); this.hist = []; this.hT = 0; this.slow = 0; this.hmax = 0; this.vmax = 0; this.volume = 0; this.odd = 0;
     const t = this.tex = new THREE.DataArrayTexture(new Float32Array(PAD * PAD * this.cap * 4), PAD, PAD, this.cap); t.format = THREE.RGBAFormat; t.type = THREE.FloatType; t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
     const g = this.g = new THREE.InstancedBufferGeometry(), pos = [], idx = []; for (let z = 0; z <= K; z++) for (let x = 0; x <= K; x++) { pos.push(x, 0, z); if (x < K && z < K) { const i = z * (K + 1) + x; (x + z) & 1 ? idx.push(i, i + K + 1, i + 1, i + 1, i + K + 1, i + K + 2) : idx.push(i, i + K + 1, i + K + 2, i, i + K + 2, i + 1); } } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); this.iT = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 3), 3).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iT', this.iT); g.instanceCount = 0;
     this.mesh = R.addFx(g, R.fx({
@@ -32,7 +33,7 @@ export class Flood {
   }
 
   // --- what the rest of the world asks ----------------------------------------------------------------
-  cell(x, z) { const i = (x + HALF) / DX | 0, j = (z + HALF) / DX | 0; return i < K || j < K || i >= FN - K || j >= FN - K ? -1 : j * FN + i; }
+  cell(x, z) { const i = (x - ST.x0) / DX | 0, j = (z - ST.z0) / DX | 0; return i < K || j < K || i >= FN - K || j >= FN - K ? -1 : j * FN + i; }
   tile(i) { return ((i >> 10) >> 5) * TN + ((i & (FN - 1)) >> 5); }
   /** Surface of running water, or -99. The river answers for itself. */
   level(x, z) { if (!this.on.size) return -99; const i = this.cell(x, z); if (i < 0) return -99; const t = this.on.get(this.tile(i)); return !t || this.w[i] < 0.04 || t.nat && t.nat[(i >> 10 & 31) * K + (i & 31)] ? -99 : this.b[i] + this.w[i]; }
@@ -41,22 +42,25 @@ export class Flood {
   // --- tiles --------------------------------------------------------------------------------------------
   wake(t) {
     let q = this.on.get(t); if (q) return q; const x = t % TN, z = t / TN | 0; if (x < 1 || z < 1 || x > TN - 2 || z > TN - 2) return null; if (!this.free.length) { let best = null, bv = 60; for (const a of this.on.values()) if (a.vol < bv) { bv = a.vol; best = a; } if (!best) return null; this.sleep(best); }
-    q = { t, x, z, i0: z * K * FN + x * K, slot: this.free.pop(), vol: 0, idle: 0, g: 1, ax: 0, az: 0, wx: 0, wz: 0, ts: 1, cx: -HALF + (x + 0.5) * K * DX, cz: -HALF + (z + 0.5) * K * DX, fresh: 2 }; this.on.set(t, q); this.bed(q); return q;
+    q = { t, x, z, i0: z * K * FN + x * K, slot: this.free.pop(), vol: 0, idle: 0, g: 1, ax: 0, az: 0, wx: 0, wz: 0, ts: 1, cx: ST.x0 + (x + 0.5) * K * DX, cz: ST.z0 + (z + 0.5) * K * DX, fresh: 2 }; this.on.set(t, q); this.bed(q); return q;
   }
   sleep(q) { for (let z = 0; z < K; z++) { const r = q.i0 + z * FN; this.w.fill(0, r, r + K); this.qx.fill(0, r, r + K); this.qz.fill(0, r, r + K); } this.on.delete(q.t); this.free.push(q.slot); }
+  /** The stage moves on: running water is lifted off and set down again where it now belongs, or kept until the wearer comes back. */
+  leaving() { this.dirty.clear(); for (const q of [...this.on.values()]) { const k = { w: new Float32Array(K * K), x: new Float32Array(K * K), z: new Float32Array(K * K) }; for (let z = 0; z < K; z++) { const r = q.i0 + z * FN; k.w.set(this.w.subarray(r, r + K), z * K); k.x.set(this.qx.subarray(r, r + K), z * K); k.z.set(this.qz.subarray(r, r + K), z * K); } this.kept.set(q.z + ST.oz + 1000 * (q.x + ST.ox), k); this.sleep(q); } }
+  moved() { for (const [key, k] of this.kept) { const x = Math.floor(key / 1000) - ST.ox, z = key % 1000 - ST.oz; if (x < 1 || z < 1 || x > TN - 2 || z > TN - 2) continue; const q = this.wake(z * TN + x); this.kept.delete(key); if (!q) continue; for (let j = 0; j < K; j++) { const r = q.i0 + j * FN; this.w.set(k.w.subarray(j * K, j * K + K), r); this.qx.set(k.x.subarray(j * K, j * K + K), r); this.qz.set(k.z.subarray(j * K, j * K + K), r); } } }
   /** Read the ground under a tile, and where the river already is. */
   bed(q) {
-    const T = this.sim.terrain, E = T.earth, cx = [], cw = [], nat = new Uint8Array(K * K); let any = 0; for (let z = 0; z < K; z++) for (let x = 0; x < K; x++) { const i = q.i0 + z * FN + x, X = -HALF + ((i & (FN - 1)) + 0.5) * DX, Z = -HALF + ((i >> 10) + 0.5) * DX, y = T.height(X, Z), nl = T.natural(X, Z), dig = E?.any ? E.at(X, Z) : 0; this.b[i] = y; if (nl > -50 && nl > y - dig + 0.05) { if (T.isIce?.(X, Z)) this.b[i] = nl; else { cx.push(i); cw.push(nl); nat[z * K + x] = 1; any = 1; } } }
+    const T = this.sim.terrain, E = T.earth, cx = [], cw = [], nat = new Uint8Array(K * K); let any = 0; for (let z = 0; z < K; z++) for (let x = 0; x < K; x++) { const i = q.i0 + z * FN + x, X = ST.x0 + ((i & (FN - 1)) + 0.5) * DX, Z = ST.z0 + ((i >> 10) + 0.5) * DX, y = T.height(X, Z), nl = T.natural(X, Z), dig = E?.any ? E.at(X, Z) : 0; this.b[i] = y; if (nl > -50 && nl > y - dig + 0.05) { if (T.isIce?.(X, Z)) this.b[i] = nl; else { cx.push(i); cw.push(nl); nat[z * K + x] = 1; any = 1; } } }
     q.res = Int32Array.from(cx); q.lev = Float32Array.from(cw); q.nat = any ? nat : null; for (let k = 0; k < cx.length; k++) this.w[cx[k]] = Math.max(0, cw[k] - this.b[cx[k]]);
   }
   /** Ground was dug: running water has a new bed, and a ditch cut into the river's bank fills. */
   dug(t) { this.dirty.add(t); }
-  river(t) { const T = this.sim.terrain, x0 = -HALF + (t % TN) * K * DX, z0 = -HALF + (t / TN | 0) * K * DX; for (let j = 0; j <= 6; j++) for (let i = 0; i <= 6; i++) if (T.natural(x0 + i * K * DX / 6, z0 + j * K * DX / 6) > -50) return true; return false; }
+  river(t) { const T = this.sim.terrain, x0 = ST.x0 + (t % TN) * K * DX, z0 = ST.z0 + (t / TN | 0) * K * DX; for (let j = 0; j <= 6; j++) for (let i = 0; i <= 6; i++) if (T.natural(x0 + i * K * DX / 6, z0 + j * K * DX / 6) > -50) return true; return false; }
 
   // --- putting water in, taking it out ----------------------------------------------------------------
   around(x, z, r, fn, wake) {
-    const i0 = Math.max(K, Math.floor((x - r + HALF) / DX)), i1 = Math.min(FN - K - 1, Math.ceil((x + r + HALF) / DX)), j0 = Math.max(K, Math.floor((z - r + HALF) / DX)), j1 = Math.min(FN - K - 1, Math.ceil((z + r + HALF) / DX)); if (wake) for (let a = j0 >> 5; a <= j1 >> 5; a++) for (let c = i0 >> 5; c <= i1 >> 5; c++) this.wake(a * TN + c);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-HALF + (i + 0.5) * DX - x, -HALF + (j + 0.5) * DX - z) / r; if (d >= 1) continue; const n = j * FN + i, t = this.on.get((j >> 5) * TN + (i >> 5)); if (t) fn(n, 1 - d * d, t); }
+    const i0 = Math.max(K, Math.floor((x - r - ST.x0) / DX)), i1 = Math.min(FN - K - 1, Math.ceil((x + r - ST.x0) / DX)), j0 = Math.max(K, Math.floor((z - r - ST.z0) / DX)), j1 = Math.min(FN - K - 1, Math.ceil((z + r - ST.z0) / DX)); if (wake) for (let a = j0 >> 5; a <= j1 >> 5; a++) for (let c = i0 >> 5; c <= i1 >> 5; c++) this.wake(a * TN + c);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(ST.x0 + (i + 0.5) * DX - x, ST.z0 + (j + 0.5) * DX - z) / r; if (d >= 1) continue; const n = j * FN + i, t = this.on.get((j >> 5) * TN + (i >> 5)); if (t) fn(n, 1 - d * d, t); }
   }
   /** Add vol cubic metres round a point, already moving at (vx, vz). */
   pour(x, z, r, vol, vx = 0, vz = 0) { if (!(vol > 0)) return; r = Math.max(r, DX * 1.6, Math.sqrt(vol / 1.4)); let s = 0; this.around(x, z, r, (i, f) => { s += f; }, true); if (!s) return; const k = vol / (s * DX * DX); this.around(x, z, r, (i, f, t) => { const d = k * f; this.w[i] += d; this.qx[i] += d * vx; this.qz[i] += d * vz; t.idle = 0; }); }
@@ -68,7 +72,7 @@ export class Flood {
     if (this.hmax < H) this.hmax = H; if (this.vmax < sp) this.vmax = sp;
   }
   /** Shove standing water away from a point. */
-  part(p, r, v = 7) { if (!this.on.size) return; this.around(p.x, p.z, r + 2, (i, f) => { const dx = -HALF + ((i & (FN - 1)) + 0.5) * DX - p.x, dz = -HALF + ((i >> 10) + 0.5) * DX - p.z, l = Math.hypot(dx, dz) || 1, h = this.w[i] * v; this.qx[i] = dx / l * h; this.qz[i] = dz / l * h; }); }
+  part(p, r, v = 7) { if (!this.on.size) return; this.around(p.x, p.z, r + 2, (i, f) => { const dx = ST.x0 + ((i & (FN - 1)) + 0.5) * DX - p.x, dz = ST.z0 + ((i >> 10) + 0.5) * DX - p.z, l = Math.hypot(dx, dz) || 1, h = this.w[i] * v; this.qx[i] = dx / l * h; this.qz[i] = dz / l * h; }); }
 
   // --- the simulation -----------------------------------------------------------------------------------
   step(h) {
@@ -98,15 +102,15 @@ export class Flood {
     this.draw();
   }
   gmax = 1;
-  still(t, f) { if (!t.mask) { t.mask = true; for (let z = 0; z < K; z++) this.fz.fill(0, t.i0 + z * FN, t.i0 + z * FN + K); } for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const dx = -HALF + ((i & (FN - 1)) + 0.5) * DX - f.p.x, dz = -HALF + ((i >> 10) + 0.5) * DX - f.p.z, dy = this.b[i] - f.p.y; if (dx * dx + dz * dz + dy * dy < f.r * f.r) this.fz[i] = 1; } }
+  still(t, f) { if (!t.mask) { t.mask = true; for (let z = 0; z < K; z++) this.fz.fill(0, t.i0 + z * FN, t.i0 + z * FN + K); } for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const dx = ST.x0 + ((i & (FN - 1)) + 0.5) * DX - f.p.x, dz = ST.z0 + ((i >> 10) + 0.5) * DX - f.p.z, dy = this.b[i] - f.p.y; if (dx * dx + dz * dz + dy * dy < f.r * f.r) this.fz[i] = 1; } }
   /** Wake the neighbours of any tile with water at its edge. */
   spread() { const w = this.w; for (const t of [...this.on.values()]) { const o = t.i0; let W = 0, E = 0, N = 0, D = 0; for (let k = 0; k < K; k++) { W = Math.max(W, w[o + k * FN]); E = Math.max(E, w[o + k * FN + K - 1]); N = Math.max(N, w[o + k]); D = Math.max(D, w[o + (K - 1) * FN + k]); } if (t.vol < 0.5) continue; if (W > 0.012) this.wake(t.t - 1); if (E > 0.012) this.wake(t.t + 1); if (N > 0.012) this.wake(t.t - TN); if (D > 0.012) this.wake(t.t + TN); } }
   /** It seeps away, soaks the ground, puts fires out, carries off what is loose and leans on what is not. */
   soakIn(dt) {
     const S = this.sim, { w, qx, qz } = this, gr = S.ground; let hm = 0, vm = 0, V = 0, gm = 1, out = 0; for (const t of [...this.on.values()]) {
       let vol = 0, big = 0; const nat = t.nat; for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let a = w[i]; if (a <= 0) continue; if (nat && nat[z * K + x]) { if (a > hm) hm = a; continue; } a -= dt * (a < 0.04 ? 0.008 : 0.0045 + a * 0.0012); if (a < 0.008) a = 0; w[i] = a; vol += a; if (a > big) big = a; if (a > 0.05) { const v = Math.min(VMAX, Math.max(Math.abs(qx[i]), Math.abs(qz[i])) / a); if (v > vm) vm = v; }
-        if (a > 0.025 && (x & 1) && (z & 1)) { const X = -HALF + ((i & (FN - 1)) + 0.5) * DX, Z = -HALF + ((i >> 10) + 0.5) * DX, j = gr.i(X, Z); gr.wet[j] = 1; if (gr.snow[j] > 0.05) gr.snow[j] = Math.max(0, gr.snow[j] - dt * 0.8); if (gr.fire[j] > 0) { gr.fire[j] = 0; out++; if (rand() < 0.3) S.fx.emit(PT.SMOKE, V3(X, this.b[i] + a + 0.3, Z), V3((rand() - 0.5) * 2, 2 + rand() * 2, (rand() - 0.5) * 2), 3, 1.3); } }
-        if (a > 0.12 && rand() < dt * 0.10) { const v = Math.hypot(qx[i], qz[i]) / a; if (v > 3) S.fx.burst(PT.SPLASH, V3(-HALF + ((i & (FN - 1)) + 0.5) * DX, this.b[i] + a, -HALF + ((i >> 10) + 0.5) * DX), 3, { r: 0.5, speed: v * 0.5, up: 1 + v * 0.25, life: 0.8, size: 0.06 }); } }
+        if (a > 0.025 && (x & 1) && (z & 1)) { const X = ST.x0 + ((i & (FN - 1)) + 0.5) * DX, Z = ST.z0 + ((i >> 10) + 0.5) * DX, j = gr.i(X, Z); gr.wet[j] = 1; if (gr.snow[j] > 0.05) gr.snow[j] = Math.max(0, gr.snow[j] - dt * 0.8); if (gr.fire[j] > 0) { gr.fire[j] = 0; out++; if (rand() < 0.3) S.fx.emit(PT.SMOKE, V3(X, this.b[i] + a + 0.3, Z), V3((rand() - 0.5) * 2, 2 + rand() * 2, (rand() - 0.5) * 2), 3, 1.3); } }
+        if (a > 0.12 && rand() < dt * 0.10) { const v = Math.hypot(qx[i], qz[i]) / a; if (v > 3) S.fx.burst(PT.SPLASH, V3(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, this.b[i] + a, ST.z0 + ((i >> 10) + 0.5) * DX), 3, { r: 0.5, speed: v * 0.5, up: 1 + v * 0.25, life: 0.8, size: 0.06 }); } }
       t.vol = vol * DX * DX; V += t.vol; if (t.cut && nat && t.vol > 6) S.note('canal'); if (big > hm) hm = big; if (t.g > gm) gm = t.g; if (t.vol < 0.8 && !t.fresh) { if ((t.idle += dt) > 2.5) this.sleep(t); } else t.idle = 0; if (t.fresh && t.vol > 0.8) t.fresh = 0; else if (t.fresh && (t.idle += dt) > 3) this.sleep(t);
     }
     if (out) { S.note('rainfire'); if (rand() < 0.4) S.audio?.at('hiss', S.player.p, 0.5); } this.hmax = hm; this.vmax = vm; this.volume = V; this.gmax = gm; if (V > 12) this.carry(dt);
@@ -126,11 +130,11 @@ export class Flood {
   // --- drawing --------------------------------------------------------------------------------------------
   draw() {
     const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; let n = 0; const many = this.on.size > 14, odd = this.odd ^= 1; for (const t of this.on.values()) {
-      if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = -HALF + (t.x * K + 0.5) * DX; A[n * 3 + 1] = -HALF + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (many && (t.t & 1) !== odd && t.seen) continue; t.seen = 1;
+      if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (many && (t.t & 1) !== odd && t.seen) continue; t.seen = 1;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
         const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
-        let s = 0, c = 0; for (const j of [i - 1, i + 1, i - FN, i + FN, i - FN - 1, i - FN + 1, i + FN - 1, i + FN + 1]) if (w[j] > 0.006) { s += b[j] + w[j]; c++; } const y = this.on.has(this.tile(i)) ? b[i] : this.sim.terrain.height(-HALF + ((i & (FN - 1)) + 0.5) * DX, -HALF + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
+        let s = 0, c = 0; for (const j of [i - 1, i + 1, i - FN, i + FN, i - FN - 1, i - FN + 1, i + FN - 1, i + FN + 1]) if (w[j] > 0.006) { s += b[j] + w[j]; c++; } const y = this.on.has(this.tile(i)) ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
       }
       this.tex.addLayerUpdate(t.slot);
     }

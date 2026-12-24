@@ -6,6 +6,7 @@ import { V3, clamp, rand, TAU } from '../core/util.js';
 import { RAPIER, PropBatch, sliceGeometry, hull, TRUNK, CROWN } from '../physics/world.js';
 import { Tape } from '../physics/tape.js';
 import { PT } from '../render/particles.js';
+import { EDGE } from './shape.js';
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0), MAX = 384, W = 16, PLANES = 11, ONE = V3(1, 1, 1), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _a = V3(), _b = V3(), _w = V3(), _g = V3(), _q = new THREE.Quaternion(), _s = new THREE.Sphere();
 export class Timber {
@@ -76,7 +77,7 @@ export class Timber {
   }
   fly(l, dt) {
     const S = this.sim, F = S.fields, T = S.terrain, ts = F.list.length ? F.timeAt(l.p) : 1, h = Math.min(0.05, dt * ts); if (h < 1e-4) return; const g = F.accelAt(l.p, _g); F.windAt(l.p, _w); const rel = _a.copy(_w).sub(l.v), sp = rel.length(), k = Math.min(1, h * sp * 0.05 / (0.6 + l.R)); l.v.addScaledVector(rel, k).addScaledVector(_g, h); l.v.y -= 9.81 * g * h; if (g < 0.3) l.v.multiplyScalar(Math.exp(-h * 0.6)); const v = l.v.length(); if (v > 80) l.v.multiplyScalar(80 / v);
-    if (sp > 14) l.w.add(_a.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(h * sp * 0.25)); l.w.clampLength(0, 7).multiplyScalar(Math.exp(-h * 0.35)); l.p.addScaledVector(l.v, h); l.p.x = clamp(l.p.x, -396, 396); l.p.z = clamp(l.p.z, -396, 396); const wl = l.w.length(); if (wl > 1e-4) { _q.setFromAxisAngle(_a.copy(l.w).multiplyScalar(1 / wl), wl * h); l.q.premultiply(_q).normalize(); }
+    if (sp > 14) l.w.add(_a.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(h * sp * 0.25)); l.w.clampLength(0, 7).multiplyScalar(Math.exp(-h * 0.35)); l.p.addScaledVector(l.v, h); l.p.x = clamp(l.p.x, 4 - EDGE, EDGE - 4); l.p.z = clamp(l.p.z, 4 - EDGE, EDGE - 4); const wl = l.w.length(); if (wl > 1e-4) { _q.setFromAxisAngle(_a.copy(l.w).multiplyScalar(1 / wl), wl * h); l.q.premultiply(_q).normalize(); }
     const ax = _b.set(0, 1, 0).applyQuaternion(l.q); let hit = 0; for (const e of [-0.48, 0.48, 0]) { const x = l.p.x + ax.x * l.L * e, z = l.p.z + ax.z * l.L * e, y = l.p.y + ax.y * l.L * e - l.R * 0.6, wy = T.waterLevel(x, z), gy = Math.max(T.height(x, z), wy > -50 ? wy - l.R : -99), d = gy - y; if (d > 0) { hit++; l.p.y += d * 0.5; if (l.v.y < 0) l.v.y *= -0.12; const f = Math.exp(-h * 3.2); l.v.x *= f; l.v.z *= f; if (e) { _a.copy(ax).multiplyScalar(Math.sign(e)).cross(UP); l.w.addScaledVector(_a, Math.min(1.6, d * 5 + 9.81 * g * h * 1.6 / l.L * 3)); } l.w.multiplyScalar(Math.exp(-h * 2.4)); } }
     // an upright tree with nothing holding it goes over
     if (hit && Math.abs(ax.y) > 0.15) l.w.add(_a.set(ax.z, 0, -ax.x).multiplyScalar(h * 14 / l.L * g)); if (hit && l.v.lengthSq() < 0.7 && l.w.lengthSq() < 0.05 && sp < 12 && g > 0.6) l.rest += h; else l.rest = 0; this.pose(l);

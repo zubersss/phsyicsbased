@@ -1,6 +1,7 @@
 // GLSL shared by every shader in the game.
 import { FIELDS_GLSL } from '../physics/fields.js';
 import { SPRINGS } from '../world/places.js';
+import { LAND, N } from '../world/shape.js';
 
 export const NOISE = /* glsl */`
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
@@ -22,23 +23,32 @@ export const COMMON = /* glsl */`
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DShadow;
 uniform float uTime;
 uniform vec3 uCam;
-uniform sampler2D tHeight, tNormal, tBiome, tState, tStroke, tDig; uniform float uDug;
+uniform highp usampler2D tHeight; uniform sampler2D tNormal, tNear, tBiome, tState, tStroke, tDig; uniform float uDug; uniform vec4 uBox; // uBox: the part of the land that can be dug
 #define WORLD 800.
+#define LAND ${LAND}.
 #define SPR vec3(${SPRINGS.x}.,${SPRINGS.z}.,${SPRINGS.r}.)
-#define HN 513.
+#define HN ${N}.
 #define sat(x) clamp(x,0.,1.)
 vec3 S(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
 ${NOISE}
-vec2 wuv(vec2 xz){return (xz/WORLD+.5)*((HN-1.)/HN)+.5/HN;}
-// R height, G water level, B distance to path, A distance to river centre
+vec2 wuv(vec2 xz){return (xz/LAND+.5)*((HN-1.)/HN)+.5/HN;}
+bool inBox(vec2 xz){ return all(greaterThan(xz,uBox.xy))&&all(lessThan(xz,uBox.zw)); }
+vec2 cellAt(ivec2 i){ uvec2 v=texelFetch(tHeight,i,0).rg; return vec2(float(v.x)*.01-50.,v.y==0u?-99.:float(v.y)*.01-50.); }
+/** x distance to the nearest trail, y distance to the middle of the nearest stream */
+vec2 nearAt(vec2 xz){ return texture(tNear,wuv(xz)).rg*vec2(40.,63.75); }
+// R height, G water level, B distance to path, A distance to river centre. Beyond its edge the land is mirrored.
 vec4 landAt(vec2 xz){
-  vec2 g=clamp((xz/WORLD+.5)*(HN-1.),0.,HN-1.002); ivec2 i=ivec2(g); vec2 f=fract(g);
-  vec4 l=mix(mix(texelFetch(tHeight,i,0),texelFetch(tHeight,i+ivec2(1,0),0),f.x),
-             mix(texelFetch(tHeight,i+ivec2(0,1),0),texelFetch(tHeight,i+ivec2(1,1),0),f.x),f.y);
-  if(uDug>.5) l.r+=textureLod(tDig,xz/WORLD+.5,0.).r; return l;
+  vec2 u=abs(xz/LAND+.5); u=1.-abs(1.-u); vec2 g=clamp(u*(HN-1.),0.,HN-1.002); ivec2 i=ivec2(g); vec2 f=fract(g);
+  vec4 l=vec4(mix(mix(cellAt(i),cellAt(i+ivec2(1,0)),f.x),mix(cellAt(i+ivec2(0,1)),cellAt(i+ivec2(1,1)),f.x),f.y),textureLod(tNear,wuv(xz),0.).rg*vec2(40.,63.75));
+  if(uDug>.5&&inBox(xz)) l.r+=textureLod(tDig,xz/WORLD+.5,0.).r; return l;
 }
+vec3 norAt(vec2 xz){ vec2 q=texture(tNormal,wuv(xz)).rg*2.-1.; return vec3(q.x,sqrt(max(.0001,1.-dot(q,q))),q.y); }
+float gPlain=0.;
+/** Whose country it is: Amberwood, Emberstone, Mossmere, Moonveil. gPlain: how much of Emberstone is open grassland here. */
+vec4 bioAt(vec2 xz){ vec4 b=textureLod(tBiome,(xz/LAND+.5)*(496./497.)+.5/497.,0.); gPlain=b.a; b.w=max(0.,1.-b.x-b.y-b.z); return b; }
+vec4 stateAt(vec2 xz){ return textureLod(tState,xz/LAND+.5,0.); }
 /** x metres the ground has moved, y how freshly it was opened */
-vec2 digAt(vec2 xz){ return uDug>.5?textureLod(tDig,xz/WORLD+.5,0.).rg:vec2(0); }
+vec2 digAt(vec2 xz){ return uDug>.5&&inBox(xz)?textureLod(tDig,xz/WORLD+.5,0.).rg:vec2(0); }
 ${FIELDS_GLSL}
 `;
 
@@ -49,7 +59,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   Ground g; g.gloss=0.; g.emis=0.; g.bump=1.; g.h=0.; g.m=vec4(0); g.rock=0.; g.snow=0.;
   vec4 s1=texture(tStroke,p.xz*.21), s2=texture(tStroke,p.zx*.043+.3), s3=texture(tStroke,p.xz*.0097);
   float t=mix(.5,s1.r,detail), m=s2.r, M=smoothstep(.3,.7,s3.r*.6+vnoise(p.xz*.021)*.5);
-  float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=smoothstep(66.,126.,p.z)*bio.y;
+  float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=gPlain*bio.y;
   // Each country is worked out only where some of it lies.
   vec3 fo=vec3(0),ca=vec3(0),bu=vec3(0),fr=vec3(0); float lit=0.,dr=0.,rib=0.,bus=0.;
   if(bio.x>.003){ // Amberwood: moss, meadow light and fallen leaves
@@ -78,7 +88,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   float shade=.78+.42*smoothstep(.36,.64,face)*(.55+.45*fold);
   vec3 rf=mix(S(80.,74.,80.),S(168.,156.,150.),b3*.7+.3*fold);
   vec3 rc=mix(mix(S(150.,78.,54.),S(214.,142.,98.),b2),mix(S(202.,132.,92.),S(238.,200.,156.),b2),smoothstep(.40,.62,bed+(fold-.5)*.22)); rc=mix(rc,mix(S(112.,58.,58.),S(170.,94.,78.),b2),smoothstep(.42,.28,bed)*.85); rc*=1.-.30*smoothstep(.62,.80,vnoise(vec2(sy*1.15,9.5+cu*.012)));
-  rc=mix(rc,mix(S(104.,82.,72.),S(206.,170.,130.),b3*.7+.3*fold),smoothstep(225.,285.,p.x)*plain*.85);
+  rc=mix(rc,mix(S(104.,82.,72.),S(206.,170.,130.),b3*.7+.3*fold),plain*.85);
   float ms=smoothstep(.40,.60,vnoise(p.xz*.13+p.y*.045)*.55+.45*vnoise(vec2(cu*.7,p.y*.13))+.35*(b3-.5));
   vec3 rb=mix(mix(S(70.,64.,58.),S(170.,148.,120.),b3*.65+.35*fold),mix(S(34.,58.,30.),S(104.,126.,54.),b3*.6+.4*fold),ms*.9);
   float gul=smoothstep(.52,.64,vnoise3(vec3(p.x*.15+p.y*.10,p.y*.055,p.z*.15-p.y*.06))+(n.y-.45)*.55+.28*(t-.5));
@@ -137,10 +147,11 @@ vec3 skyGrad(vec3 d){
 }
 vec4 fogAt(vec3 p){
   vec3 v=p-uCam; float d=length(v); vec3 dir=v/max(d,.001);
-  float hf=exp(-max(p.y-uFogP.y,0.)*uFogP.z);
-  float f=(1.-exp(-pow(d*uFogP.x,1.25)*mix(.55,1.,hf)))*uFogP.w;
+  // the air is thick near the ground and thin above it: what counts is how much of it lies between
+  float a=max(uCam.y-uFogP.y,0.)*uFogP.z, b=max(p.y-uFogP.y,0.)*uFogP.z, m=abs(b-a)<.01?exp(-a):(exp(-a)-exp(-b))/(b-a);
+  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m),1.08)))*uFogP.w;
   float s=pow(max(dot(dir,uSunDir),0.),5.);
-  vec3 c=mix(uFogA,uFogB,smoothstep(20.,520.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.02),dir.z))),smoothstep(350.,1500.,d)*.8);
+  vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.035),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);
   return vec4(c,f);
 }
@@ -149,8 +160,11 @@ vec4 fogAt(vec3 p){
 export const SHADOWS = /* glsl */`
 uniform sampler2DShadow tSh0,tSh1,tSh2;
 uniform mat4 uShM[3];
-uniform sampler2D tLee; // over the whole valley: how high the shade of the hills stands, and how far off the hill is
-float lee(vec3 p){ vec2 s=texture(tLee,p.xz/WORLD+.5).rg; return smoothstep(-1.,1.,(p.y-s.r)/(.15+s.g*.02)); }
+uniform sampler2D tLee; // over the whole land: how high the shade of the hills stands, and how far off the hill is
+uniform sampler2D tGrove; // how thickly the land is grown over, and how high (in metres / 64)
+/** The shade of woods too far off to have a shadow map: how much of the light a place gets that reaches it slantwise through the crowns. */
+float woods(vec3 p){ float g=landAt(p.xz).r, h=p.y-g; vec2 q=p.xz+uKeyDir.xz*min(max(5.-h*.5,0.)/max(uKeyDir.y,.12),26.); vec2 v=textureLod(tGrove,q/LAND+.5,0.).rg; float top=v.y*64.; return 1.-.72*v.x*smoothstep(top*.95,top*.35,h); }
+float lee(vec3 p){ vec2 s=texture(tLee,p.xz/LAND+.5).rg; return smoothstep(-1.,1.,(p.y-s.r)/(.15+s.g*.02)); }
 uniform vec4 uShR; // texel world sizes of the three cascades, w softness
 uniform sampler2D tCloudMap;
 uniform vec3 uCloud; // map size, base height, top height
@@ -172,11 +186,11 @@ float tent(int c,vec3 q){
 }
 float mapped(int c,vec3 p,vec3 n,float nl,out float e){ float tx=c==0?uShR.x:c==1?uShR.y:uShR.z; vec3 q=(uShM[c]*vec4(p+n*tx*(1.2+2.2*(1.-nl)),1.)).xyz; vec2 a=abs(q.xy-.5); e=max(a.x,a.y); if(e>.49||q.z>1.) return 1.; q.z-=c==0?.0006:.0008; return tent(c,q); }
 float sunShadow(vec3 p,vec3 n){
-  float nl=max(dot(n,uKeyDir),0.), e; vec3 q; int c=cascadeOf(p,q,.485,0); if(c<0) return lee(p);
+  float nl=max(dot(n,uKeyDir),0.), e; vec3 q; int c=cascadeOf(p,q,.485,0); if(c<0) return lee(p)*woods(p);
   // The finest map leaves out what the next one shows well enough: the leaves overhead, whose shade is soft by the time it gets here. Each map fades into the next.
   if(c==0){ float s=mapped(0,p,n,nl,e); s=mix(s,1.,smoothstep(.42,.48,e)); return s>.01?min(s,mapped(1,p,n,nl,e)):s; }
   if(c==1){ float s=mapped(1,p,n,nl,e); if(e>.42){ float f; s=mix(s,mapped(2,p,n,nl,f)*lee(p),smoothstep(.42,.48,e)); } return s; }
-  float s=mapped(2,p,n,nl,e); return mix(s,1.,smoothstep(.4,.485,e))*lee(p);
+  float s=mapped(2,p,n,nl,e); return mix(s,e>.4?woods(p):1.,smoothstep(.4,.485,e))*lee(p);
 }
 `;
 
@@ -191,7 +205,7 @@ precision highp sampler2DArray; uniform sampler2DArray tLight; uniform float uBa
 // every side and the colour of whatever hides the rest of it. The sky and the sun of the moment are applied here.
 vec4 probeAt(vec3 p,vec3 n,vec3 r){
   vec3 q=p+n*1.1; vec2 u=q.xz/WORLD+.5; float h=max(q.y-landAt(q.xz).r,.55), s=h<3.2?(h-.55)/2.65:h<10.?1.+(h-3.2)/6.8:h<26.?2.+(h-10.)/16.:3.; float a=min(floor(s),2.), f=s-a;
-  vec4 v=mix(texture(tLight,vec3(u,a)),texture(tLight,vec3(u,a+1.)),f); vec3 g=mix(texture(tLight,vec3(u,a+4.)).rgb,texture(tLight,vec3(u,a+5.)).rgb,f); g*=g*.625; float o=v.a*v.a, high=smoothstep(26.,60.,h)*uBaked+1.-uBaked; vec3 d=(v.rgb-.5)*1.25; o=mix(o,.5,high); d=mix(d,vec3(0.,.5,0.),high); g=mix(g,vec3(.16,.15,.08),high);
+  vec4 v=mix(texture(tLight,vec3(u,a)),texture(tLight,vec3(u,a+1.)),f); vec3 g=mix(texture(tLight,vec3(u,a+4.)).rgb,texture(tLight,vec3(u,a+5.)).rgb,f); g*=g*.625; float o=v.a*v.a, high=1.-uBaked*(1.-smoothstep(26.,60.,h))*(1.-smoothstep(300.,345.,max(abs(q.x),abs(q.z)))); vec3 d=(v.rgb-.5)*1.25; o=mix(o,.5,high); if(high>0.){ vec2 w=textureLod(tGrove,q.xz/LAND+.5,1.).rg; float u=w.x*smoothstep(w.y*60.,w.y*14.,h); vec4 b=bioAt(q.xz); o=mix(o,mix(.5,.16,u),high); d=mix(d,vec3(0.,mix(.5,.17,u),0.),high); g=mix(g,mix(vec3(.16,.15,.08)+vec3(.12,.05,.02)*b.y+vec3(.10,.13,.20)*b.w,vec3(.20,.13,.05)*b.x+vec3(.13,.14,.06)*(b.y+b.z)+vec3(.08,.10,.12)*b.w,u),high); }
   float see=clamp(o+dot(d,n),.012,1.); vec3 up=skyLight(vec3(0,1,0)), sky=skyLight(normalize(n+vec3(0,1.15,0))), lit=g*(up*min(o*2.,1.)*.9+uKeyCol*max(uKeyDir.y,0.)*smoothstep(.02,.5,o)*.62);
   return vec4(sky*see+lit*(1.-see),smoothstep(0.,.42,o+dot(d,r)));
 }

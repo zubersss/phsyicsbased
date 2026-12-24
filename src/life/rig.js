@@ -115,7 +115,7 @@ export class Crowd {
         albedo=c0*c0*vC; if(mt==5){ albedo=vBk>.5?vC*.62:c0*c0; rough=vBk>.5?.6:.06; emis=vI.w; }
         if(near>0.&&(mt==4||mt==12||mt==9)){ Mt w=side3(mt==4?L_WEAVE:mt==9?L_THATCH:L_LEATHER,vP,normalize(on),mt==4?5.:4.,near*.7,N); albedo*=mix(vec3(1),w.c,near*.7); rough=mix(rough,clamp(rough+(w.r-.7)*.5,.05,1.),near); }
         gloss=1.-rough; float fr=pow(1.-abs(dot(eyeV,N)),3.); if(mt==4){ albedo*=1.+fr*.8; trans=.10; } else if(mt==13) trans=.22; else if(mt==8) trans=.2; else if(mt==9) trans=.3;
-        vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25); if(vI.y>.01||vI.z>.01) metal=0.;
+        vec4 st=stateAt(vW.xz); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25); if(vI.y>.01||vI.z>.01) metal=0.;
         ${CUT}`,
     });
   }

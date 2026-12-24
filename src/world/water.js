@@ -3,20 +3,16 @@
 import * as THREE from 'three';
 import { V3, TAU, lerp, rand, rng, noise2, smooth } from '../core/util.js';
 import { PT } from '../render/particles.js';
-import { N, CELL, HALF, SEA, SPRINGS, CASCADE, LAKE } from './terrain.js';
+import { N, CELL, EDGE, LAND, SEA, SPRINGS, CASCADE, LAKE } from './terrain.js';
 
 const RS = 256, AREA = 56;
+const CH = 64, NC = (N - 1) / CH, CW = CH * CELL; // the surface is made in squares of 100 m: fine ones round the wearer, plain ones everywhere else
 export class Water {
   constructor(R, terrain) {
-    this.R = R; const T = terrain, pos = [], fl = [], idx = [], map = new Int32Array(N * N).fill(-1), W = T.water;
-    const v = i => { if (map[i] < 0) { map[i] = pos.length / 3; pos.push(-HALF + (i % N) * CELL, W[i], -HALF + (i / N | 0) * CELL); fl.push(T.flow[i * 2], T.flow[i * 2 + 1]); } return map[i]; };
-    for (let z = 0; z < N - 1; z++) for (let x = 0; x < N - 1; x++) { const i = z * N + x, q = [i, i + 1, i + N, i + N + 1]; if (q.some(k => W[k] < -50) || q.every(k => T.h[k] > W[k] + 0.75)) continue; const wl = q.map(k => W[k]); if (Math.max(...wl) - Math.min(...wl) > 0.7) continue; const [a, b, c, d] = q.map(v); idx.push(a, c, b, b, c, d); }
-    // the open sea beyond the edge of the map
-    for (const [x0, z0, x1, z1] of [[HALF, 40, 3400, HALF], [HALF, HALF, 3400, 3400], [150, HALF, HALF, 3400]]) { const n = 6, o = pos.length / 3; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { pos.push(x0 + (x1 - x0) * (i / n) ** 2, SEA, z0 + (z1 - z0) * (j / n) ** 2); fl.push(0, 0); } for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = o + j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(fl, 2)); g.setIndex(idx);
+    this.R = R; this.T = terrain;
     // ripples
     this.rt = [0, 1].map(() => { const t = R.target(RS, RS, { type: THREE.HalfFloatType, format: THREE.RGFormat }); return t; }); this.cur = 0; this.o = new THREE.Vector2(); this.splats = [];
-    this.uR = { tRip: { value: this.rt[0].texture }, uRip: { value: new THREE.Vector4(0, 0, AREA, 0) } };
+    this.uR = { tRip: { value: this.rt[0].texture }, uRip: { value: new THREE.Vector4(0, 0, AREA, 0) }, uFine: { value: new THREE.Vector4(9e4, 9e4, -9e4, -9e4) } };
     this.sim = R.pass('ripples', /* glsl */`precision highp float; uniform sampler2D tI; uniform vec2 uShift; uniform vec4 uSp[16]; uniform int uSn; uniform float uRain,uSeed; in vec2 uv0; out vec4 o;
       float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
       void main(){ vec2 px=vec2(1./${RS}.), u=uv0+uShift; vec2 c=texture(tI,u).rg; float s=texture(tI,u+vec2(px.x,0)).r+texture(tI,u-vec2(px.x,0)).r+texture(tI,u+vec2(0,px.y)).r+texture(tI,u-vec2(0,px.y)).r;
@@ -24,15 +20,16 @@ export class Water {
         n+=step(1.-uRain*.0016,h(floor(uv0*${RS}./2.)+uSeed))*-.35; vec2 e=smoothstep(.5,.44,abs(uv0-.5)); n*=e.x*e.y; if(any(greaterThan(abs(u-.5),vec2(.5)))) n=0.; o=vec4(clamp(n,-2.,2.),c.r*e.x*e.y,0,1); }`,
       { tI: { value: null }, uShift: { value: new THREE.Vector2() }, uSp: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uSn: { value: 0 }, uRain: { value: 0 }, uSeed: { value: 0 } });
     const mat = this.mat = R.fx({
-      name: 'water', attrs: 'in vec2 aF;', vary: 'V vec2 vF;', blend: 'premul', uniforms: this.uR, uni: 'uniform sampler2D tRip; uniform vec4 uRip; uniform mat4 uSunM; uniform float uFlood;', defines: { STEPS: R.q.water, SSR: R.q.ssr },
+      name: 'water', attrs: 'in vec2 aF;', vary: 'V vec2 vF; flat V float vK;', blend: 'premul', uniforms: this.uR, uni: 'uniform sampler2D tRip; uniform vec4 uRip,uFine; uniform float uFlood;', defines: { STEPS: R.q.water, SSR: R.q.ssr },
       fns: /* glsl */`float rip(vec2 xz){ vec2 u=(xz-uRip.xy)/uRip.z+.5; return texture(tRip,u).r; }
         // three trains of swell rolling in toward the cliffs: xy slope, z height
         vec3 swell(vec2 p,float t){ vec3 r=vec3(0); const vec4 W[3]=vec4[3](vec4(-.78,-.62,.115,.34),vec4(-.52,-.85,.21,.17),vec4(-.97,-.22,.36,.08)); for(int i=0;i<3;i++){ float a=dot(p,W[i].xy)*W[i].z-t*sqrt(9.8*W[i].z)*.62; float s=sin(a); r.z+=W[i].w*(exp(s-1.)*2.-.6); r.xy+=W[i].xy*W[i].w*W[i].z*2.*exp(s-1.)*cos(a); } return r; }`,
-      vert: /* glsl */`float sea=step(position.y,-2.); wpos.y+=uFlood*(1.-sea); vF=aF; if(sea>.5) wpos.y+=swell(position.xz,timeAt(position)).z*(1.+min(length(uWind)*.08,2.2)); vec3 p=wpos; vec4 ac=accelAt(p); vec3 w=windAt(p)-uWind; float e=length(w.xz);
+      vert: /* glsl */`float sea=step(position.y,-2.); wpos.y+=uFlood*(1.-sea); vF=aF; vK=modelMatrix[3].x; if(sea>.5) wpos.y+=swell(position.xz,timeAt(position)).z*(1.+min(length(uWind)*.08,2.2)); vec3 p=wpos; vec4 ac=accelAt(p); vec3 w=windAt(p)-uWind; float e=length(w.xz);
         wpos.y+=clamp(ac.y*.05,-1.6,2.6)+clamp(w.y*.10,-1.2,4.)-min(e*.012,.35); wpos.xz+=clamp(ac.xz*.03,-1.,1.); float t=timeAt(p); wpos.y+=(sin(p.x*.7+t*1.6)*sin(p.z*.6-t*1.3)*.035+rip(p.xz)*.10)*(1.+min(length(uWind)*.12+e*.12,3.));`,
       frag: /* glsl */`
-        vec4 bio=texture(tBiome,wuv(vW.xz)); vec3 V0=vW-uCam; float dist=length(V0); vec3 rd=V0/dist; float t=timeAt(vW); vec4 land=landAt(vW.xz);
-        float ice=smoothstep(.72,.9,bio.w)*smoothstep(1.1,.3,length(vF)); vec3 wd=windAt(vW); float sea=step(land.g,-2.)*step(-50.,land.g); if(max(abs(vW.x),abs(vW.z))>399.) sea=1.; float spr=smoothstep(SPR.z+4.,SPR.z-4.,distance(vW.xz,SPR.xy)); float rough=.05+min(length(wd)*.010,.35)+min(length(vF)*.045,.16);
+        if(vK>.5&&vW.x>uFine.x&&vW.z>uFine.y&&vW.x<uFine.z&&vW.z<uFine.w) discard; // the fine surface lies here
+        vec4 bio=bioAt(vW.xz); vec3 V0=vW-uCam; float dist=length(V0); vec3 rd=V0/dist; float t=timeAt(vW); vec4 land=landAt(vW.xz);
+        float ice=smoothstep(.72,.9,bio.w)*smoothstep(1.1,.3,length(vF)); vec3 wd=windAt(vW); float sea=step(land.g,-2.)*step(-50.,land.g); if(max(abs(vW.x),abs(vW.z))>LAND*.5-1.) sea=1.; ice*=1.-sea; float spr=smoothstep(SPR.z+4.,SPR.z-4.,distance(vW.xz,SPR.xy)); float rough=.05+min(length(wd)*.010,.35)+min(length(vF)*.045,.16);
         // two flow phases cross-fade so the current never stretches
         vec3 n=vec3(0,1,0); vec2 g=vec2(0); float ph=fract(t*.33); for(int k=0;k<2;k++){ float f=fract(ph+float(k)*.5), w=1.-abs(f*2.-1.); vec2 q=vW.xz-vF*(f-.5)*3.; float e=.12; vec2 a=q*.8+float(k)*7.+uWindOff*.02, b=q*2.3-t*.22;
           g+=w*vec2(vnoise(a+vec2(e,0))-vnoise(a-vec2(e,0))+.5*(vnoise(b+vec2(e,0))-vnoise(b-vec2(e,0))),vnoise(a+vec2(0,e))-vnoise(a-vec2(0,e))+.5*(vnoise(b+vec2(0,e))-vnoise(b-vec2(0,e)))); }
@@ -40,27 +37,51 @@ export class Water {
         vec3 sw=sea>.5?swell(vW.xz,t)*(1.+min(length(uWind)*.08,2.2)):vec3(0); if(sea>.5){ float e=.2; vec2 q=vW.xz*.33-vec2(t*.22); g+=1.6*vec2(vnoise(q+vec2(e,0))-vnoise(q-vec2(e,0)),vnoise(q+vec2(0,e))-vnoise(q-vec2(0,e))); rough+=.05; } n=normalize(vec3(-g.x*rough*9.+rg.x*.55-sw.x*1.7,1.,-g.y*rough*9.+rg.y*.55-sw.y*1.7)); n=normalize(mix(n,vec3((vnoise(vW.xz*2.)-.5)*.05,1,0),ice)); if(dist>60.) n=normalize(mix(n,vec3(0,1,0),smoothstep(60.,260.,dist)*.6));
         // refraction
         vec2 ru=suv+n.xz*.035*(1.-ice)/(1.+dist*.04); if(texture(tLin,ru).r<vZ) ru=suv; vec3 bed=texture(tScene,ru).rgb; float bz=texture(tLin,ru).r, thick=max(0.,(bz-vZ)*dist/vZ);
-        float bog=bio.z*smoothstep(7.,4.6,land.g)*(1.-sea); vec3 deep=mix(mix(S(24.,66.,70.),S(24.,122.,126.),bio.y),mix(S(24.,118.,112.),S(22.,34.,26.),bog),bio.z); deep=mix(deep,mix(S(12.,92.,112.),S(44.,168.,160.),smoothstep(8.,1.5,vW.y-land.r)*step(max(abs(vW.x),abs(vW.z)),399.)),sea); deep=mix(deep,S(84.,224.,206.),spr); deep*=(dot(uAmbSky,vec3(.33))*1.6+.25*uKeyCol.g*max(uKeyDir.y,0.)); vec3 c=mix(bed*mix(vec3(1.),mix(vec3(.62,.86,.84),vec3(.72,.66,.44),bog),sat(thick)),deep,1.-exp(-thick*mix(mix(.42,.95,bog),1.7,spr)));
+        float bog=bio.z*smoothstep(7.,4.6,land.g)*(1.-sea); vec3 deep=mix(mix(S(24.,66.,70.),S(24.,122.,126.),bio.y),mix(S(24.,118.,112.),S(22.,34.,26.),bog),bio.z); deep=mix(deep,mix(S(12.,92.,112.),S(44.,168.,160.),smoothstep(8.,1.5,vW.y-land.r)*step(max(abs(vW.x),abs(vW.z)),LAND*.5-1.)),sea); deep=mix(deep,S(84.,224.,206.),spr); deep*=(dot(uAmbSky,vec3(.33))*1.6+.25*uKeyCol.g*max(uKeyDir.y,0.)); vec3 c=mix(bed*mix(vec3(1.),mix(vec3(.62,.86,.84),vec3(.72,.66,.44),bog),sat(thick)),deep,1.-exp(-thick*mix(mix(.42,.95,bog),1.7,spr)));
         // reflection: trace the depth buffer, then the height field, then the sky
         vec3 R0=reflect(rd,n); R0.y=abs(R0.y)+.015; R0=normalize(R0); vec3 rc=skyGrad(R0); { vec2 q=vW.xz+R0.xz*min((uCloud.y+30.-vW.y)/R0.y,1600.); float cl=smoothstep(.18,.6,texture(tCloudMap,q/uCloud.x+.5).r); rc=mix(rc,mix(uSkyMid*.7+uKeyCol*.10,uSkyHor,.3),cl*.6*smoothstep(.02,.2,R0.y)); }
         #if SSR
         { float s=.25+ign(gl_FragCoord.xy+uTime*60.)*.5, hit=0.; vec3 hc=vec3(0); for(int i=0;i<STEPS;i++){ vec3 p=vW+R0*s; vec4 cp=uVP*vec4(p,1.); vec2 u=cp.xy/cp.w*.5+.5; if(cp.w<.1||any(greaterThan(abs(u-.5),vec2(.499)))) break; float dz=cp.w-texture(tLin,u).r; if(dz>0.&&dz<.4+s*.22){ hc=texture(tScene,u).rgb; vec2 ed=smoothstep(.5,.40,abs(u-.5)); hit=ed.x*ed.y; break; } s*=1.24; s+=.12; }
-          if(hit<.99){ float q=3.; for(int i=0;i<12;i++){ vec3 p=vW+R0*q; if(landAt(p.xz).r+7.*texture(tBiome,wuv(p.xz)).x>p.y){ vec4 f=fogAt(p); vec4 b=texture(tBiome,wuv(p.xz)); vec3 lc=(S(120.,96.,44.)*b.x+S(196.,122.,72.)*b.y+S(110.,80.,60.)*b.z+S(190.,206.,226.)*b.w)*(uAmbSky*.6+uKeyCol*.18); rc=mix(mix(lc,f.rgb,f.a),rc,.15); break; } q*=1.42; } }
+          if(hit<.99){ float q=3.; for(int i=0;i<12;i++){ vec3 p=vW+R0*q; if(landAt(p.xz).r+7.*bioAt(p.xz).x>p.y){ vec4 f=fogAt(p); vec4 b=bioAt(p.xz); vec3 lc=(S(120.,96.,44.)*b.x+S(196.,122.,72.)*b.y+S(110.,80.,60.)*b.z+S(190.,206.,226.)*b.w)*(uAmbSky*.6+uKeyCol*.18); rc=mix(mix(lc,f.rgb,f.a),rc,.15); break; } q*=1.42; } }
           rc=mix(rc,hc,hit); }
         #endif
         float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.); fr*=1.-.45*spr; fr*=1.-.5*sea; fr=mix(fr,.10+.9*fr,bog); fr=mix(fr,.10+.4*fr,ice); float sh=sunShadow(vW,vec3(0,1,0))*cloudShade(vW);
         vec3 icec=mix(S(150.,190.,214.),S(214.,234.,244.),vnoise(vW.xz*.5))*(uAmbSky*.9+uKeyCol*.3*sh); float crack=smoothstep(.02,.0,abs(vnoise(vW.xz*.42)-.5))+smoothstep(.015,.0,abs(vnoise(vW.xz*1.1+9.)-.5))*.5; icec=mix(icec,vec3(.9,1.,1.)*(uAmbSky+uKeyCol*.3*sh),crack*.6); c=mix(c,icec,ice*.86);
         c=mix(c,rc,fr*mix(1.,.6,ice)); float sp=pow(max(dot(R0,uKeyDir),0.),320.)*9.+pow(max(dot(R0,uKeyDir),0.),40.)*.35; c+=uKeyCol*sp*sh*(1.-ice*.6);
         // foam at the banks, in rapids and wherever power touches the water
-        float fo=smoothstep(.34,.0,thick)*.75+smoothstep(1.7,4.2,length(vF))*.8+smoothstep(4.,16.,length(wd-uWind))*.8+smoothstep(.18,.6,abs(rip(vW.xz)))*.6; if(sea>.5&&max(abs(vW.x),abs(vW.z))<398.){ float dw=vW.y-land.r, nz=vnoise(vW.xz*.22)*2.4; fo+=smoothstep(4.2,.3,dw)*smoothstep(.15,.85,.5+.5*sin(dw*2.1+t*1.15+nz))*1.15; } if(sea>.5) fo+=smoothstep(.16,.42,sw.z)*(.25+smoothstep(4.,14.,length(uWind)))*.8; float fn=vnoise(vW.xz*3.1-vF*t*.9)*.6+vnoise(vW.xz*7.7-vF*t*1.2)*.4; fo=smoothstep(.55,.72,fn*.7+fo*.5)*sat(fo*1.6)*(1.-ice); c=mix(c,(uAmbSky*1.1+uKeyCol*.34*sh)*vec3(.95,1.,.98),fo*.8);
+        float fo=smoothstep(.34,.0,thick)*.75+smoothstep(1.7,4.2,length(vF))*.8+smoothstep(4.,16.,length(wd-uWind))*.8+smoothstep(.18,.6,abs(rip(vW.xz)))*.6; if(sea>.5&&max(abs(vW.x),abs(vW.z))<LAND*.5-2.){ float dw=vW.y-land.r, nz=vnoise(vW.xz*.22)*2.4; fo+=smoothstep(4.2,.3,dw)*smoothstep(.15,.85,.5+.5*sin(dw*2.1+t*1.15+nz))*1.15; } if(sea>.5) fo+=smoothstep(.16,.42,sw.z)*(.25+smoothstep(4.,14.,length(uWind)))*.8; float fn=vnoise(vW.xz*3.1-vF*t*.9)*.6+vnoise(vW.xz*7.7-vF*t*1.2)*.4; fo=smoothstep(.55,.72,fn*.7+fo*.5)*sat(fo*1.6)*(1.-ice); c=mix(c,(uAmbSky*1.1+uKeyCol*.34*sh)*vec3(.95,1.,.98),fo*.8);
         vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a); o=vec4(c,1.)*smoothstep(0.,mix(.10,.22,sea),thick+ice);`,
     });
     // refraction blends itself, so draw it where the bank meets the surface without a hard edge
-    this.mesh = R.addFx(g, mat, { order: -10 }); this.falls(terrain); this.pads(terrain);
+    // The plain surface, in sixteen pieces, with the open sea beyond the edge of the land; and the fine one, which follows the wearer.
+    this.far = []; const at = new THREE.Matrix4().makeTranslation(1, 0, 0), S = 4; for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const n = (N - 1) / S, g = this.sheet(x * n, z * n, n, 8); if (g) this.far.push(this.lay(g, at)); }
+    { const E = EDGE, F = 4200, pos = [], idx = []; for (const [x0, z0, x1, z1] of [[E, -F, F, F], [-F, -F, -E, F], [-E, -F, E, -E], [-E, E, E, F]]) { const n = 8, o = pos.length / 3; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) pos.push(x0 + (x1 - x0) * i / n, SEA, z0 + (z1 - z0) * j / n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = o + j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); this.R.addFx(g, mat, { order: -10 }); }
+    this.fine = new Map(); this.jobs = []; this.falls(terrain); this.pads(terrain);
   }
+  lay(g, matrix) { g.computeBoundingSphere(); const { center: c, radius } = g.boundingSphere; return { m: this.R.addFx(g, this.mat, { order: -10, matrix }), x: c.x, y: c.y, z: c.z, r: radius + 3 }; }
+  /** The wet part of a square of the land, n cells wide from x0, z0, taking every `step`th height. */
+  sheet(x0, z0, n, step) {
+    const T = this.T, W = T.water, H = T.h, F = T.flow, m = n / step + 1, map = (this.map ||= new Int32Array(512 * 512)).fill(-1, 0, m * m), pos = [], fl = [], idx = [], half = step >> 1;
+    // the level where a corner is dry but its square is wet: that of the nearest water
+    const level = i => { let w = W[i]; if (w > -50 || step === 1) return w; const cx = i % N, cz = i / N | 0; let best = 1e9; for (let z = Math.max(0, cz - step); z <= Math.min(N - 1, cz + step); z += half || 1) for (let x = Math.max(0, cx - step); x <= Math.min(N - 1, cx + step); x += half || 1) { const v = W[z * N + x], d = Math.abs(x - cx) + Math.abs(z - cz); if (v > -50 && d < best) { best = d; w = v; } } return w; };
+    const vert = (x, z, w) => { const k = z * m + x; if (map[k] < 0) { const i = (z0 + z * step) * N + x0 + x * step; map[k] = pos.length / 3; pos.push((x0 + x * step) * CELL - EDGE, w, (z0 + z * step) * CELL - EDGE); fl.push((F[i] - 128) / 32, (F[N * N + i] - 128) / 32); } return map[k]; };
+    for (let z = 0; z < m - 1; z++) for (let x = 0; x < m - 1; x++) {
+      const i = (z0 + z * step) * N + x0 + x * step, b = i + step, c = i + step * N, d = c + step; let wet = false, dry = true; if (step === 1) { wet = W[i] > -50 && W[b] > -50 && W[c] > -50 && W[d] > -50; dry = H[i] > W[i] + 0.75 && H[b] > W[b] + 0.75 && H[c] > W[c] + 0.75 && H[d] > W[d] + 0.75; } else for (let q = 0; q <= step; q += half) for (let p = 0; p <= step; p += half) { const k = i + q * N + p; if (W[k] > -50) { wet = true; if (H[k] < W[k] + 0.3) dry = false; } } if (!wet || dry) continue;
+      const wa = level(i), wb = level(b), wc = level(c), wd = level(d); if (wa < -50 || wb < -50 || wc < -50 || wd < -50 || Math.max(wa, wb, wc, wd) - Math.min(wa, wb, wc, wd) > 0.7 * step) continue; const va = vert(x, z, wa), vb = vert(x + 1, z, wb), vc = vert(x, z + 1, wc), vd = vert(x + 1, z + 1, wd); idx.push(va, vc, vb, vb, vc, vd);
+    }
+    if (!idx.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(fl, 2)); g.setIndex(idx); return g;
+  }
+  /** Keep the fine surface round the wearer: made a square at a time, shown when all of it is there. */
+  follow(p, now) {
+    const c = v => Math.max(2, Math.min(NC - 3, Math.floor((v + EDGE) / CW))), cx = c(p.x), cz = c(p.z), O = this.mid; if (!O || !this.jobs.length && (now || Math.abs(p.x - O[2]) > 85 || Math.abs(p.z - O[3]) > 85) && (O[0] !== cx || O[1] !== cz)) { this.mid = [cx, cz, (cx + 0.5) * CW - EDGE, (cz + 0.5) * CW - EDGE]; for (let z = cz - 2; z <= cz + 2; z++) for (let x = cx - 2; x <= cx + 2; x++) this.jobs.push([x, z, Math.hypot(x - cx, z - cz)]); this.jobs.sort((a, b) => b[2] - a[2]); this.due = true; }
+    for (let n = now || !O ? 25 : 1; n > 0 && this.jobs.length;) { const [x, z] = this.jobs.pop(), k = z * NC + x; if (this.fine.has(k)) continue; const g = this.sheet(x * CH, z * CH, CH, 1); this.fine.set(k, g ? this.lay(g) : null); if (g) this.fine.get(k).m.visible = false; n--; }
+    if (this.due && !this.jobs.length) { this.due = false; const [x0, z0] = this.mid; this.uR.uFine.value.set((x0 - 2) * CW - EDGE, (z0 - 2) * CW - EDGE, (x0 + 3) * CW - EDGE, (z0 + 3) * CW - EDGE); for (const [k, q] of this.fine) { const x = k % NC, z = k / NC | 0, on = Math.abs(x - x0) < 3 && Math.abs(z - z0) < 3; if (on) { if (q) q.on = true; } else { if (q) { q.m.removeFromParent(); q.m.geometry.dispose(); } this.fine.delete(k); } } }
+  }
+  /** Only what the eye can reach is drawn. */
+  see() { const R = this.R; for (const q of this.far) q.m.visible = R.sees(q.x, q.y, q.z, q.r); for (const q of this.fine.values()) if (q) q.m.visible = !!q.on && R.sees(q.x, q.y, q.z, q.r); }
   /** Lily pads and lotus: they ride the surface, flip in a gale and drift upward when gravity lets go. */
   pads(T) {
-    const r = rng(91), P = [], L = []; for (let i = 0; i < 9000 && P.length < 1100; i++) { const a = r() * TAU, R = LAKE.r * Math.sqrt(r()) * 1.15, x = LAKE.x + Math.cos(a) * R, z = LAKE.z + Math.sin(a) * R, d = T.depth(x, z); if (T.waterLevel(x, z) > 6 || d < 0.12 || d > 2 || noise2(x * 0.09, z * 0.09) < 0.08 || T.riv[T.idx(x, z)] < 7) continue; const s = r.range(0.22, 0.52); if (P.some((q, k) => k > P.length - 260 && Math.hypot(q[0] - x, q[2] - z) < (q[3] + s) * 0.8)) continue; P.push([x, LAKE.y + 0.03, z, s, r() * TAU, r()]); if (r() < 0.09) L.push([x + s * 0.7, LAKE.y + 0.04, z, r.range(0.16, 0.24), r() * TAU, r()]); }
+    const r = rng(91), P = [], L = []; for (let i = 0; i < 9000 && P.length < 1100; i++) { const a = r() * TAU, R = LAKE.r * Math.sqrt(r()) * 1.15, x = LAKE.x + Math.cos(a) * R, z = LAKE.z + Math.sin(a) * R, d = T.depth(x, z); if (T.waterLevel(x, z) > 6 || d < 0.12 || d > 2 || noise2(x * 0.09, z * 0.09) < 0.08 || T.bank(x, z) < 7) continue; const s = r.range(0.22, 0.52); if (P.some((q, k) => k > P.length - 260 && Math.hypot(q[0] - x, q[2] - z) < (q[3] + s) * 0.8)) continue; P.push([x, LAKE.y + 0.03, z, s, r() * TAU, r()]); if (r() < 0.09) L.push([x + s * 0.7, LAKE.y + 0.04, z, r.range(0.16, 0.24), r() * TAU, r()]); }
     const surf = this.R.surface({ name: 'lily', attrs: 'in float aK; in vec4 iA; in vec2 iB;', uni: 'uniform float uFlood;', vary: 'V vec3 vP; V float vK; V float vS;', side: THREE.DoubleSide, uniforms: { uFlood: { value: 0 } }, vert: /* glsl */`
         float c=cos(iB.x), s=sin(iB.x); vec3 q=position*iA.w; q=vec3(q.x*c-q.z*s,q.y,q.x*s+q.z*c); vec3 b=iA.xyz; float t=timeAt(b); vec3 w=windAt(b)-uWind*.5; vec4 ac=accelAt(b); float lift=smoothstep(7.,22.,length(w))+smoothstep(4.,9.,ac.y);
         vec2 d=normalize(w.xz+1e-3); float al=dot(q.xz,d); q.y+=(al+iA.w)*lift*.9*(1.-aK*.5); wpos=b+q; wpos.y+=uFlood+sin(t*1.3+b.x*.8+b.z*.6)*.018+clamp(ac.y*.05,0.,3.); wpos.xz+=vec2(sin(t*.31+iB.y*40.),cos(t*.27+iB.y*30.))*.05+clamp(ac.xz*.04,-1.5,1.5); wnor=normalize(vec3(normal.x*c-normal.z*s,normal.y,normal.x*s+normal.z*c)+vec3(-d.x,0,-d.y)*lift); vP=position; vK=aK; vS=iB.y;`,

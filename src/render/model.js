@@ -31,7 +31,7 @@ export function modelSurface(R, name, bones, model, { extra = '', uniforms = {},
       gloss=1.-rough;
       if(mt==10){ metal=0.; vec3 g=uGem; albedo=g; gloss=.95; emis=1.4+uGlow*3.4; } else if(mt==11){ metal=0.; gloss=.92; if(vM.y>.5&&min(albedo.r,min(albedo.g,albedo.b))>.45) albedo=vM.y<1.5?S(255.,96.,80.):vM.y<2.5?S(255.,206.,70.):S(100.,212.,255.); emis=2.2+.8*sin(uTime*2.+vP.y*9.); }
       ${extra}
-      vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); float sn=st.w*smoothstep(.6,.95,N.y)*.6; albedo=mix(albedo,S(232.,240.,252.),sn); metal*=1.-sn;`,
+      vec4 st=stateAt(vW.xz); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); float sn=st.w*smoothstep(.6,.95,N.y)*.6; albedo=mix(albedo,S(232.,240.,252.),sn); metal*=1.-sn;`,
   });
   /** Keep the pose of the last picture, so that the next one can tell how each point moved. */
   bones.keep = () => { for (let i = 0, o = 0; i < nb; i++) { const e = bones[i].elements; for (let r = 0; r < 3; r++, o += 4) { was[o] = e[r]; was[o + 1] = e[r + 4]; was[o + 2] = e[r + 8]; was[o + 3] = e[r + 12]; } } };

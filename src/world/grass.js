@@ -1,7 +1,8 @@
 // Grass and flowers: three rings of tiles that follow the camera. Every blade is a single brush stroke
 // that takes its root colour from the ground, bends with the wind field, burns, freezes and gets trampled.
 import * as THREE from 'three';
-import { VILLAGE } from './terrain.js';
+import { VILLAGE, HALF } from './terrain.js';
+import { ST } from './stage.js';
 import { rng, TAU, lerp } from '../core/util.js';
 import { TILE } from '../render/textures.js';
 import { COMMON, GROUND } from '../render/glsl.js';
@@ -10,10 +11,10 @@ const HEAD = 'in vec4 aB; in vec4 aV; in vec4 iTile;', UNI = 'uniform vec4 uPush
 /** Where a blade stands and what colour the ground is there. The painting is baked once, so this costs two reads. */
 const ROOT = /* glsl */`
   float c=iTile.w>1.5?-1.:1., s=mod(iTile.w,2.)>.5?-1.:1.; vec2 r=(aB.xy-.5)*vec2(c,s); if(iTile.w>3.5) r=r.yx; vec2 xz=iTile.xy+(r+.5)*iTile.z;
-  float dist=distance(xz,uCam.xz); vec4 land=landAt(xz); vec3 gn=normalize(textureLod(tNormal,wuv(xz),0.).xyz*2.-1.); vec4 bio=textureLod(tBiome,wuv(xz),0.), st=textureLod(tState,xz/WORLD+.5,0.), gm=textureLod(tGround,xz/WORLD+.5,0.);
+  float dist=distance(xz,uCam.xz); vec4 land=landAt(xz); vec3 gn=norAt(xz); vec4 bio=bioAt(xz), st=stateAt(xz), gm=textureLod(tGround,xz/WORLD+.5,0.);
   Gd g; g.c=gm.rgb*gm.rgb; g.grass=gm.a; float brn=smoothstep(.12,.55,st.x); g.c=mix(g.c,S(44.,38.,37.),brn*.94)*(1.-.42*st.z*(1.-bio.w)); g.grass*=1.-brn*.97; g.c=mix(g.c,S(232.,240.,250.),smoothstep(.2,.6,st.w)); g.grass*=1.-st.w*.7; g.grass*=1.-smoothstep(.10,.34,digAt(xz).y);
   vec3 root=vec3(xz.x,land.r-.03,xz.y); float ring=smoothstep(uRing.y,uRing.y*.8,dist)*smoothstep(max(uRing.x,.01)*.72,max(uRing.x,.01),dist+.01);`;
-const BAKE = 2048, MAP = 1024;
+const BAKE = 2048, MAP = 1024, OFF = 18; // OFF: where the first square of the land falls on the canvas: (−1550+400)/25 = −46, and −46 mod 32 = 18
 /** How much of a tile is drawn: tiles are sorted into these, so that no blade is worked out only to be thrown away. */
 const PARTS = [1, 0.72, 0.5, 0.34, 0.22, 0.12, 0.05];
 /** Where each kind of plant grows: daisies, poppies, lupins, ferns, broad leaves, toadstools. */
@@ -23,19 +24,34 @@ const GROWS = 'float clump=vnoise(xz*.55), m=vnoise(xz*.07+3.), dens=g.grass*smo
 
 export class Grass {
   constructor(R, atlas, push) {
-    this.R = R; const map = this.map = R.target(BAKE, BAKE, { type: THREE.UnsignedByteType }), m = R.pass('ground-bake', `${COMMON}${GROUND} in vec2 uv0; out vec4 o; void main(){ vec2 xz=(uv0-.5)*WORLD; vec4 l=landAt(xz); vec3 n=normalize(texture(tNormal,wuv(xz)).xyz*2.-1.); Ground g=groundAt(vec3(xz.x,l.r,xz.y),n,l,texture(tBiome,wuv(xz)),vec4(0),.6); o=vec4(sqrt(clamp(g.c,0.,1.)),clamp(g.grass,0.,1.)); }`);
-    R.fs(m, map); m.dispose(); this.survey(); this.build(atlas, push);
+    this.R = R; this.map = R.target(BAKE, BAKE, { type: THREE.UnsignedByteType }); const rep = t => { t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping; return t; }, mid = this.mid = { value: new THREE.Vector2(ST.x0 + HALF, ST.z0 + HALF) }; rep(this.map);
+    // The painting wraps round: a place keeps its spot on the canvas for as long as it is on the stage, so moving on means painting only what is new.
+    const SPOT = 'uniform vec2 uMid; in vec2 uv0; vec2 spot(){ vec2 q=(uv0-.5)*WORLD; return q+WORLD*floor((uMid-q)/WORLD+.5); }';
+    this.paint = R.pass('ground-bake', `${COMMON}${GROUND} ${SPOT} out vec4 o; void main(){ vec2 xz=spot(); vec4 l=landAt(xz); Ground g=groundAt(vec3(xz.x,l.r,xz.y),norAt(xz),l,bioAt(xz),vec4(0),.6); o=vec4(sqrt(clamp(g.c,0.,1.)),clamp(g.grass,0.,1.)); }`, { uMid: mid });
+    const ask = (name, out) => ({ t: R.target(MAP, MAP, { type: THREE.UnsignedByteType }), a: new Uint8Array(MAP * MAP * 4), m: R.pass(name, `${COMMON} ${SPOT} uniform sampler2D tGround; out vec4 o; void main(){ vec2 xz=spot(); struct Q{float grass;} g; g.grass=texture(tGround,uv0).a; vec4 bio=bioAt(xz); float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.), f3=vnoise(xz*.21+80.), can=step(.33,g.grass+bio.w*.5); ${out} }`, { uMid: mid, tGround: { value: this.map.texture } }) });
+    this.asks = [ask('grass-survey', `${GROWS} o=vec4(dens,${ON.slice(0, 3).map(e => `(${e})*can`).join(',')});`),
+      ask('plant-survey', `float c=max(max(smoothstep(.5,.66,k),smoothstep(.45,.6,f2)*.9)*step(.45,bio.x),max(max(smoothstep(.62,.72,k)*.7*step(.45,bio.y),max(smoothstep(.34,.5,f2),smoothstep(.58,.7,k))*step(.45,bio.z)),smoothstep(.7,.8,k)*.6)); o=vec4(${ON.slice(3).map(e => `(${e})*can`).join(',')},c*can);`)];
+    this.known = new Uint8Array(32 * 32); this.over(0, 0, 32, 32, true); this.build(atlas, push);
   }
-  /** Read back once how thick grass, each kind of meadow plant and the cards of flowers can stand on every spot of the valley. */
-  survey() {
-    const R = this.R, bake = (name, out) => { const t = R.target(MAP, MAP, { type: THREE.UnsignedByteType }), m = R.pass(name, `${COMMON} uniform sampler2D tGround; in vec2 uv0; out vec4 o; void main(){ vec2 xz=(uv0-.5)*WORLD; struct Q{float grass;} g; g.grass=texture(tGround,uv0).a; vec4 bio=texture(tBiome,wuv(xz)); float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.), f3=vnoise(xz*.21+80.), can=step(.33,g.grass+bio.w*.5); ${out} }`, { tGround: { value: this.map.texture } }), a = new Uint8Array(MAP * MAP * 4); R.fs(m, t); R.gl.readRenderTargetPixels(t, 0, 0, MAP, MAP, a); m.dispose(); t.dispose(); return a; };
-    this.grows = [bake('grass-survey', `${GROWS} o=vec4(dens,${ON.slice(0, 3).map(e => `(${e})*can`).join(',')});`),
-      bake('plant-survey', `float c=max(max(smoothstep(.5,.66,k),smoothstep(.45,.6,f2)*.9)*step(.45,bio.x),max(max(smoothstep(.62,.72,k)*.7*step(.45,bio.y),max(smoothstep(.34,.5,f2),smoothstep(.58,.7,k))*step(.45,bio.z)),smoothstep(.7,.8,k)*.6)); o=vec4(${ON.slice(3).map(e => `(${e})*can`).join(',')},c*can);`)];
+  /** Paint a rectangle of the stage, in squares of 25 m counted over the whole land, and find out how thick grass, each kind of meadow plant and
+   *  the cards of flowers can stand there. The answer comes back from the graphics chip a little later; until then a place is taken to be full. */
+  over(x, z, w, h, now) {
+    const R = this.R, gl = R.gl, go = (m, t, S) => { const e = S / 32; t.scissorTest = true; t.scissor.set(x * e, z * e, w * e, h * e); R.fs(m, t); }; go(this.paint, this.map, BAKE); for (const q of this.asks) go(q.m, q.t, MAP);
+    const e = MAP / 32, done = (q, b) => { for (let r = 0; r < h * e; r++) q.a.set(b.subarray(r * w * e * 4, (r + 1) * w * e * 4), ((z * e + r) * MAP + x * e) * 4); }, mark = v => { for (let j = z; j < z + h; j++) for (let i = x; i < x + w; i++) this.known[j * 32 + i] = v; }; for (const r of this.rings || []) r.seen.clear(); mark(0); const bufs = this.asks.map(() => new Uint8Array(w * h * e * e * 4));
+    if (now) { this.asks.forEach((q, i) => { gl.readRenderTargetPixels(q.t, x * e, z * e, w * e, h * e, bufs[i]); done(q, bufs[i]); }); mark(1); return; }
+    const mine = this.wave = (this.wave || 0) + 1; Promise.all(this.asks.map((q, i) => R.fetch(q.t, x * e, z * e, w * e, h * e, bufs[i]))).then(() => { if (this.last > mine) return; this.asks.forEach((q, i) => done(q, bufs[i])); mark(1); for (const r of this.rings || []) r.seen.clear(); }).catch(() => {});
+  }
+  /** The stage has gone dx, dz squares on. */
+  moved(dx, dz) {
+    this.mid.value.set(ST.x0 + HALF, ST.z0 + HALF); if (Math.abs(dx) > 31 || Math.abs(dz) > 31) { this.last = (this.wave || 0) + 1; this.over(0, 0, 32, 32); return; }
+    const spans = (from, n) => { const a = ((from % 32) + 32 + OFF) % 32, k = Math.min(n, 32 - a); return n - k > 0 ? [[a, k], [0, n - k]] : [[a, k]]; };
+    if (dx) for (const [a, k] of spans(dx > 0 ? ST.ox + 32 - dx : ST.ox, Math.abs(dx))) this.over(a, 0, k, 32); if (dz) for (const [a, k] of spans(dz > 0 ? ST.oz + 32 - dz : ST.oz, Math.abs(dz))) this.over(0, a, 32, k);
   }
   /** The thickest growth anywhere on a tile, remembered: nothing makes grass denser than the survey found it. */
   thick(r, ix, iz) {
-    const key = (iz + 400) * 800 + ix + 400; let v = r.seen.get(key); if (v !== undefined) return v; v = 0; const e = MAP / 800, x0 = Math.max(0, Math.floor((ix * r.size + 400) * e) - 1), x1 = Math.min(MAP - 1, Math.ceil(((ix + 1) * r.size + 400) * e) + 1), z0 = Math.max(0, Math.floor((iz * r.size + 400) * e) - 1), z1 = Math.min(MAP - 1, Math.ceil(((iz + 1) * r.size + 400) * e) + 1), a = this.grows[r.ch >> 2], c = r.ch & 3;
-    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const q = a[(z * MAP + x) * 4 + c]; if (q > v) v = q; } v /= 255; r.seen.set(key, v); return v;
+    const key = (iz + 4000) * 8000 + ix + 4000; let v = r.seen.get(key); if (v !== undefined) return v; v = 0; const e = MAP / 800, M = MAP - 1, x0 = Math.floor((ix * r.size + 400) * e) - 1, x1 = Math.ceil(((ix + 1) * r.size + 400) * e) + 1, z0 = Math.floor((iz * r.size + 400) * e) - 1, z1 = Math.ceil(((iz + 1) * r.size + 400) * e) + 1, c = r.ch & 3, a = this.asks[r.ch >> 2].a, K = this.known;
+    if (!K[((z0 & M) >> 5) * 32 + ((x0 & M) >> 5)] || !K[((z1 & M) >> 5) * 32 + ((x1 & M) >> 5)] || !K[((z0 & M) >> 5) * 32 + ((x1 & M) >> 5)] || !K[((z1 & M) >> 5) * 32 + ((x0 & M) >> 5)]) return 0.8;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const q = a[((z & M) * MAP + (x & M)) * 4 + c]; if (q > v) v = q; } v /= 255; r.seen.set(key, v); return v;
   }
   build(atlas, push) {
     const R = this.R, q = R.q.grass; this.meshes?.forEach(m => m.remove()); this.meshes = []; this.rings = [];
@@ -150,7 +166,7 @@ export class Grass {
       for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
         const x = (c0x + i) * s, z = (c0z + j) * s, dx = Math.max(x - cam.x, 0, cam.x - x - s), dz = Math.max(z - cam.z, 0, cam.z - z - s), dd = dx * dx + dz * dz; if (dd > r.far * r.far) continue;
         const fx = Math.max(Math.abs(x - cam.x), Math.abs(x + s - cam.x)), fz = Math.max(Math.abs(z - cam.z), Math.abs(z + s - cam.z)); if (r.near && fx * fx + fz * fz < r.near * r.near * 0.5) continue;
-        if (x < -398 || z < -398 || x + s > 398 || z + s > 398) continue; const D = this.thick(r, c0x + i, c0z + j); if (D < 0.004) continue;
+        if (x < ST.x0 + 2 || z < ST.z0 + 2 || x + s > ST.x0 + 798 || z + s > ST.z0 + 798) continue; const D = this.thick(r, c0x + i, c0z + j); if (D < 0.004) continue;
         const h = T.height(x + s / 2, z + s / 2), v = s * 0.8 + 1.5; box.min.set(x - 0.6, h - v, z - 0.6); box.max.set(x + s + 0.6, h + v, z + s + 0.6); if (!frustum.intersectsBox(box)) continue;
         const near = Math.sqrt(dd), u = Math.min(1, Math.max(0, (near - r.from) / (r.to - r.from))), need = r.need(D, 1 + (r.lo - 1) * u); let k = PARTS.length - 1; while (k > 0 && PARTS[k] < need) k--;
         const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; p.t.array.set([x, z, s, hsh], p.n++ * 4);

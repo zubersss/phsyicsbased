@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import RAPIER from '../../vendor/rapier.js';
 import { V3, clamp, rand } from '../core/util.js';
-import { N, WORLD, HALF } from '../world/terrain.js';
+import { N, EDGE, TILE, SPAN } from '../world/terrain.js';
+import { ST, LINE } from '../world/stage.js';
 import { Tape } from './tape.js';
 
 export { RAPIER };
@@ -88,13 +89,23 @@ export class Physics {
   async init(terrain, clock, fields) {
     await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.shelf = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
     const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
-    this.grounds = new Map(); this.shapes = new Map(); this.land = new Set(); for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) this.tile(x, z, 16);
+    this.grounds = new Map(); this.shapes = new Map(); this.land = new Set(); this.want = [];
     return this;
   }
+  /** The stage has moved: ground it left goes, ground it reached is laid, nearest first. */
+  moved() {
+    const want = this.want = []; for (const [k, c] of this.grounds) { const x = k % LINE - ST.ox, z = (k / LINE | 0) - ST.oz; if (x < 0 || z < 0 || x >= SPAN || z >= SPAN) { this.land.delete(c.handle); this.world.removeCollider(c, false); this.grounds.delete(k); this.shapes.delete(k); } }
+    for (let z = 0; z < SPAN; z++) for (let x = 0; x < SPAN; x++) if (!this.grounds.has((z + ST.oz) * LINE + x + ST.ox)) want.push([Math.hypot(x - SPAN / 2 + 0.5, z - SPAN / 2 + 0.5), x + ST.ox, z + ST.oz]); want.sort((a, b) => b[0] - a[0]); this.lay(!this.grounds.size ? 1e9 : want.length > 700 ? 90 : 0); this.rest();
+  }
+  /** Lay n squares of ground. */
+  lay(n) { while (n-- > 0 && this.want.length) { const [, x, z] = this.want.pop(); if (this.grounds.has(z * LINE + x)) continue; this.tile(x, z, 16); this.fresh = true; } }
+  under(x, z) { return this.grounds.has(((z + EDGE) / TILE | 0) * LINE + ((x + EDGE) / TILE | 0)); }
+  /** Loose things where no ground is laid wait as they are until the wearer comes back. */
+  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
   /** One 25 m square of ground, as fine as it needs to be. A change too small to feel is not worth rebuilding it for, and
    *  only what the ground moved under is woken: rubble that is shaken awake all the time never settles. */
   tile(tx, tz, n) {
-    const T = this.T, k = tz * 32 + tx, S = WORLD / 32, x0 = -HALF + tx * S, z0 = -HALF + tz * S, m = n + 1, h = new Float32Array(m * m), old = this.grounds.get(k); if (n === 16) for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.h[(tz * 16 + z) * N + tx * 16 + x]; else for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.sampleRaw(x0 + x * S / n, z0 + z * S / n);
+    const T = this.T, k = tz * LINE + tx, S = TILE, x0 = -EDGE + tx * S, z0 = -EDGE + tz * S, m = n + 1, h = new Float32Array(m * m), old = this.grounds.get(k); if (n === 16) for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.h[(tz * 16 + z) * N + tx * 16 + x]; else for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.sampleRaw(x0 + x * S / n, z0 + z * S / n);
     const was = this.shapes.get(k), dh = old && new Float32Array(m * m); if (old) { let most = 0; const s = was.n / n, w = was.n + 1; for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) { const gx = x * s, gz = z * s, ix = Math.min(was.n - 1, gx | 0), iz = Math.min(was.n - 1, gz | 0), fx = gx - ix, fz = gz - iz, a = was.h, i = ix * w + iz, d = Math.abs(h[x * m + z] - ((a[i] * (1 - fz) + a[i + 1] * fz) * (1 - fx) + (a[i + w] * (1 - fz) + a[i + w + 1] * fz) * fx)); dh[x * m + z] = d; if (d > most) most = d; } if (most < 0.05) return; }
     this.shapes.set(k, { n, h }); const c = this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, h, { x: S, y: 1, z: S }).setTranslation(x0 + S / 2, 0, z0 + S / 2).setFriction(0.95).setCollisionGroups(STILL)); this.grounds.set(k, c); this.land.add(c.handle);
     if (old) { this.land.delete(old.handle); this.world.removeCollider(old, false); const g = v => clamp(Math.round(v / S * n), 0, n); for (const o of this.list) { if (o.fixed || !o.enabled || !o.rb.isSleeping()) continue; const r = clamp((o.L || o.area) * 0.5, 0.6, 5), x = o.p.x - x0, z = o.p.z - z0; if (x < -r || z < -r || x > S + r || z > S + r) continue; let d = 0; for (let i = g(x - r); i <= g(x + r); i++) for (let j = g(z - r); j <= g(z + r); j++) d = Math.max(d, dh[i * m + j]); if (d > 0.07) { o.lay = 0; o.rb.wakeUp(); } } }
@@ -117,6 +128,7 @@ export class Physics {
   blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
 
   step(dt, sim, max = 3) {
+    if (this.want.length) this.lay(sim.mobile ? 6 : 12); if (this.fresh || (this.look = (this.look || 0) + 1) % 40 === 0) this.rest();
     // With a whole village in the air two small steps a frame cost more than a phone has. One wider step does, and in that much dust nobody can tell.
     // The same goes for a valley where everything lies still.
     this.wide = dt > 1 / 45 && dt < 0.06 && (!this.lively || this.load > (this.wide ? 6 : 10)); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.world.timestep = H; this.world.numSolverIterations = this.wide && this.load > 5 ? 2 : 4; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
@@ -141,7 +153,7 @@ export class Physics {
     if (!near) { m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; b.lay = 0; if (roll < 1.2) return false; } b.lay = (b.lay || 0) + H; if (roll >= 1.2) b.lay = 1; if (b.lay < 0.8) return false; b.rb.sleep(); return true;
   }
   /** At a hundred metres a second things can slip through the ground between two steps. */
-  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > 398 || Math.abs(p.z) > 398) { if (p.y < -40) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > EDGE - 2 || Math.abs(p.z) > EDGE - 2) { if (p.y < -40) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
