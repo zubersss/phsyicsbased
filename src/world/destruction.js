@@ -2,7 +2,7 @@
 // than they are; then they become ordinary bodies with everything that implies.
 import * as THREE from 'three';
 import { V3, clamp, rand, TAU, lin } from '../core/util.js';
-import { RAPIER, sliceGeometry } from '../physics/world.js';
+import { RAPIER, sliceGeometry, pole, TRUNK, CROWN, STILL } from '../physics/world.js';
 import { PT } from '../render/particles.js';
 import { ROCK_FRAG, SOFT } from './vegetation.js';
 import { M } from './props.js';
@@ -12,13 +12,13 @@ import { press } from '../physics/fields.js';
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0);
 export class Destruction {
   constructor(sim) {
-    this.sim = sim; this.felled = new Set(); this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
+    this.sim = sim; this.felled = sim.veg.fallen; this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
     for (const t of veg.items) { if (SOFT.has(t.kind)) { t.soft = true; continue; } this.stand(t); }
     for (const k of veg.rocks) this.seat(k); void phys; this.timber = new Timber(sim);
-    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
+    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', was: 'drift', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
   }
-  stand(t) { const k = this.sim.phys.world.createCollider(C.cylinder(t.H * 0.36, Math.max(0.12, t.R)).setTranslation(t.x, t.y + t.H * 0.34, t.z).setFriction(0.7)); t.col = k; this.byCol.set(k.handle, t); }
-  seat(k) { const ty = this.sim.veg.rockTypes[k.ty], a = ty.hull, v = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { v[i] = a[i] * k.S.x; v[i + 1] = a[i + 1] * k.S.y; v[i + 2] = a[i + 2] * k.S.z; } const d = C.convexHull(v) || C.ball(k.s * 0.8), c = this.sim.phys.world.createCollider(d.setTranslation(k.x, k.y, k.z).setRotation(k.q).setFriction(0.8)); k.col = c; this.byCol.set(c.handle, k); }
+  stand(t) { const k = this.sim.phys.world.createCollider(C.cylinder(t.H * 0.36, Math.max(0.12, t.R)).setTranslation(t.x, t.y + t.H * 0.34, t.z).setFriction(0.7).setCollisionGroups(STILL)); t.col = k; this.byCol.set(k.handle, t); }
+  seat(k) { const ty = this.sim.veg.rockTypes[k.ty], a = ty.hull, v = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { v[i] = a[i] * k.S.x; v[i + 1] = a[i + 1] * k.S.y; v[i + 2] = a[i + 2] * k.S.z; } const d = C.convexHull(v) || C.ball(k.s * 0.8), c = this.sim.phys.world.createCollider(d.setTranslation(k.x, k.y, k.z).setRotation(k.q).setFriction(0.8).setCollisionGroups(STILL)); k.col = c; this.byCol.set(c.handle, k); }
   unseat(t) { if (t.col) { this.byCol.delete(t.col.handle); this.sim.phys.world.removeCollider(t.col, false); t.col = null; } }
   /** Break a tree near the ground, or at height `cut`; it topples along `dir` with speed `push`. */
   fell(t, dir, push = 1, cut = 0, must = false) {
@@ -32,7 +32,7 @@ export class Destruction {
   }
   /** The rigid body of a whole fallen tree. */
   trunk(t, p, q, L) {
-    const R = Math.max(0.14, t.R), cols = [C.cylinder(L * 0.48, R * 0.82).setDensity(430).setFriction(0.8)]; if (t.kind !== 'snag') cols.push(C.ball(Math.min(2.2, t.H * 0.17)).setTranslation(0, L * 0.26, 0).setDensity(9).setFriction(1)); const off = new THREE.Matrix4().makeTranslation(0, -L / 2, 0), sc = new THREE.Matrix4().makeScale(t.s, t.s, t.s), one = V3(1, 1, 1);
+    const R = Math.max(0.14, t.R), cols = pole(L * 0.48, R * 0.82, 430).map(c => c.setFriction(0.8).setCollisionGroups(TRUNK)); if (t.kind !== 'snag') cols.push(C.ball(Math.min(2.2, t.H * 0.17)).setTranslation(0, L * 0.26, 0).setDensity(9).setFriction(1).setCollisionGroups(CROWN)); const off = new THREE.Matrix4().makeTranslation(0, -L / 2, 0), sc = new THREE.Matrix4().makeScale(t.s, t.s, t.s), one = V3(1, 1, 1);
     const b = this.sim.phys.add(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.12).setAngularDamping(0.55), cols, { name: 'tree', kind: 'tree', area: t.kind === 'snag' ? 1.4 : 5, drag: 1.0, vol: Math.PI * R * R * L * 0.8 + 0.1, float: 1.15, flammable: true, sliceable: false, tree: t, L, R, sync: o => { if (t.gone) return; t.m.compose(o.p, o.q, one); if (o.G) t.m.premultiply(o.G); t.m.multiply(off).multiply(sc); t.burn = Math.max(t.burn, o.burn); } }); t.body = b; return b;
   }
   /** The woodcutter's work: a fallen trunk into logs. */

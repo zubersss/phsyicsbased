@@ -52,23 +52,35 @@ export class Bench {
   /** What the graphics chip needs for a frame, start to finish, with nothing else in the queue. */
   async weigh() { const F = this.prof, g = this.g, a = [], s = [], n = this.k < 1 ? 2 : 7; for (let i = 0; i < n; i++) { await this.next(); F.wait(); g.update(1 / 30); const u = performance.now(); F.wait(); const v = performance.now(); g.render(); F.wait(); s.push(Math.max(0, v - u - F.base)); a.push(performance.now() - v - F.base); } return { pic: mid(a), sim: mid(s) }; }
 
+  /** Play on at the pace of the game, at this sharpness, and count what comes late. */
+  async hold(d, goal) {
+    this.scale(d); for (let i = 0; i < 6; i++) { await this.next(); this.frame(1 / 30); } const gaps = [], gap = 1000 / goal; let last = await this.next(), n = 0; const t0 = last; this.frame(1 / 30);
+    while (n < 4 || last - t0 < 3500 * this.k) { const t = await this.next(); if (t - last < gap - 4) continue; gaps.push(t - last); this.frame(clamp((t - last) / 1000, 0.001, 0.05)); last = t; n++; }
+    return { d, fps: 1000 / mean(gaps), late: gaps.filter(q => q > gap * 1.25).length, of: gaps.length };
+  }
+  /** The sharpest picture that holds the pace in the heaviest of the quiet places. Fewer pixels are kept only if they really did make it faster:
+   *  when something else is the brake, a blurred picture is all that they would buy. */
+  async settle(rows, list, goal, top, ratio, u) {
+    const calm = rows.some(q => !q.heavy) ? rows.filter(q => !q.heavy) : rows, worst = [...calm].sort((a, b) => a.fps - b.fps)[0], need = Math.max(...calm.map(q => q.gpu)), room = 750 / goal, high = clamp(Math.floor(Math.sqrt(Math.max(0, room - need * (1 - ratio)) / Math.max(need * ratio, 0.01)) * 20) / 20, 1, top);
+    this.say(`Looking for the sharpest picture that holds ${goal} a second`, u); await this.go(list.find(q => q[0] === worst.name)); let best = await this.hold(high, goal);
+    for (const d of [1, 0.88, 0.76, 0.65]) { if (d >= best.d) continue; if (best.fps >= goal * 0.95) break; const r = await this.hold(d, goal); if (r.fps < best.fps * 1.04) break; best = r; }
+    this.scale(1); return { ...best, where: worst.name };
+  }
+
   async run() {
     const g = this.g, R = g.R, W = g.powers, P = g.player, gl = R.gl.getContext(), keep = { p: P.p.clone(), cy: P.cy, cp: P.cp, i: W.i, dials: W.dials.map(d => [...d]), hour: g.sky.hour, t: g.clock.t, dyn: R.dyn }; this.el.hidden = false; document.body.append(this.el); g.bench = this; g.paused = false; let out = null, err = null;
     try {
-      this.prof = new Prof(gl); const F = this.prof, rows = [], pass = new Map(), sys = new Map(), list = this.scenes, L = list.length, N = L + 2; this.say('Getting ready', 0); this.scale(1); g.sky.hour = 16.2; let ratio = 0.3;
+      this.prof = new Prof(gl); const F = this.prof, rows = [], pass = new Map(), sys = new Map(), list = this.scenes, L = list.length, N = L + 2; this.say('Getting ready', 0); this.scale(1); g.sky.hour = 16.2; let ratio = 0.3, best = null; const goal = g.fps || 60, top = g.sharpest();
       for (const [k, S] of list.entries()) {
         this.say(`${k + 1} of ${L}, ${S[0]}`, k / N); await this.go(S); F.c.clear(); const r = await this.race(2600), w = await this.weigh(); for (const [q, v] of F.c) sys.set(q, (sys.get(q) || 0) + v / r.n / L); sys.set('Handing over the picture', (sys.get('Handing over the picture') || 0) + r.draw / L);
         F.p.clear(); F.gn = null; R.prof = F; for (let i = 0; i < (this.k < 1 ? 2 : 5); i++) { await this.next(); this.frame(1 / 30); } R.prof = null; let sum = 0; for (const v of F.p.values()) sum += v; for (const [q, v] of F.p) pass.set(q, (pass.get(q) || 0) + v / sum * w.pic / L); pass.set('Moving water and sparks', (pass.get('Moving water and sparks') || 0) + w.sim / L);
         const s = [...r.gaps].sort((a, b) => b - a), low = mean(s.slice(0, Math.max(1, Math.round(s.length * 0.01)))); rows.push({ name: S[0], fps: 1000 / mean(r.gaps), low: 1000 / low, gpu: w.pic + w.sim, cpu: r.work, tris: R.gl.info.render.triangles, calls: R.gl.info.render.calls, heavy: !!S[5] });
         if (k === 1) { // the same view at fewer pixels tells how much of the cost follows the resolution
           this.scale(0.7); for (let i = 0; i < 4; i++) { await this.next(); this.frame(1 / 30); } const b = await this.weigh(), all = w.pic + w.sim; ratio = clamp((all - b.pic - b.sim) / (1 - 0.49) / Math.max(all, 0.01), 0.05, 1); this.scale(1); }
-        this.clear();
+        this.clear(); if (!best && (k === L - 1 || list[k + 1][5])) best = await this.settle(rows, list, goal, top, ratio, (k + 1) / N);
       }
-      // the sharpest picture that leaves a quarter of the time spare, for a phone gets slower as it gets warm
-      const calm = rows.some(q => !q.heavy) ? rows.filter(q => !q.heavy) : rows, goal = g.fps || 60, room = 1000 / goal * 0.75, need = Math.max(...calm.map(q => q.gpu)), fixed = need * (1 - ratio), top = g.sharpest(), d = clamp(Math.floor(Math.sqrt(Math.max(0, room - fixed) / Math.max(need * ratio, 0.01)) * 20) / 20, 0.5, top);
-      this.say(`Checking that it holds ${goal} a second`, L / N); this.scale(d); const worst = calm.sort((a, b) => a.fps - b.fps)[0]; await this.go(list.find(q => q[0] === worst.name)); const gaps = []; let last = await this.next(), n = 0; const t0 = last, gap = 1000 / goal; this.frame(1 / 30);
-      while (n < 4 || last - t0 < 4000 * this.k) { const t = await this.next(); if (t - last < gap - 4) continue; gaps.push(t - last); this.frame(clamp((t - last) / 1000, 0.001, 0.05)); last = t; n++; }
-      const pack = m => [...m].filter(q => q[1] >= 0.05).sort((a, b) => b[1] - a[1]); out = { goal, dyn: d, quality: g.quality, where: worst.name, held: 1000 / mean(gaps), late: gaps.filter(q => q > gap * 1.25).length, of: gaps.length, rows, pass: pack(pass), sys: pack(sys), chip: chip(gl), size: `${R.ow} x ${R.oh}`, inner: `${Math.round(R.ow * R.q.scale * d)} x ${Math.round(R.oh * R.q.scale * d)}`, when: Date.now() };
+      this.scale(best.d); this.say('Adding it up', (L + 1) / N);
+      const pack = m => [...m].filter(q => q[1] >= 0.05).sort((a, b) => b[1] - a[1]); out = { goal, dyn: best.d, quality: g.quality, where: best.where, held: best.fps, late: best.late, of: best.of, rows, pass: pack(pass), sys: pack(sys), chip: chip(gl), size: `${R.ow} x ${R.oh}`, inner: `${Math.round(R.ow * R.q.scale * best.d)} x ${Math.round(R.oh * R.q.scale * best.d)}`, when: Date.now() };
     } catch (e) { if (e !== STOP) { err = e; console.error(e); } }
     // put the valley back: time runs backwards over everything the test did
     try { g.prof = R.prof = null; this.dead = false; this.clear(); this.say('Putting the valley back', 0.94); W.select(2); for (let i = 0; i < 30; i++) g.update(1 / 30); W.dials[2] = [W.dials[2][0], 1]; this.key('b', true); for (let i = 0; i < 4000 && g.clock.t > keep.t + 0.05; i++) { g.update(1 / 30); if (i % 8 === 7) { g.render(); await this.next(); } } this.key('b', false); g.update(1 / 30); } catch (e) { console.error(e); }

@@ -12,7 +12,7 @@ const T = 64, TN = EN / T, SIZE = WORLD / TN, DEEP = -17, half = THREE.DataUtils
 const OFF = [1, -1, EN, -EN, EN + 1, EN - 1, 1 - EN, -1 - EN], DIST = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(d => d * EC);
 export class Earth {
   constructor(sim) {
-    this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.jobs = []; this.scars = []; this.acc = 0;
+    this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.built = new Map(); this.jobs = []; this.scars = []; this.acc = 0;
     const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); U.tDig.value = this.rt.texture;
     this.buf = new Uint16Array(T * T * 2); 
     sim.terrain.earth = this; sim.phys.earth = this;
@@ -87,7 +87,7 @@ export class Earth {
         const m = Math.min(best * 0.5, 0.12 + best * 0.3); mv.push(i, to, m, f[i], f[to]); d[i] -= m; d[to] += m; f[i] = Math.max(f[i], Math.min(255, f[i] + m * 420)); f[to] = Math.max(f[to], Math.min(255, 90 + m * 500)); this.touch(i); this.touch(to); this.used[((to >> 11) >> 6) * TN + ((to & (EN - 1)) >> 6)] = 1; sum += m; mx += x * m; mz += z * m;
         if (mark[to] < 12) { if (!mark[to]) next.push(to); mark[to] = 12; } for (let k = 0; k < 4; k++) { const j = i + OFF[k]; if (!mark[j]) { mark[j] = 6; next.push(j); } } mark[i] = 14; next.push(i);
         if (shown < 5 && m > 0.1 && rand() < 0.03) { shown++; const p = V3(x, h, z); S.fx.emit(PT.DUST, p, V3((rand() - 0.5) * 1.4, 0.7 + rand() * 0.8, (rand() - 0.5) * 1.4), 1.6 + rand(), 0.5 + rand() * 0.6); if (rand() < 0.4) { const j = to, q = V3(((j & (EN - 1)) + 0.5) * EC - HALF - x, 0, ((j >> 11) + 0.5) * EC - HALF - z).normalize(); S.fx.emit(PT.CHIP, p, q.multiplyScalar(1.6 + rand() * 2).setY(0.6), 1.4, 0.05 + rand() * 0.08, 0.9); } }
-      } else if (life > 1) { mark[i] = life - 1; next.push(i); } else mark[i] = 0;
+      } else if (life > 5) { mark[i] = life - 5; next.push(i); } else mark[i] = 0; // it holds; if a neighbour goes it will be asked again
     }
     this.list = next; if (mv.length) { const r = Float32Array.from(mv); S.phys.log(() => { for (let k = r.length - 5; k >= 0; k -= 5) { const i = r[k], j = r[k + 1]; d[i] += r[k + 2]; d[j] -= r[k + 2]; f[i] = r[k + 3]; f[j] = r[k + 4]; this.touch(i); this.touch(j); } }); }
     if (sum > 1.2 && (this.sndT || 0) < S.time) { this.sndT = S.time + 0.35; const x = mx / sum, z = mz / sum; S.audio?.at('dig', V3(x, S.terrain.height(x, z), z), clamp(sum * 0.05, 0.1, 0.8)); }
@@ -111,10 +111,10 @@ export class Earth {
     const g = this.R.gl, gl = g.getContext(), { d, f, buf } = this; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const t of this.up) {
       if (!n--) break; this.up.delete(t); const x0 = (t % TN) * T, z0 = (t / TN | 0) * T; let lo = 0; for (let z = 0, o = 0; z < T; z++) { let i = (z0 + z) * EN + x0; for (let x = 0; x < T; x++, i++, o += 2) { buf[o] = d[i] ? half(d[i]) : 0; buf[o + 1] = f[i] ? half(f[i] / 255) : 0; if (d[i] < lo) lo = d[i]; } }
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, T, T, gl.RG, gl.HALF_FLOAT, buf); this.S = this.sim; this.sim.tmesh?.dug(t % TN, t / TN | 0, lo); const c = this.col.get(t) || { t: 0 }; if (!c.t) { c.t = this.sim.time + 0.001; this.col.set(t, c); }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, T, T, gl.RG, gl.HALF_FLOAT, buf); this.S = this.sim; this.sim.tmesh?.dug(t % TN, t / TN | 0, lo); if (!this.col.has(t)) this.col.set(t, (this.built.get(t) ?? -9) + (this.sim.mobile ? 0.5 : 0.3));
     }
-    // the solver gets the new shape a few times a second
-    let k = this.sim.mobile ? 2 : 4; for (const [t, c] of this.col) { if (!k) break; if (this.sim.time < c.t) continue; this.col.delete(t); this.sim.phys.tile(t % TN, t / TN | 0, 64); k--; }
+    // The solver gets the new shape a few times a second, at half the detail: things lie on it just as well, and four times fewer triangles have to be tried.
+    let k = this.sim.mobile ? 2 : 4; for (const [t, at] of this.col) { if (!k) break; if (this.sim.time < at) continue; this.col.delete(t); this.built.set(t, this.sim.time); this.sim.phys.tile(t % TN, t / TN | 0, 32); k--; }
   }
 }
 export const TILES = TN, TILE_SIZE = SIZE;

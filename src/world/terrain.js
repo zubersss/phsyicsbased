@@ -220,7 +220,7 @@ export class TerrainMesh {
           if(g.m.z>.02) m=over(m,matG(L_PEBBLES,uv,dx,dy),g.m.z);
           if(g.snow>.02) m=over(m,matG(L_SNOW,u2*.8,ex*.8,ey*.8),g.snow);
           m.n*=1.25*g.bump; vec3 T=normalize(vec3(n.y,-n.x,0.)); N=normalize(N+(T*m.n.x+cross(T,n)*m.n.y)*(1.-g.rock)); }
-        if(g.rock>.02){ float sd=bi.y; vec3 Nr=N; bool st=ign(gl_FragCoord.yx+3.7*mod(uFrame,16.))<smoothstep(.3,.7,sd); Mt k=side3(st?L_SANDSTONE:L_GRANITE,vW+vec3(0.,vnoise(vW.xz*.05)*3.,0.),n,.13,1.35,Nr);
+        if(g.rock>.02){ float sd=bi.y; vec3 Nr=N; bool st=vnoise(vW.xz*1.7+vW.yy*vec2(1.3,-.9))<smoothstep(.3,.7,sd); Mt k=side3(st?L_SANDSTONE:L_GRANITE,vW+vec3(0.,vnoise(vW.xz*.05)*3.,0.),n,.13,1.35,Nr);
           if(dist<60.){ Mt q=side3(L_GRANITE,vW,n,.55,.75*smoothstep(60.,25.,dist),Nr); k.c*=mix(vec3(1),q.c,.55*smoothstep(60.,25.,dist)); k.ao*=mix(1.,q.ao,.6*smoothstep(60.,25.,dist)); }
           if(g.snow>.02){ float ks=smoothstep(.25,.75,g.snow+(.5-k.h)*.5); k.c=mix(k.c,vec3(1),ks); k.r=mix(k.r,.6,ks); k.ao=mix(k.ao,1.,ks); Nr=normalize(mix(Nr,n,ks*.8)); }
           N=normalize(mix(N,Nr,g.rock)); float t=g.rock; m=Mt(mix(m.c,k.c,t),k.h,k.n,mix(m.r,k.r,t),mix(m.ao,k.ao,t)); }

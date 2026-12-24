@@ -52,7 +52,7 @@ class Game {
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
     const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
-    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); const t = store.get('tune3', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, 0.5, this.sharpest()); });
+    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); const t = store.get('tune4', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
     const R = this.R;
     await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
@@ -82,27 +82,31 @@ class Game {
   }
   /** The most detail worth drawing: past a full-size picture there is nothing left to see. */
   sharpest() { return mobile && this.quality === 'phone' ? 1.2 : 1; }
-  tune(d) { store.set('tune3', { q: this.quality, d }); this.ceil = this.wins = this.win = null; if (this.R.dyn !== d) { this.R.dyn = d; this.resize(); } }
+  /** And the least: below this the eye sees the pixels before it sees the pace. */
+  softest() { return this.quality === 'low' ? 0.5 : 0.65; }
+  tune(d) { store.set('tune4', { q: this.quality, d }); this.trial = this.firm = this.ceil = this.wins = this.win = null; if (this.R.dyn !== d) { this.R.dyn = d; this.resize(); } }
   /** Hold the frame rate by trading resolution, then quality tier. It looks at late frames and at how long each chip was busy,
    *  gives way at once, and climbs back only when there was time to spare for a while. */
   adapt(raw, cpu) {
     if (raw > 0.5) return; const s = this.stats, R = this.R, W = this.win ||= { t: 0, n: 0, late: 0, cpu: 0 }, cap = this.fps, gap = 1000 / (cap || (mobile ? 30 : 48)); s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; if (W.n % 6 === 0) R.stopwatch();
     W.t += raw; W.n++; W.cpu += cpu; if (raw * 1000 > gap * 1.22) W.late++; if (W.t < 1.5) return; const ms = W.t * 1000 / W.n, late = W.late / W.n, busy = W.cpu / W.n, gpu = R.gpuMs; this.win = null; s.cpu = busy; s.gpu = gpu;
-    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.ceil = null; }; let d = R.dyn;
+    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.trial = this.ceil = null; }; let d = R.dyn; const least = this.softest(), T = this.trial;
+    if (T && ++T.n > 1) { this.trial = null; if (ms > T.ms * 0.97 && late > 0.12) { this.ceil = null; R.dyn = T.d; this.resize(); store.set('tune4', { q: this.quality, d: T.d }); this.firm = 40; return; } } // fewer pixels made it no faster, so have them back
+    if (this.firm > 0) this.firm--;
     if (this.ceil && (this.ceil.t -= 1) <= 0) this.ceil = null;
     if (late > 0.12 && ms > gap * 1.06) { this.wins = 0; if (busy > gap * 0.9 && gpu < gap * 0.75) return; // the processor is behind, and fewer pixels would not help it
-      if (d <= 0.52) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && ms > gap * 1.35 && auto && at > 0) { this.slow = 0; tier(names[at - 1]); return; } } else this.slow = 0;
-      this.ceil = { d: d - 0.04, t: 30 }; d *= clamp(Math.sqrt(gap * 0.92 / ms), 0.8, 0.96);
+      if (d <= least + 0.02) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && ms > gap * 1.35 && auto && at > 0) { this.slow = 0; tier(names[at - 1]); return; } } else this.slow = 0;
+      if (this.firm > 0 || this.trial || d <= least) return; this.trial = { d: R.dyn, ms, n: 0 }; this.ceil = { d: d - 0.04, t: 30 }; d *= clamp(Math.sqrt(gap * 0.92 / ms), 0.8, 0.96);
     } else if (late < 0.04 && (cap ? gpu < gap * 0.62 : ms < gap * 0.86)) { this.slow = 0; if (++this.wins > 2) { this.wins = 0; if (d < 1 || cap && gpu < gap * 0.5) d += 0.05; else if (mobile && this.quality === 'low' && !this.rose && auto && gpu < gap * 0.4) { this.rose = true; tier('phone'); return; } }
     } else this.wins = 0;
-    d = clamp(d, 0.5, this.ceil ? Math.max(0.5, this.ceil.d) : this.sharpest()); if (Math.abs(d - R.dyn) > 0.025) { R.dyn = d; this.resize(); store.set('tune3', { q: this.quality, d }); }
+    d = clamp(d, least, this.ceil ? Math.max(least, this.ceil.d) : this.sharpest()); if (Math.abs(d - R.dyn) > 0.025) { R.dyn = d; this.resize(); store.set('tune4', { q: this.quality, d }); }
   }
 
   update(dt) {
     const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); clock.v = Math.max(0, clock.v + dt * clamp(clock.rate, -7, 7)); this.time += dt; this.shared.uniforms.uTime.value = clock.v; const rew = clock.rate < 0;
     // When time runs fast, whatever can keep up does; the sky, the crops and the forest take the whole of it.
     const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
-    const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
+    this.R.stir = true; const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
     at?.cpu('Physics'); if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
     at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
     at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
@@ -113,7 +117,7 @@ class Game {
   life(dt, fast) {
     if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
   }
-  render() { this.R.actor.p.copy(this.player.p); this.R.render(); this.R.lights.length = 0; }
+  render() { this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
   pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0); } }
   lamps() { const R = this.R; for (const b of this.phys.list) if (b.lamp && b.enabled) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); if (b.p.distanceToSquared(this.focus) < 4900) R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }

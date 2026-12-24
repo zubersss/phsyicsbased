@@ -1,7 +1,7 @@
 // Shape builder and shader for everything people made, plus the catalogue of loose objects.
 import * as THREE from 'three';
 import { linArr, V3, TAU, rng } from '../core/util.js';
-import { RAPIER, PropBatch } from '../physics/world.js';
+import { RAPIER, PropBatch, hull } from '../physics/world.js';
 
 export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
 export class Shape {
@@ -53,7 +53,7 @@ export const PROP_FRAG = /* glsl */`
 export function propSurface(R, extra = {}) {
   return R.surface({
     name: 'prop', attrs: 'in vec3 aCol; in float aMt; in vec2 aUv; in vec4 iA,iB,iC,iT;', vary: 'V vec3 vL; V vec3 vLn; V vec3 vCol; V float vMt; V vec4 vT; V vec2 vUv;', uni: 'uniform float uNight,uStorm;',
-    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT; vUv=aUv;', frag: PROP_FRAG, ...extra,
+    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT; vUv=aUv;', was: 'drift', frag: PROP_FRAG, ...extra,
   });
 }
 
@@ -89,7 +89,7 @@ export class Props {
   }
   /** A one-off convex body from arbitrary geometry: used for the halves of cut things. */
   shard(geom, p, q, o = {}, surf = this.surf) {
-    const a = geom.attributes.position.array, col = C.convexHull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
+    const a = geom.attributes.position.array, col = hull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
     const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.mesh.remove(); geom.dispose(); batch.g.dispose(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 150) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
   }
 }

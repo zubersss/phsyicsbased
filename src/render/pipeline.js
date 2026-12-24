@@ -12,14 +12,14 @@ import { V3, clamp } from '../core/util.js';
 
 /** `scale` is the share of output pixels traced each frame; `out` caps the output in megapixels. */
 export const QUALITY = {
-  low: { scale: 0.5, out: 1.1, shadow: 1024, gi: 0, giSteps: 0, vol: 8, clouds: 12, cloudRes: 0.4, paint: 0, grass: 0.4, bloom: 4, shTaps: 4, cascades: 2, particles: 128, water: 8, ssr: 0, contact: 0 },
-  phone: { scale: 0.67, out: 2.4, shadow: 2048, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 1, bloom: 5, shTaps: 7, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
-  medium: { scale: 0.67, out: 2.4, shadow: 1536, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 0.8, bloom: 5, shTaps: 6, cascades: 3, particles: 192, water: 14, ssr: 1, contact: 6 },
-  high: { scale: 0.72, out: 2.8, shadow: 2048, gi: 1, giSteps: 9, vol: 14, clouds: 34, cloudRes: 0.5, paint: 2, grass: 1, bloom: 6, shTaps: 7, cascades: 3, particles: 224, water: 16, ssr: 1, contact: 8 },
-  ultra: { scale: 0.8, out: 4.2, shadow: 2048, gi: 1, giSteps: 12, vol: 18, clouds: 44, cloudRes: 0.5, paint: 3, grass: 1.1, bloom: 6, shTaps: 8, cascades: 3, particles: 256, water: 20, ssr: 1, contact: 9 },
+  low: { scale: 0.5, out: 1.1, shadow: 1024, gi: 0, giSteps: 0, vol: 8, clouds: 12, cloudRes: 0.4, paint: 0, grass: 0.4, bloom: 4, cascades: 2, particles: 128, water: 8, ssr: 0, contact: 0 },
+  phone: { scale: 0.72, out: 2, shadow: 2048, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 1, bloom: 5, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
+  medium: { scale: 0.67, out: 2.4, shadow: 1536, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 0.8, bloom: 5, cascades: 3, particles: 192, water: 14, ssr: 1, contact: 6 },
+  high: { scale: 0.72, out: 2.8, shadow: 2048, gi: 1, giSteps: 9, vol: 14, clouds: 34, cloudRes: 0.5, paint: 2, grass: 1, bloom: 6, cascades: 3, particles: 224, water: 16, ssr: 1, contact: 8 },
+  ultra: { scale: 0.8, out: 4.2, shadow: 2048, gi: 1, giSteps: 12, vol: 18, clouds: 44, cloudRes: 0.5, paint: 3, grass: 1.1, bloom: 6, cascades: 3, particles: 256, water: 20, ssr: 1, contact: 9 },
 };
 /** A phone's screen is small: past this many pixels nobody can see the difference, and everybody can feel the heat. */
-const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = n => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: 2.6, scale: n === 'ultra' ? 0.72 : 0.67 } : QUALITY[n];
+const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = n => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: 2.1, scale: n === 'ultra' ? 0.8 : 0.75 } : QUALITY[n];
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 const JIT = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 const HF = THREE.HalfFloatType, NEAR = 0.12, FAR = 2600;
@@ -48,7 +48,7 @@ export class Renderer {
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
       uCam: { value: V3() },
-      uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uVP: { value: m4() }, uPVP: { value: m4() }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uMip: { value: new THREE.Vector2(0, 1) },
+      uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uVP: { value: m4() }, uPVP: { value: m4() }, uPNJ: { value: m4() }, uStir: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uMip: { value: new THREE.Vector2(0, 1) },
       tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, tLee: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
       uLn: { value: 0 }, uLp: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
       uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
@@ -58,7 +58,7 @@ export class Renderer {
     this.fsScene = new THREE.Scene(); this.fsCam = new THREE.Camera();
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.fsMesh = new THREE.Mesh(tri); this.fsMesh.frustumCulled = false; this.fsScene.add(this.fsMesh);
-    this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = new THREE.Matrix4(); this.nj = new THREE.Matrix4(); this.actor = { p: V3(0, -999, 0), was: V3(0, -999, 0) };
+    this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = this.u.uPNJ.value; this.nj = new THREE.Matrix4();
     this.cascades = [16, 52, 165].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
     this.onShadow = null; this.casters = new Set(); this._cs = { L: V3(), u: [], r: 0, lean: 0 };
     this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
@@ -68,11 +68,12 @@ export class Renderer {
 
   // ---- material factories ----------------------------------------------------------------------
   /** Opaque surface: writes the G-buffer, plus a matching depth-only variant for shadows. */
-  surface({ name, attrs = '', uni = '', vary = '', fns = '', vert, alpha = '', alphaS = alpha, frag, uniforms = {}, side = THREE.FrontSide, flip = false, shadowSide }) {
-    const u = { ...this.u, ...uniforms };
-    const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\nvW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
+  surface({ name, attrs = '', uni = '', vary = '', fns = '', vert, was = '', alpha = '', alphaS = alpha, frag, uniforms = {}, side = THREE.FrontSide, flip = false, shadowSide }) {
+    // `was` works out `wold`, where this point stood in the last picture; without it the point is taken to belong to the still world
+    const u = { ...this.u, ...uniforms }; if (was === 'drift') { attrs += ' in vec4 iM,iW;'; was = 'wold=wpos-iM.xyz-cross(iW.xyz,wpos-vec3(iA.w,iB.w,iC.w));'; } if (was) vary += '\n#ifndef SHADOW\nV vec3 vMo;\n#endif\n';
+    const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\n${was ? `#ifndef SHADOW\nvec3 wold=wpos; ${was} vMo=(wold-wpos)*uStir;\n#endif\n` : ''}vW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
     const head = `#define V in\n#ifdef SHADOW\n#define LEAFT 0.\n#else\n#define LEAFT mod(uFrame,16.)*.61803\n#endif\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
-    const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); }` });
+    const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); ${was ? 'vec4 q0=uPNJ*vec4(vW,1.), q1=q0+uPNJ*vec4(vMo,0.); oC=vec4(q1.w>.05&&q0.w>.05?(q1.xy/q1.w-q0.xy/q0.w)*.5:vec2(0),0.,1.);' : 'oC=vec4(0);'} }` });
     const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alphaS}\n oA=vec4(1.); }` });
     return { main, shadow };
   }
@@ -121,15 +122,15 @@ export class Renderer {
   makeView(w, h, ow, oh) {
     const v = { w, h, ow, oh }, N = THREE.NearestFilter;
     const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); dt.minFilter = dt.magFilter = N;
-    v.g = this.target(w, h, { count: 2, depthBuffer: true, depthTexture: dt, minFilter: N, magFilter: N }); v.g.textures[0].type = THREE.UnsignedByteType; v.depth = dt;
+    v.g = this.target(w, h, { count: 3, depthBuffer: true, depthTexture: dt, minFilter: N, magFilter: N }); v.g.textures[0].type = THREE.UnsignedByteType; v.g.textures[2].format = THREE.RGFormat; v.depth = dt;
     v.lit = [0, 1].map(() => { const t = this.target(w, h, { count: 2 }); t.textures[1].format = THREE.RedFormat; t.textures[1].type = THREE.FloatType; t.textures[1].minFilter = t.textures[1].magFilter = N; return t; });
     v.scene = this.target(w, h); const hw = w >> 1, hh = h >> 1;
     v.gi = [0, 1].map(() => this.target(hw, hh)); v.giB = [0, 1].map(() => this.target(hw, hh)); v.vol = [0, 1, 2, 3].map(() => this.target(w >> 2, h >> 2));
-    v.ldr = this.target(w, h, { type: THREE.UnsignedByteType });
+    v.ldr = this.target(w, h, { type: THREE.UnsignedByteType }); v.move = this.target(w, h, { minFilter: N, magFilter: N });
     v.bloom = []; for (let i = 0, a = hw, b = hh; i < this.q.bloom; i++) { v.bloom.push([this.target(a, b), this.target(a, b)]); a >>= 1; b >>= 1; if (a < 4 || b < 4) break; }
     const cw = Math.max(2, Math.ceil(w * this.q.cloudRes / 2) * 2), ch = Math.max(2, Math.ceil(h * this.q.cloudRes / 2) * 2); v.cloud = [0, 1].map(() => this.target(cw, ch)); v.cloudQ = this.target(cw / 2, ch / 2); return v;
   }
-  disposeView(v) { for (const x of [v.g, v.scene, v.ldr, ...v.cloud, v.cloudQ, ...v.lit, ...v.gi, ...v.giB, ...v.vol, ...v.bloom.flat()]) x?.dispose(); v.depth.dispose(); }
+  disposeView(v) { for (const x of [v.g, v.scene, v.ldr, v.move, ...v.cloud, v.cloudQ, ...v.lit, ...v.gi, ...v.giB, ...v.vol, ...v.bloom.flat()]) x?.dispose(); v.depth.dispose(); }
   /** The picture is built at (ow, oh), the screen's own pixels as far as the quality tier allows. */
   resize(w, h, dpr) {
     this.css = [w, h, dpr]; const k = Math.min(dpr, Math.sqrt(this.q.out * 1e6 / (w * h))), ow = Math.max(16, Math.round(w * k)), oh = Math.max(16, Math.round(h * k));
@@ -146,7 +147,7 @@ export class Renderer {
   buildPasses() {
     const q = this.q, H = `${COMMON}${OCT}${VIEW}\nin vec2 uv0;\n`, U = (...n) => Object.fromEntries(n.map(k => [k, { value: null }]));
     this.pGI = this.pass('gi', `${H}
-      uniform sampler2D tA,tB,tD,tPrev,tPrevZ,tHist; uniform float uReset; out vec4 o;
+      uniform sampler2D tA,tB,tD,tPrev,tPrevZ,tHist,tOwn; uniform float uReset; out vec4 o;
       void main(){
         float d=texture(tD,uv0).r; if(d>=1.){o=vec4(0,0,0,1);return;}
         float z=linZ(d); if(z>240.){o=vec4(0,0,0,1);return;} vec3 P=worldAt(uv0,d), Nn=octD(texture(tB,uv0).xy); float far=smoothstep(140.,240.,z);
@@ -168,10 +169,12 @@ export class Renderer {
           }
         }
         vec4 cur=mix(vec4(sum,float(RAYS)-occ)/float(RAYS),vec4(0,0,0,1),far);
-        vec4 pc=uPVP*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5; float k=.09;
+        vec4 pc=uPVP*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+texture(tOwn,uv0).xy; float k=.09;
         if(uReset>.5||any(greaterThan(abs(pu-.5),vec2(.5)))||abs(texture(tPrevZ,pu).r-pc.w)>.05*pc.w+.12) k=1.;
-        o=mix(texture(tHist,pu),cur,k); if(any(isnan(o))) o=vec4(0,0,0,1);
-      }`, U('tA', 'tB', 'tD', 'tPrev', 'tPrevZ', 'tHist', 'uReset'), { RAYS: Math.max(1, q.gi), STEPS: Math.max(1, q.giSteps) });
+        vec4 h=texture(tHist,pu); if(k>.9&&uReset<.5){ // just come into sight: what lies around it on the same ground knows the light better than one ray does
+          vec4 s=vec4(0); float w=0.; for(int i=0;i<4;i++){ vec2 u=pu+(vec2(i&1,i>>1)-.5)*26./uRes; if(all(lessThan(abs(u-.5),vec2(.5)))&&abs(texture(tPrevZ,u).r-pc.w)<.05*pc.w+.12){ s+=texture(tHist,u); w+=1.; } } if(w>0.){ h=s/w; k=.3; } }
+        o=mix(h,cur,k); if(any(isnan(o))) o=vec4(0,0,0,1);
+      }`, U('tA', 'tB', 'tD', 'tPrev', 'tPrevZ', 'tHist', 'tOwn', 'uReset'), { RAYS: Math.max(1, q.gi), STEPS: Math.max(1, q.giSteps) });
     this.pBlur = this.pass('gi-blur', `${H} uniform sampler2D tI,tB,tD; uniform vec2 uDir; out vec4 o;
       void main(){ float d=texture(tD,uv0).r; float z=linZ(d); if(d>=1.||z>240.){o=vec4(0,0,0,1);return;} vec3 n=octD(texture(tB,uv0).xy); vec4 s=vec4(0); float w=0.;
         for(int i=-3;i<=3;i++){ vec2 u=uv0+uDir*float(i); float dz=linZ(texture(tD,u).r); float k=exp(-float(i*i)*.12)*exp(-abs(dz-z)/(z*.03+.05))*pow(max(dot(n,octD(texture(tB,u).xy)),0.),6.)+1e-5; s+=texture(tI,u)*k; w+=k; } o=s/w; }`, U('tI', 'tB', 'tD', 'uDir'));
@@ -254,9 +257,9 @@ export class Renderer {
           o=vec4(c,1); oz=vec4(${FAR.toFixed(1)}); return;
         }
         vec4 A=texture(tA,uv0), B=texture(tB,uv0); vec3 al=A.rgb*A.rgb, Nn=octD(B.xy); float me=sat(A.a*2.-1.), tr=A.a>.5?0.:A.a*2., gl=sat(B.z), em=B.w, ro=clamp(1.-gl,.07,1.);
-        float rot=ign(gl_FragCoord.xy+5.588*mod(uFrame,16.))*6.2832;
+        float jt=.5+(ign(gl_FragCoord.xy+5.588*mod(uFrame,16.))-.5)*.55;
         float nl=dot(Nn,uKeyDir), li=mix(max(nl,0.),sat(nl*.55+.45)*sat(nl*.55+.45)*1.1,tr);
-        float sh=li>.001||tr>.0?sunShadow(P+uKeyDir*tr*.12,Nn,rot,SHTAPS):0.; if(sh>.02) sh*=mix(contact(P,Nn,z,fract(rot*.159+.5)),1.,tr*.35); sh*=cloudShade(P);
+        float sh=li>.001||tr>.0?sunShadow(P+uKeyDir*tr*.12,Nn):0.; if(sh>.02) sh*=mix(contact(P,Nn,z,jt),1.,tr*.35); sh*=cloudShade(P);
         vec3 sun=uKeyCol*sh, V=-rd; float nv=max(dot(V,Nn),.03); vec3 F0=mix(vec3(.04),al,me), df=al*(1.-me);
         vec3 c=df*sun*li; float back=pow(max(dot(rd,uKeyDir),0.),4.)*tr; c+=al*(al+.12)*sun*(back*3.4+.30*tr*sat(-nl))*vec3(1.2,1.08,.62); // light through leaves, ears and cloth
         c+=ggx(Nn,V,uKeyDir,ro,F0)*sun*3.14159;
@@ -274,7 +277,7 @@ export class Renderer {
         vec4 f=fogAt(P); c=mix(c,f.rgb,f.a);
         if(any(isnan(c))||any(isinf(c))) c=vec3(0);
         o=vec4(min(c,vec3(60.)),1); oz=vec4(z);
-      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 } }, { SHTAPS: q.shTaps, CONTACT: q.contact });
+      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 } }, { CONTACT: q.contact });
     // The sky as a light source: a small octahedral HDR map, blurred by its own mip chain for rough surfaces.
     this.pEnv = this.pass('env', `${H}${ATMOS} uniform sampler2D tCloudMap; uniform vec3 uCloud; out vec4 o; void main(){ vec3 d=octD(uv0*2.-1.); vec3 g=uAmbGnd*(.55+uKeyCol*.32*max(uKeyDir.y,0.)); vec3 c=skyGrad(vec3(d.x,max(d.y,.0),d.z)); if(d.y>.03){ vec2 q=uCam.xz+d.xz*min((uCloud.y-uCam.y)/d.y,2400.); float k=texture(tCloudMap,q/uCloud.x+.5).r; float cv=smoothstep(.36,.72,k)*smoothstep(.03,.22,d.y); vec3 lit=uKeyCol*(.20+.34*pow(max(dot(d,uKeyDir),0.),3.))+uAmbSky*.7; c=mix(c,lit*(1.-.45*smoothstep(.6,.95,k)),cv*.85); } c+=uSunCol*pow(max(dot(d,uSunDir),0.),220.)*3.*(1.-uStorm); o=vec4(mix(g,c,smoothstep(-.10,.05,d.y)),1.); }`, {});
 
@@ -350,26 +353,31 @@ export class Renderer {
         o=vec4(mix(texture(tI,uv0).rgb,s/max(w,1e-9),uAmt),1); }`, { ...U('tI', 'tLn'), uAmt: { value: 1 } }, { RAD: R }) : null;
     // Temporal super-resolution. The scene is drawn small and nudged by part of a pixel each frame; this gathers
     // those samples into a full-size picture that follows the world as the camera moves.
-    this.pTaa = this.pass('taa', `${H} uniform sampler2D tI,tHist,tD,tPrevZ; uniform mat4 uPNJ; uniform vec2 uIn,uJit; uniform float uReset; uniform vec4 uActor; uniform vec3 uActorD; out vec4 o;
+    // First, at the small size: where each pixel was a frame ago, and how many frames of memory it may believe (none if it was out of sight).
+    this.pMove = this.pass('motion', `${H} uniform sampler2D tD,tPrevZ,tOwn; uniform vec2 uJit; uniform float uReset; out vec4 o;
+      void main(){
+        ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(uRes)-1, zc=c; float zd=texelFetch(tD,c,0).r; const ivec2 X[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); for(int i=0;i<4;i++){ ivec2 k=clamp(c+X[i],ivec2(0),mx); float z=texelFetch(tD,k,0).r; if(z<zd){zd=z;zc=k;} }
+        vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.93-.1) n=2.; // something moved out of the way
+        o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,1.); }`, { ...U('tD', 'tPrevZ', 'tOwn'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
+    this.pTaa = this.pass('taa', `${COMMON} in vec2 uv0; uniform sampler2D tI,tHist,tM; uniform vec2 uIn,uJit,uRes; out vec4 o;
       vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,-.5*c.r+c.g-.5*c.b);} vec3 iY(vec3 c){float t=c.x-c.z*.5;float b=t-c.y*.5;return vec3(b+c.y,c.z+t,b);}
-      vec3 hist(vec2 uv){ vec2 p=uv*uRes, c=floor(p-.5)+.5, f=p-c; vec2 w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w12=w1+w2; vec2 a=(c-1.)/uRes, b=(c+w2/w12)/uRes, d=(c+2.)/uRes;
-        vec4 s=vec4(texture(tHist,vec2(b.x,a.y)).rgb,1.)*w12.x*w0.y+vec4(texture(tHist,vec2(a.x,b.y)).rgb,1.)*w0.x*w12.y+vec4(texture(tHist,b).rgb,1.)*w12.x*w12.y+vec4(texture(tHist,vec2(d.x,b.y)).rgb,1.)*w3.x*w12.y+vec4(texture(tHist,vec2(b.x,d.y)).rgb,1.)*w12.x*w3.y; return max(s.rgb/s.a,0.); }
+      const ivec2 T9[9]=ivec2[9](ivec2(0),ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1),ivec2(1,1),ivec2(-1,1),ivec2(1,-1),ivec2(-1,-1));
+      vec4 hist(vec2 uv){ vec2 p=uv*uRes, c=floor(p-.5)+.5, f=p-c; if(min(abs(f.x-.5),abs(f.y-.5))>.49) return texelFetch(tHist,ivec2(p),0); vec2 w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w12=w1+w2; vec2 a=(c-1.)/uRes, b=(c+w2/w12)/uRes, d=(c+2.)/uRes; vec4 m=texture(tHist,b);
+        vec4 s=vec4(texture(tHist,vec2(b.x,a.y)).rgb,1.)*w12.x*w0.y+vec4(texture(tHist,vec2(a.x,b.y)).rgb,1.)*w0.x*w12.y+vec4(m.rgb,1.)*w12.x*w12.y+vec4(texture(tHist,vec2(d.x,b.y)).rgb,1.)*w3.x*w12.y+vec4(texture(tHist,vec2(b.x,d.y)).rgb,1.)*w12.x*w3.y; return vec4(max(s.rgb/s.a,0.),m.a); }
       void main(){
-        vec2 q=uv0*uIn+uJit; ivec2 c=ivec2(floor(q)), mx=ivec2(uIn)-1; vec3 m1=vec3(0),m2=vec3(0),sum=vec3(0),lo=vec3(9),hi=vec3(-9); float w=0.,near=0.,zd=2.; ivec2 zc=c;
-        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ ivec2 i=clamp(c+ivec2(x,y),ivec2(0),mx); vec3 s=Y(texelFetch(tI,i,0).rgb); vec2 d=vec2(c+ivec2(x,y))+.5-q; float k=exp(-2.29*dot(d,d)); sum+=s*k; w+=k; near=max(near,k); m1+=s; m2+=s*s; if(x==0||y==0){lo=min(lo,s);hi=max(hi,s); float z=texelFetch(tD,i,0).r; if(z<zd){zd=z;zc=i;}} }
-        vec3 cur=sum/w; m1/=9.; vec3 sd=sqrt(max(m2/9.-m1*m1,0.));
-        vec3 P=worldAt(q/uIn,zd); vec3 a=P-uActor.xyz; if(zd<1.&&dot(a,a)<1.9&&P.y>uActor.w) P-=uActorD;
-        vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5; bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); vec4 hr=texture(tHist,pu); float n=off?0.:hr.a*64.;
-        if(!off&&zd<1.){ float pz=texture(tPrevZ,pu).r; if(pz<pc.w*.93-.1) n=min(n,2.); } // something moved out of the way
-        vec3 h=off?cur:Y(hist(pu)); vec3 e=max(sd*1.15,vec3(.004)); lo=min(lo,m1-e*.35); hi=max(hi,m1+e*.35); lo=max(lo,m1-e*1.6); hi=min(hi,m1+e*1.6);
-        vec3 k=clamp(h,lo,hi); float clip=sat(length(h-k)*7.); n=mix(n,min(n,5.),clip); float move=sat(length((pu-uv0)*uRes)*.12);
+        vec2 q=uv0*uIn+uJit; ivec2 mx=ivec2(uIn)-1, c=clamp(ivec2(floor(q)),ivec2(0),mx); vec4 mv=texelFetch(tM,c,0); vec2 pu=uv0+mv.xy; bool off=mv.z<0.||any(greaterThan(abs(pu-.5),vec2(.5))); vec4 hh=off?vec4(0):hist(pu); float n=off?0.:min(hh.a*64.,mv.z);
+        // with little to remember, take this frame's samples more broadly: a touch softer, but smooth, where it used to be steps and grain
+        float ripe=sat(n*.125), broad=mix(1.0,2.29,ripe); vec3 sum=vec3(0),m1=vec3(0),m2=vec3(0); float w=0.,wm=0.,cl=9.; int N=ripe<1.?9:5; // a pixel that knows itself well needs only its closest neighbours
+        for(int j=0;j<N;j++){ ivec2 i=c+T9[j]; vec3 s=Y(texelFetch(tI,clamp(i,ivec2(0),mx),0).rgb); vec2 d=vec2(i)+.5-q; float dd=dot(d,d), k=exp(-broad*dd), g=exp(-.6*dd); sum+=s*k; w+=k; cl=min(cl,dd); m1+=s*g; m2+=s*s*g; wm+=g; }
+        vec3 cur=sum/w; float near=mix(1.,exp(-2.29*cl),ripe); m1/=wm; vec3 e=max(sqrt(max(m2/wm-m1*m1,0.))*(ripe<1.?1.5:1.7),vec3(.004)), h=off?cur:Y(hh.rgb), k=clamp(h,m1-e,m1+e);
+        float clip=sat(length(h-k)*7.); n=mix(n,min(n,3.),clip); float move=sat(length(mv.xy*uRes)*.12);
         float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(any(isnan(r))) r=cur;
-        o=vec4(max(iY(r),0.),min(n+1.,63.)/64.); }`, { ...U('tI', 'tHist', 'tD', 'tPrevZ'), uPNJ: { value: this.prevNJ }, uIn: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() }, uReset: { value: 0 }, uActor: { value: new THREE.Vector4() }, uActorD: { value: V3() } });
-    this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec3 T(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0).rgb;}
+        o=vec4(max(iY(r),0.),min(n+1.,63.)/64.); }`, { ...U('tI', 'tHist', 'tM'), uIn: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() } });
+    this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec4 T4(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0);} vec3 T(ivec2 k){return T4(k).rgb;}
       void main(){
-        vec3 m=T(ivec2(0)),a=T(ivec2(0,-1)),b=T(ivec2(-1,0)),c=T(ivec2(1,0)),d=T(ivec2(0,1)); vec3 lo=min(m,min(min(a,b),min(c,d))),hi=max(m,max(max(a,b),max(c,d)));
-        vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.2,uSharp); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.);
-        vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; float gr=fract(ign(gl_FragCoord.xy+mod(uFrame,61.)*3.17)+.5*ign(gl_FragCoord.yx*1.7+mod(uFrame,37.)))-.5; col+=gr*(.016*(1.-dot(col,vec3(.33)))+.004); o=vec4(col,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.75 } });
+        vec4 m4=T4(ivec2(0)); vec3 m=m4.rgb,a=T(ivec2(0,-1)),b=T(ivec2(-1,0)),c=T(ivec2(1,0)),d=T(ivec2(0,1)); vec3 lo=min(m,min(min(a,b),min(c,d))),hi=max(m,max(max(a,b),max(c,d)));
+        vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.2,uSharp)*mix(.3,1.,smoothstep(.03,.2,m4.a)); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.);
+        if(uAmt>.01){ vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; } o=vec4(col+(ign(gl_FragCoord.xy)-.5)*.004,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.9 } });
   }
   /** Say that what a target holds is not wanted: a phone's chip then neither loads it before drawing nor writes it back after. */
   forget(n = 1) { const g = this.glx ||= this.gl.getContext(), A = this.att ||= [1, 2, 3, 4].map(k => [0, 1, 2, 3].slice(0, k).map(i => g.COLOR_ATTACHMENT0 + i)); g.invalidateFramebuffer(g.FRAMEBUFFER, A[n - 1]); }
@@ -382,7 +390,8 @@ export class Renderer {
     const S = this.q.shadow, bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     this.cascades.forEach((c, i) => {
       if (i >= this.q.cascades) { this.u.uShM.value[i].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
-      const every = [1, 3, 6][i]; if (!force && !c.dirty && (this.frame + i) % every) return; c.dirty = false;
+      if (!force && !c.dirty && (this.frame + [0, 3, 5][i]) % [1, 4, 8][i]) return; // the two wide maps take turns, never in the same frame
+      c.dirty = false;
       const lc = c.cam, centre = this.focus.clone().addScaledVector(fwd, c.r * 0.55);
       lc.matrixWorldAutoUpdate = true; // three leaves the world matrix alone while this is off
       lc.position.copy(centre).addScaledVector(L, 330); lc.up.copy(up); lc.lookAt(centre); lc.updateMatrixWorld();
@@ -392,7 +401,7 @@ export class Renderer {
       const o = V3(0, 0, 0).applyMatrix4(inv); const sx = o.x - Math.round(o.x / tx) * tx, sy = o.y - Math.round(o.y / tx) * tx;
       lc.position.addScaledVector(r, sx).addScaledVector(u, sy); lc.updateMatrixWorld(); lc.matrixWorldInverse.copy(lc.matrixWorld).invert(); lc.updateProjectionMatrix();
       this.u.uShM.value[i].copy(bias).multiply(lc.projectionMatrix).multiply(lc.matrixWorldInverse); this.u.uShR.value.setComponent(i, tx);
-      this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.18, 0.3][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
+      this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.22, 0.36][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
       this.gl.setRenderTarget(c.rt); this.gl.clear(true, true, false); lc.matrixWorldAutoUpdate = false; this.gl.render(this.shScenes[i], lc); this.forget();
     });
   }
@@ -441,7 +450,7 @@ export class Renderer {
     this.gl.setRenderTarget(v.scene); this.gl.render(this.fxScene, cam);
   }
   render() {
-    this.t0 = performance.now(); const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame;
+    this.t0 = performance.now(); const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame; u.uStir.value = this.stir ? 1 : 0; this.stir = false;
     cam.matrixWorldAutoUpdate = true; cam.updateMatrixWorld(true); const cp = V3().setFromMatrixPosition(cam.matrixWorld);
     // the nearest lights win the 24 slots
     for (const l of this.lights) l.d = Math.hypot(l.x - cp.x, l.y - cp.y, l.z - cp.z) - l.radius * 1.5;
@@ -455,7 +464,7 @@ export class Renderer {
     let gi = null;
     if (this.q.gi) {
       at?.gpu('Bounce light'); const g = this.pGI.uniforms, a = v.gi[this.frame & 1], b = v.gi[(this.frame + 1) & 1];
-      g.tB.value = v.g.textures[1]; g.tD.value = v.depth; g.tPrev.value = prv.textures[0]; g.tPrevZ.value = prv.textures[1]; g.tHist.value = b.texture; g.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; this.fs(this.pGI, a);
+      g.tB.value = v.g.textures[1]; g.tD.value = v.depth; g.tOwn.value = v.g.textures[2]; g.tPrev.value = prv.textures[0]; g.tPrevZ.value = prv.textures[1]; g.tHist.value = b.texture; g.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; this.fs(this.pGI, a);
       const bl = this.pBlur.uniforms; bl.tB.value = v.g.textures[1]; bl.tD.value = v.depth;
       bl.tI.value = a.texture; bl.uDir.value.set(2 / v.w * 1.5, 0); this.fs(this.pBlur, v.giB[0]); bl.tI.value = v.giB[0].texture; bl.uDir.value.set(0, 2 / v.h * 1.5); this.fs(this.pBlur, v.giB[1]); gi = v.giB[1].texture;
     }
@@ -468,8 +477,9 @@ export class Renderer {
     for (let i = bl.length - 2; i >= 0; i--) { up.tI.value = src; up.tHi.value = bl[i][0].texture; up.uPx.value.set(1 / bl[i + 1][0].width, 1 / bl[i + 1][0].height); this.fs(this.pUp, bl[i][1]); src = bl[i][1].texture; }
     const c = this.pComp.uniforms; c.tI.value = v.scene.texture; c.tVo.value = v.vol[3].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
     at?.gpu('Sharpening'); // gather into the full-size picture
-    const t = this.pTaa.uniforms, A = this.actor, ho = this.hist[this.frame & 1]; u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tD.value = v.depth; t.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); t.uReset.value = this.reset > 0 ? 1 : 0;
-    t.uActorD.value.subVectors(A.p, A.was); t.uActor.value.set(A.p.x, A.p.y + 1, A.p.z, A.p.y + 0.08); A.was.copy(A.p); this.fs(this.pTaa, ho); let last = ho;
+    const t = this.pTaa.uniforms, m = this.pMove.uniforms, ho = this.hist[this.frame & 1];
+    m.tOwn.value = v.g.textures[2]; m.tD.value = v.depth; m.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; m.uJit.value.set(J[0], J[1]); m.uReset.value = this.reset > 0 ? 1 : 0; this.fs(this.pMove, v.move);
+    u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tM.value = v.move.texture; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); this.fs(this.pTaa, ho); let last = ho;
     if (this.pPaint && this.paintAmount > 0.01) { const p = this.pPaint.uniforms; p.tI.value = last.texture; p.tLn.value = cur.textures[1]; p.uAmt.value = this.paintAmount; this.fs(this.pPaint, this.painted); last = this.painted; }
     this.pFinal.uniforms.tI.value = last.texture; this.pFinal.uniforms.uAmt.value = this.paintAmount; this.fs(this.pFinal, null); at?.gpu(null);
     this.prev.copy(u.uVP.value); this.prevNJ.copy(this.nj); cam.projectionMatrix.elements[8] += J[0] * 2 / v.w; cam.projectionMatrix.elements[9] += J[1] * 2 / v.h; cam.matrixWorldAutoUpdate = true; if (this.reset > 0) this.reset--; if (this.fresh > 0) this.fresh--;

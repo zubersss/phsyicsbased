@@ -48,7 +48,7 @@ export class Water {
           if(hit<.99){ float q=3.; for(int i=0;i<12;i++){ vec3 p=vW+R0*q; if(landAt(p.xz).r+7.*texture(tBiome,wuv(p.xz)).x>p.y){ vec4 f=fogAt(p); vec4 b=texture(tBiome,wuv(p.xz)); vec3 lc=(S(120.,96.,44.)*b.x+S(196.,122.,72.)*b.y+S(110.,80.,60.)*b.z+S(190.,206.,226.)*b.w)*(uAmbSky*.6+uKeyCol*.18); rc=mix(mix(lc,f.rgb,f.a),rc,.15); break; } q*=1.42; } }
           rc=mix(rc,hc,hit); }
         #endif
-        float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.); fr*=1.-.45*spr; fr*=1.-.5*sea; fr=mix(fr,.10+.9*fr,bog); fr=mix(fr,.10+.4*fr,ice); float sh=sunShadow(vW,vec3(0,1,0),ign(gl_FragCoord.xy)*6.28,4)*cloudShade(vW);
+        float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.); fr*=1.-.45*spr; fr*=1.-.5*sea; fr=mix(fr,.10+.9*fr,bog); fr=mix(fr,.10+.4*fr,ice); float sh=sunShadow(vW,vec3(0,1,0))*cloudShade(vW);
         vec3 icec=mix(S(150.,190.,214.),S(214.,234.,244.),vnoise(vW.xz*.5))*(uAmbSky*.9+uKeyCol*.3*sh); float crack=smoothstep(.02,.0,abs(vnoise(vW.xz*.42)-.5))+smoothstep(.015,.0,abs(vnoise(vW.xz*1.1+9.)-.5))*.5; icec=mix(icec,vec3(.9,1.,1.)*(uAmbSky+uKeyCol*.3*sh),crack*.6); c=mix(c,icec,ice*.86);
         c=mix(c,rc,fr*mix(1.,.6,ice)); float sp=pow(max(dot(R0,uKeyDir),0.),320.)*9.+pow(max(dot(R0,uKeyDir),0.),40.)*.35; c+=uKeyCol*sp*sh*(1.-ice*.6);
         // foam at the banks, in rapids and wherever power touches the water
@@ -86,7 +86,7 @@ export class Water {
       frag: /* glsl */`
         float t=timeAt(vW), D=vD.x, y=vU.y*D; float v=y*.16-t*1.25*(.7+.3*min(1.,D*.1)); float a=vnoise(vec2(vU.x*vD.y*2.6,v*2.4)), b=vnoise(vec2(vU.x*vD.y*6.3+4.,v*5.1+1.)), c0=vnoise(vec2(vU.x*vD.y*1.1,v*1.1+7.)); float s=a*.45+b*.3+c0*.35;
         float edge=smoothstep(.5,.36,abs(vU.x)+.16*(b-.5)); float al=smoothstep(.22,.62,s+.22*vU.y)*edge*(1.-.25*vU.y); al=max(al,edge*.55*smoothstep(.12,.0,vU.y));
-        float sh=sunShadow(vW,vN,ign(gl_FragCoord.xy)*6.28,4)*cloudShade(vW), tr=pow(max(dot(normalize(vW-uCam),uKeyDir),0.),4.);
+        float sh=sunShadow(vW,vN)*cloudShade(vW), tr=pow(max(dot(normalize(vW-uCam),uKeyDir),0.),4.);
         vec3 c=mix(vec3(.42,.72,.76),vec3(1.,1.,.98),smoothstep(.35,.8,s))*(uAmbSky*1.15+uKeyCol*sh*(.30+.18*max(dot(vN,uKeyDir),0.)+.5*tr)); vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a); al*=sat((sz-vZ)*4.)*.96; o=vec4(c,1.)*al;` });
     this.R.addFx(g, mat, { order: -8 });
   }

@@ -16,7 +16,7 @@ export class Globes {
       vert: 'float t=timeAt(iA.xyz)+iB.x*30., k=iB.y; vec3 p=position; vec3 st=vec3(0.,iB.z,0.); float r=wob(p,t,k); vec3 a=normalize(cross(p,vec3(.31,.9,.2))), b=cross(p,a); float e=.06; vec3 p0=p*r, p1=normalize(p+a*e), p2=normalize(p+b*e); p1*=wob(p1,t,k); p2*=wob(p2,t,k); vN=normalize(cross(p1-p0,p2-p0)); if(dot(vN,p)<0.) vN=-vN; p0.y*=1.+iB.z*.35; p0.xz*=1.-iB.z*.12; wpos=iA.xyz+p0*iA.w; vG=vec4(iA.w,iB.w,iB.x,0.);',
       frag: /* glsl */`
         vec3 v=normalize(vW-uCam), n=normalize(vN); float f=clamp(-dot(v,n),0.,1.), th=f*2.*vG.x; vec3 rf=refract(v,n,.75); vec4 q=uVP*vec4(vW+rf*th*1.7,1.); vec2 u=q.xy/q.w*.5+.5; u=clamp(u,vec2(.002),vec2(.998)); if(texture(tLin,u).r<vZ-vG.x*.4) u=suv; vec3 bg=texture(tScene,u).rgb;
-        vec3 R=reflect(v,n); vec3 rc=skyGrad(normalize(vec3(R.x,abs(R.y)+.02,R.z))); if(R.y<0.) rc=mix(rc,uAmbGnd*.9,clamp(-R.y*1.6,0.,.8)); float sh=sunShadow(vW,n,ign(gl_FragCoord.xy)*6.28,3)*cloudShade(vW), fr=.03+.97*pow(1.-f,4.5);
+        vec3 R=reflect(v,n); vec3 rc=skyGrad(normalize(vec3(R.x,abs(R.y)+.02,R.z))); if(R.y<0.) rc=mix(rc,uAmbGnd*.9,clamp(-R.y*1.6,0.,.8)); float sh=sunShadow(vW,n)*cloudShade(vW), fr=.03+.97*pow(1.-f,4.5);
         vec3 deep=S(40.,150.,150.)*(dot(uAmbSky,vec3(.33))*1.5+.3*uKeyCol.g*max(uKeyDir.y,0.)); vec3 c=mix(bg,deep,1.-exp(-th*.16)); float tr=pow(max(dot(rf,uKeyDir),0.),24.)*sh; c+=uKeyCol*tr*.7; c=mix(c,rc,fr); c+=uKeyCol*sh*(pow(max(dot(R,uKeyDir),0.),420.)*14.+pow(max(dot(R,uKeyDir),0.),50.)*.4);
         vec4 fg=fogAt(vW); c=mix(c,fg.rgb,fg.a); o=vec4(c,1.)*vG.y;` });
     this.mesh = R.addFx(g, m, { order: -6 });

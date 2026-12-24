@@ -3,14 +3,14 @@
 // Uprooted trees beyond what the solver can carry fly as light bodies, so a storm can take a whole wood.
 import * as THREE from 'three';
 import { V3, clamp, rand, TAU } from '../core/util.js';
-import { RAPIER, PropBatch, sliceGeometry } from '../physics/world.js';
+import { RAPIER, PropBatch, sliceGeometry, hull, TRUNK, CROWN } from '../physics/world.js';
 import { Tape } from '../physics/tape.js';
 import { PT } from '../render/particles.js';
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0), MAX = 384, W = 16, PLANES = 11, ONE = V3(1, 1, 1), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _a = V3(), _b = V3(), _w = V3(), _g = V3(), _q = new THREE.Quaternion(), _s = new THREE.Sphere();
 export class Timber {
   constructor(sim) {
-    this.sim = sim; this.list = []; this.loose = []; this.ids = Array.from({ length: MAX }, (_, i) => MAX - 1 - i); this.data = new Float32Array(W * MAX * 4); this.nb = 0; this.cap = sim.mobile ? 90 : 150; this.batches = new Map();
+    this.sim = sim; this.list = []; this.loose = []; this.ids = Array.from({ length: MAX }, (_, i) => MAX - 1 - i); this.data = new Float32Array(W * MAX * 4); this.nb = 0; this.cap = sim.mobile ? 60 : 130; this.batches = new Map();
     const t = this.tex = new THREE.DataTexture(this.data, W, MAX, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; sim.veg.cutU.tCut.value = t;
   }
   /** Where the trunk runs: eight rings, measured from the mesh itself. */
@@ -36,7 +36,7 @@ export class Timber {
   }
   /** Give a piece its rigid body. */
   solid(x, o = {}) {
-    const { phys } = this.sim, t = x.t, cols = [(C.convexHull(x.core.attributes.position.array) || C.ball(x.R)).setDensity(o.fixed ? 900 : 430).setFriction(0.85)]; const cy = t.H * 0.72, A = this.axis(this.sim.veg.species[t.sp]).rings[5], cr = Math.min(2.2, t.H * 0.15), X = A.x * t.s, Z = A.z * t.s; x.crown = x.leafy && x.planes.every(e => e[0] * X + e[1] * cy + e[2] * Z - e[3] > -cr * 0.2); if (x.crown) cols.push(C.ball(cr).setTranslation(X - x.c.x, cy - x.c.y, Z - x.c.z).setDensity(9).setFriction(1));
+    const { phys } = this.sim, t = x.t, cols = [(hull(x.core.attributes.position.array) || C.ball(x.R)).setDensity(o.fixed ? 900 : 430).setFriction(0.85).setCollisionGroups(TRUNK)]; const cy = t.H * 0.72, A = this.axis(this.sim.veg.species[t.sp]).rings[5], cr = Math.min(2.2, t.H * 0.15), X = A.x * t.s, Z = A.z * t.s; x.crown = x.leafy && x.planes.every(e => e[0] * X + e[1] * cy + e[2] * Z - e[3] > -cr * 0.2); if (x.crown) cols.push(C.ball(cr).setTranslation(X - x.c.x, cy - x.c.y, Z - x.c.z).setDensity(9).setFriction(1).setCollisionGroups(CROWN));
     const rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(x.p.x, x.p.y, x.p.z).setRotation(x.q).setLinearDamping(0.08).setAngularDamping(0.5), b = x.body = phys.add(rb, cols, { name: 'tree', kind: 'timber', area: clamp(x.L * x.R * 1.4 + (x.crown ? 3 : 0), 0.02, 6), vol: x.vol, float: 1.15, flammable: true, sliceable: false, wood: x, L: x.L, fixed: !!o.fixed, strength: 260, sync: B => { x.p.copy(B.p); x.q.copy(B.q); x.burn = Math.max(x.burn, B.burn || 0); } }); b.burn = x.burn; b.onRemove = () => { if (x.body === b) x.body = null; }; if (o.v) b.setVel(o.v); if (!o.fixed) this.nb++; return b;
   }
   /** Out of the world for good, or until time is wound back. */
@@ -96,7 +96,7 @@ export class Timber {
   draw(cam, frustum) {
     const V = this.sim.veg; for (const B of this.batches.values()) for (const p of B) p?.begin();
     for (const x of this.list) { const d = x.p.distanceTo(cam); _s.center.copy(x.p); _s.radius = x.rad; if (d > 320 || !frustum.intersectsSphere(_s) && d > 45) continue; const sp = V.species[x.t.sp], l = d < 42 ? 0 : 1, key = x.t.sp * 2 + l; let B = this.batches.get(key); if (!B) { const sf = V.cutFor(x.t.kind); B = [new PropBatch(this.sim.R, sp.wood[l], sf.wood, 120), sp.leaves ? new PropBatch(this.sim.R, sp.leaves[l], sf.leaf, 120) : null]; B.forEach(p => p?.begin()); this.batches.set(key, B); }
-      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); B[0].push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id); if (x.leafy) B[1]?.push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id); }
+      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); const w = x.was; B[0].push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); if (x.leafy) B[1]?.push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); const e = M.elements, k = x.was ||= new Float32Array(12); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) k[r * 4 + c] = e[c * 4 + r]; }
     for (const B of this.batches.values()) for (const p of B) p?.end();
   }
 }

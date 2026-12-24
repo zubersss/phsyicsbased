@@ -45,6 +45,6 @@ Mt matG(float l,vec2 uv,vec2 dx,vec2 dy){ dx*=uMip.y; dy*=uMip.y; return mtOf(te
 Mt over(Mt a,Mt b,float t){ float k=smoothstep(.25,.75,t+(b.h-a.h)*t*(1.-t)*3.2); return Mt(mix(a.c,b.c,k),mix(a.h,b.h,k),mix(a.n,b.n,k),mix(a.r,b.r,k),mix(a.ao,b.ao,k)); }
 /** Tilt a normal by a tangent-space slope, with the tangent frame taken from how uv runs across the screen. */
 vec3 bump(vec3 n,vec3 p,vec2 dx,vec2 dy,vec2 s){ vec3 p1=dFdx(p),p2=dFdy(p),a=cross(p2,n),b=cross(n,p1),T=a*dx.x+b*dy.x,B=a*dx.y+b*dy.y; float m=max(dot(T,T),dot(B,B)); if(m<1e-20) return n; float k=inversesqrt(m); return normalize((T*s.x+B*s.y)*k+n*sqrt(max(1.-min(dot(s,s),.95),.05))); }
-/** Three-way projection that picks one side per pixel; the temporal filter blends the choices. */
-Mt side3(float l,vec3 p,vec3 ln,float s,float k,inout vec3 n){ vec3 w=abs(ln); w*=w; w*=w; w/=w.x+w.y+w.z; float r=ign(gl_FragCoord.xy+5.588*mod(uFrame,16.)); vec3 px=dFdx(p)*s,py=dFdy(p)*s; vec2 uv=p.xy*s,dx=px.xy,dy=py.xy; if(r<w.x){ uv=p.zy*s; dx=px.zy; dy=py.zy; } else if(r<w.x+w.y){ uv=p.xz*s; dx=px.xz; dy=py.xz; } Mt m=matG(l,uv,dx,dy); n=bump(n,vW,dx,dy,m.n*k); return m; }
+/** Three-way projection that picks one side per pixel. Where two sides meet, the border wanders like a vein in the stone itself, so it holds still when the eye moves. */
+Mt side3(float l,vec3 p,vec3 ln,float s,float k,inout vec3 n){ vec3 w=abs(ln); w*=w; w*=w; w/=w.x+w.y+w.z; float r=vnoise(p.xy*5.3+p.zz*vec2(3.1,-4.7)); vec3 px=dFdx(p)*s,py=dFdy(p)*s; vec2 uv=p.xy*s,dx=px.xy,dy=py.xy; if(r<w.x){ uv=p.zy*s; dx=px.zy; dy=py.zy; } else if(r<w.x+w.y){ uv=p.xz*s; dx=px.xz; dy=py.xz; } Mt m=matG(l,uv,dx,dy); n=bump(n,vW,dx,dy,m.n*k); return m; }
 `;

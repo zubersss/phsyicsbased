@@ -28,7 +28,7 @@ The game takes the whole screen on the first touch, click or key, and takes it b
 
 Phones run at a steady 30 frames a second, and Settings has 60 and no limit as well. When frames come late the game lowers resolution first, then quality, and it climbs back when there is time to spare.
 
-**Settings, Speed test** plays seven scenes, four calm places and three heavy powers, in about 45 seconds. It shows the frame rate of each, what every part of the picture costs the graphics chip and what every system costs the processor, sets the sharpness that holds your frame rate, and puts the valley back as it was. *Copy results* gives you the whole table as text.
+**Settings, Speed test** plays seven scenes, four calm places and three heavy powers, in about 45 seconds. It shows the frame rate of each, what every part of the picture costs the graphics chip and what every system costs the processor, looks for the sharpest picture that holds your frame rate (it gives up pixels only where that really makes the game faster), and puts the valley back as it was. *Copy results* gives you the whole table as text.
 
 ## The tools
 

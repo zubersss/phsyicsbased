@@ -14,6 +14,7 @@ float vnoise3(vec3 p){vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);vec2 q=textureLod(tN
 float fbm2(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vnoise(p);p=p*2.03+17.;a*=.5;}return s/.9375;}
 // rounded stones packed edge to edge: x tone per stone, y height, zw slope
 vec4 pebbles(vec2 p){ vec2 i=floor(p),f=fract(p); float a=9.,b=9.; vec2 id=i,to=vec2(0); for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ vec2 g=vec2(x,y),o=h22(i+g)*.7+.15; vec2 d=g+o-f; float q=dot(d,d); if(q<a){b=a;a=q;id=i+g;to=d;}else if(q<b)b=q; } float e=sqrt(b)-sqrt(a); return vec4(h21(id),smoothstep(0.,.42,e),-to*smoothstep(.5,.0,e)); }
+uniform mat4 uPNJ; uniform float uStir; // the last picture's view, and whether the world has moved on since
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 `;
 
@@ -163,17 +164,19 @@ float cloudShade(vec3 p){
 int cascadeOf(vec3 p,out vec3 q,float lim,int c0){
   for(int c=c0;c<3;c++){ q=(uShM[c]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(c<2?lim:.485,c<2?lim:.485,.485)))) return c; } return -1;
 }
-float sunShadow(vec3 p,vec3 n,float rot,int taps){
-  float nl=max(dot(n,uKeyDir),0.); vec3 q; int c=cascadeOf(p,q,.485-.07*fract(rot*.1591549),0); if(c<0) return lee(p); // each map fades into the next, pixel by pixel
-  float tx=c==0?uShR.x:c==1?uShR.y:uShR.z;
-  vec3 at=p; p+=n*tx*(1.2+2.2*(1.-nl)); q=(uShM[c]*vec4(p,1.)).xyz; q.z-=.0006;
-  float s=0., px=(c==0?1.6:1.2)/float(textureSize(tSh0,0).x)*uShR.w;
-  for(int i=0;i<taps;i++){ float r=sqrt((float(i)+.5)/float(taps)),a=float(i)*2.3999632+rot; s+=shTap(c,vec3(q.xy+vec2(cos(a),sin(a))*r*px,q.z)); }
-  s/=float(taps);
-  // The finest map leaves out what the next one shows well enough: the leaves overhead, whose shade is soft by the time it gets here.
-  if(c==0&&s>.01){ p=at+n*uShR.y*(1.+2.*(1.-nl)); q=(uShM[1]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(.49)))){ q.z-=.0008; px=1.9/float(textureSize(tSh1,0).x); int m=taps/2+1; float f=0.; for(int i=0;i<m;i++){ float r=sqrt((float(i)+.5)/float(m)),a=float(i)*2.3999632+rot+1.; f+=texture(tSh1,vec3(q.xy+vec2(cos(a),sin(a))*r*px,q.z)); } s=min(s,f/float(m)); } }
-  if(c==2){ vec2 e=abs(q.xy-.5); s=mix(s,1.,smoothstep(.4,.485,max(e.x,e.y)))*lee(at); }
-  return s;
+// Four taps of the chip's own 2x2 filter, placed and weighted so that together they make a smooth 3x3 tent. No random turning: a soft
+// edge that is made of noise falls apart into grain wherever something has just moved.
+float tent(int c,vec3 q){
+  float S=float(textureSize(tSh0,0).x); vec2 u=q.xy*S, b=floor(u+.5), t=u+.5-b; b=(b-.5)/S; vec2 w0=3.-2.*t, w1=1.+2.*t, o0=((2.-t)/w0-1.)/S, o1=(t/w1+1.)/S;
+  return (w0.x*w0.y*shTap(c,vec3(b+o0,q.z))+w1.x*w0.y*shTap(c,vec3(b+vec2(o1.x,o0.y),q.z))+w0.x*w1.y*shTap(c,vec3(b+vec2(o0.x,o1.y),q.z))+w1.x*w1.y*shTap(c,vec3(b+o1,q.z)))*.0625;
+}
+float mapped(int c,vec3 p,vec3 n,float nl,out float e){ float tx=c==0?uShR.x:c==1?uShR.y:uShR.z; vec3 q=(uShM[c]*vec4(p+n*tx*(1.2+2.2*(1.-nl)),1.)).xyz; vec2 a=abs(q.xy-.5); e=max(a.x,a.y); if(e>.49||q.z>1.) return 1.; q.z-=c==0?.0006:.0008; return tent(c,q); }
+float sunShadow(vec3 p,vec3 n){
+  float nl=max(dot(n,uKeyDir),0.), e; vec3 q; int c=cascadeOf(p,q,.485,0); if(c<0) return lee(p);
+  // The finest map leaves out what the next one shows well enough: the leaves overhead, whose shade is soft by the time it gets here. Each map fades into the next.
+  if(c==0){ float s=mapped(0,p,n,nl,e); s=mix(s,1.,smoothstep(.42,.48,e)); return s>.01?min(s,mapped(1,p,n,nl,e)):s; }
+  if(c==1){ float s=mapped(1,p,n,nl,e); if(e>.42){ float f; s=mix(s,mapped(2,p,n,nl,f)*lee(p),smoothstep(.42,.48,e)); } return s; }
+  float s=mapped(2,p,n,nl,e); return mix(s,1.,smoothstep(.4,.485,e))*lee(p);
 }
 `;
 
