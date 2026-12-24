@@ -151,7 +151,7 @@ vec4 fogAt(vec3 p){
   float a=max(uCam.y-uFogP.y,0.)*uFogP.z, b=max(p.y-uFogP.y,0.)*uFogP.z, m=abs(b-a)<.01?exp(-a):(exp(-a)-exp(-b))/(b-a);
   float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m),1.08)))*uFogP.w;
   float s=pow(max(dot(dir,uSunDir),0.),5.);
-  vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.035),dir.z))),smoothstep(500.,3000.,d)*.85);
+  vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.06),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);
   return vec4(c,f);
 }

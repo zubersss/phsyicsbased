@@ -88,7 +88,7 @@ export class Sky {
     // cosine-convolved, divided by pi so that a white wall under a white sky reads one
     const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375]; C.forEach((c, j) => { const w = W[j] / n; u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
   }
-  windBase = V3(2.2, 0, 1.1);
+  windBase = V3(2.2, 0, 1.1); _h = V3();
   upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
 
   /** Blend palettes by where the camera is, what time it is and what the weather is doing. */
@@ -99,7 +99,7 @@ export class Sky {
     const o = this.cur; for (let i = 0; i < 8; i++) { const c = o.c[i].set(0, 0, 0); for (let b = 0; b < 4; b++) { const p = PAL[b]; c.addScaledVector(p.dusk.c[i], this.w[b] * (1 - dayK)).addScaledVector(p.day.c[i], this.w[b] * dayK); } c.lerp(NIGHT.c[i], night); }
     for (let i = 0; i < 4; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.f[i], PAL[b].day.f[i], dayK); o.f[i] = lerp(v, NIGHT.f[i], night * (i === 1 ? 0 : 1)); } for (let i = 0; i < 2; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.g[i], PAL[b].day.g[i], dayK); o.g[i] = lerp(v, NIGHT.g[i], night); }
     const sk = st * 0.86, dim = lerp(1, 0.13, night); for (const i of [0, 1, 2, 4, 5, 6, 7]) o.c[i].lerp(this._t ? this._t.copy(STORM[i]).multiplyScalar(dim) : (this._t = V3().copy(STORM[i])).multiplyScalar(dim), sk);
-    u.uSkyTop.value.copy(o.c[0]).multiplyScalar(1.0); u.uSkyMid.value.copy(o.c[1]).multiplyScalar(0.92); u.uSkyHor.value.copy(o.c[2]).multiplyScalar(0.92); u.uFogA.value.copy(o.c[4]).multiplyScalar(0.6); u.uFogB.value.copy(o.c[5]).multiplyScalar(0.7); u.uAmbSky.value.copy(o.c[6]).multiplyScalar(lerp(0.80, 0.82, night)); u.uAmbGnd.value.copy(o.c[7]).multiplyScalar(0.55);
+    u.uSkyTop.value.copy(o.c[0]).multiplyScalar(1.0); u.uSkyMid.value.copy(o.c[1]).multiplyScalar(0.92); { const q = u.uSkyHor.value.copy(o.c[2]), l = (q.x + q.y + q.z) / 3; q.lerp(this._h.set(l * 0.98, l, l * 1.06), 0.38).multiplyScalar(1.24); } u.uFogA.value.copy(o.c[4]).multiplyScalar(0.6); u.uFogB.value.copy(o.c[5]).multiplyScalar(0.7); u.uAmbSky.value.copy(o.c[6]).multiplyScalar(lerp(0.80, 0.82, night)); u.uAmbGnd.value.copy(o.c[7]).multiplyScalar(0.55);
     u.uFogP.value.set(o.f[0] * 0.25 * (1 + st * 2.6), o.f[1], o.f[2], Math.min(0.97, o.f[3] + st * 0.03));
     const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();

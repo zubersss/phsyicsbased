@@ -46,7 +46,7 @@ export class FarForest {
     const D = this.T.things, m = this.veg.count, F = this.veg.first, o = LINE * LINE * 2, G = 992, c = LAND / G, a = new Uint8Array(G * G * 2); for (let bz = 0; bz < LINE; bz++) for (let bx = 0; bx < LINE; bx++) { const k = bz * LINE + bx; for (let id = F[k]; id < F[k + 1]; id++) {
       const q = D[o + id + m * 2]; if (q >= ROCK || TINY.has(KINDS[q][0]) || KINDS[q][0] === 'snag') continue; const s = size(D[o + id + m * 3]), sp = this.veg.species[q], r = Math.min(9, Math.max(1.5, sp.spread * 0.62 * s)), H = Math.min(255, sp.H * s * 4), x = ((bx + D[o + id] / 256) * 25) / c, z = ((bz + D[o + id + m] / 256) * 25) / c, e = r / c + 0.5, w = KINDS[q][0] === 'bush' ? 90 : 175;
       for (let j = Math.max(0, z - e | 0); j <= Math.min(G - 1, z + e); j++) for (let i = Math.max(0, x - e | 0); i <= Math.min(G - 1, x + e); i++) { const f = 1 - Math.hypot(i + 0.5 - x, j + 0.5 - z) / e; if (f <= 0) continue; const p = (j * G + i) * 2; a[p] = Math.min(255, a[p] + w * Math.min(1, f * 1.8)); if (H > a[p + 1]) a[p + 1] = H; } } }
-    const t = new THREE.DataTexture(a, G, G, THREE.RGFormat, THREE.UnsignedByteType); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; this.R.u.tGrove.value = t;
+    const t = new THREE.DataTexture(a, G, G, THREE.RGFormat, THREE.UnsignedByteType); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; this.R.u.tGrove.value = t; this.T.grove = a; this.T.groveN = G;
   }
   /** Take the next few pictures. Returns true once all are done. */
   bake(n) {
