@@ -1,6 +1,7 @@
 // Grass and flowers: three rings of tiles that follow the camera. Every blade is a single brush stroke
 // that takes its root colour from the ground, bends with the wind field, burns, freezes and gets trampled.
 import * as THREE from 'three';
+import { VILLAGE } from './terrain.js';
 import { rng, TAU, lerp } from '../core/util.js';
 import { TILE } from '../render/textures.js';
 import { COMMON, GROUND } from '../render/glsl.js';
@@ -38,7 +39,8 @@ export class Grass {
           // tufts: neighbours share a lean, a height and a tint
           vec2 tq=xz/.62+(vec2(vnoise(xz*.9),vnoise(xz*.9+40.))-.5)*1.5, tuft=h22(floor(tq)+91.);
           float clump=vnoise(xz*.55), m=vnoise(xz*.07+3.), dens=g.grass*smoothstep(.10,.38,clump*.5+m*.62);
-          float hgt=(bio.x*mix(.20,.50,m)+bio.y*mix(.42,.86,m)+bio.z*mix(.18,.52,m)+bio.w*.26)*aB.w*(.5+.5*clump+.55*tuft.y)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.12); { float cd=distance(root+vec3(0.,hgt*.6,0.),uCam); hgt*=smoothstep(.12,.75,cd); }
+          float hgt=(bio.x*mix(.20,.50,m)+bio.y*mix(.42,.86,m)+bio.z*mix(.18,.52,m)+bio.w*.26)*aB.w*(.5+.5*clump+.55*tuft.y)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.12); hgt*=mix(.52,1.,smoothstep(26.,58.,distance(xz,vec2(${VILLAGE.x.toFixed(1)},${VILLAGE.z.toFixed(1)}))+8.*vnoise(xz*.12))); // sheep, feet and scythes keep the village green short
+          { float cd=distance(root+vec3(0.,hgt*.6,0.),uCam); hgt*=smoothstep(.12,.75,cd); }
           float t=position.y, tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0)); float sp=length(w), an=tuft.x*6.283+(aB.z-3.14)*.55;
           vec2 fc=vec2(cos(an),sin(an)); vec3 lean=vec3(fc.y,0,-fc.x)*(.12+aV.z*1.5)+w*(.050+.032*sin(tl*(3.+aV.y*2.)+xz.x*.8+xz.y*.6))+vec3(ac.x,0.,ac.z)*.05;
           for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float R=uPush[i].w; float k=smoothstep(R,0.,length(e))*step(abs(land.r-uPush[i].y),R+1.); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*k*1.9; hgt*=1.-.4*k; }

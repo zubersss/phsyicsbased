@@ -124,6 +124,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--thread); marg
 .touch #stick i { position: absolute; inset: 32px; border-radius: 50%; background: #fffb; }
 .touch #acts, .touch #tools small, .touch .dial small { display: none; }
 .touch #belt { bottom: 12px; left: calc(50% - 34px); }
+.touch #read { bottom: auto; top: 58px; font-size: 16px; } .touch #read b { font-size: 30px; }
 .touch #tools { gap: 7px; }
 .touch #tools button { width: 50px; height: 50px; }
 .touch #tools svg { width: 27px; height: 27px; }
