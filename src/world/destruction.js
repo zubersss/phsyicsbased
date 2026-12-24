@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { V3, clamp, rand, TAU, lin } from '../core/util.js';
 import { RAPIER, sliceGeometry, Body } from '../physics/world.js';
 import { PT } from '../render/particles.js';
-import { ROCK_FRAG } from './vegetation.js';
+import { ROCK_FRAG, SOFT } from './vegetation.js';
 import { M } from './props.js';
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0);
 export class Destruction {
   constructor(sim) {
     this.sim = sim; this.felled = new Set(); this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
-    for (const t of veg.items) { if (t.kind === 'bush' || t.kind === 'sapling') { t.soft = true; continue; } this.stand(t); }
+    for (const t of veg.items) { if (SOFT.has(t.kind)) { t.soft = true; continue; } this.stand(t); }
     for (const k of veg.rocks) this.seat(k); void phys;
-    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(iT.x,0.,iT.x,0.); vN2=vec3(0,1,0);', frag: ROCK_FRAG.replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
+    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
   }
   stand(t) { const k = this.sim.phys.world.createCollider(C.cylinder(t.H * 0.36, Math.max(0.12, t.R)).setTranslation(t.x, t.y + t.H * 0.34, t.z).setFriction(0.7)); t.col = k; this.byCol.set(k.handle, t); }
   seat(k) { const ty = this.sim.veg.rockTypes[k.ty], a = ty.hull, v = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { v[i] = a[i] * k.S.x; v[i + 1] = a[i + 1] * k.S.y; v[i + 2] = a[i + 2] * k.S.z; } const d = C.convexHull(v) || C.ball(k.s * 0.8), c = this.sim.phys.world.createCollider(d.setTranslation(k.x, k.y, k.z).setRotation(k.q).setFriction(0.8)); k.col = c; this.byCol.set(c.handle, k); }
@@ -38,7 +38,7 @@ export class Destruction {
     phys.log(() => { made.forEach(b => phys.remove(b)); k.alive = true; k.hp = undefined; this.seat(k); }); this.regrow.push({ rock: k, at: clock.t + 400 }); void veg; return made;
   }
   rockGeom(k) { const g = this.sim.veg.rockTypes[k.ty].geom.clone(); for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n); const P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) * k.S.x, P.getY(i) * k.S.y, P.getZ(i) * k.S.z); g.computeVertexNormals(); return g; }
-  chunk(g, p, q, k) { return this.sim.props.shard(g, p, q, { density: 2200, name: 'stone', stone: true, vol: 0.5 * k.s ** 3, area: k.s, tint: k.seed }, this.rockSurf); }
+  chunk(g, p, q, k) { return this.sim.props.shard(g, p, q, { density: 2200, name: 'stone', stone: true, vol: 0.5 * k.s ** 3, area: k.s, tint: k.basalt ? 1.001 + k.seed * 0.99 : k.seed }, this.rockSurf); }
 
   /** Wrench a whole boulder out of the ground as a single loose body. */
   dislodge(k) {

@@ -26,7 +26,7 @@ export function strokeTexture(size = 512) {
   return t;
 }
 
-export const TILE = { MAPLE: 0, ASPEN: 1, BOUGH: 2, TIP: 3, FERN: 4, BUSH: 5, FIREWEED: 6, UMBEL: 7, LEAF: 8, DAISY: 9, TWIG: 10, MAPLE2: 11 };
+export const TILE = { MAPLE: 0, ASPEN: 1, BOUGH: 2, TIP: 3, FERN: 4, BUSH: 5, FIREWEED: 6, UMBEL: 7, LEAF: 8, DAISY: 9, TWIG: 10, MAPLE2: 11, MOSS: 12, FROND: 13, REED: 14, BROM: 15 };
 /** 4 x 4 atlas. R brightness, G hue shift, B 1 for twigs, A coverage. */
 export function leafAtlas(T = 256) {
   const S = T * 4, [c, g] = canvas(S), r = rng(33);
@@ -53,6 +53,14 @@ export function leafAtlas(T = 256) {
   tile(TILE.DAISY, () => { for (const [x, y, s] of [[90, 80, 1], [168, 110, 0.85], [122, 158, 0.7]]) { line(x, y, 128, 256, 4, col(90, 60, 1)); for (let k = 0; k < 9; k++) drop(x + Math.cos(k * TAU / 9) * 21 * s, y + Math.sin(k * TAU / 9) * 17 * s, 19 * s, 7 * s, Math.atan2(Math.sin(k * TAU / 9) * 17, Math.cos(k * TAU / 9) * 21), 225 + r() * 30, 255); g.fillStyle = col(200, 160); g.beginPath(); g.arc(x, y, 9 * s, 0, TAU); g.fill(); } });
   tile(TILE.LEAF, () => { lobed(128, 128, 92, 0.3, 190, 128); line(128, 128, 210, 190, 8, col(120, 128, 1)); });
   tile(TILE.TWIG, () => { const br = (x, y, a, l, w) => { if (l < 9) return; const ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l; line(x, y, ex, ey, w, col(120, 128, 1)); br(ex, ey, a + r.range(0.2, 0.7), l * 0.72, w * 0.7); br(ex, ey, a - r.range(0.2, 0.7), l * 0.68, w * 0.7); }; br(128, 252, -Math.PI / 2, 62, 9); });
+  // hanging moss: ragged strands that thin toward the bottom
+  tile(TILE.MOSS, () => { for (let i = 0; i < 46; i++) { const x = r.range(18, 238), L = r.range(70, 244) * (1 - Math.abs(x - 128) / 260); let px = x, py = 0; for (let k = 0; k < 12; k++) { const nx = px + r.range(-6, 6), ny = py + L / 12; line(px, py, nx, ny, 7.5 * (1 - k / 13), col(96 + r() * 120, 90 + r() * 70)); if (k > 1 && r() < 0.6) line(px, py, px + r.range(-14, 14), py + 15, 3.4, col(120 + r() * 100, 90 + r() * 80)); px = nx; py = ny; } } });
+  // one long feathered frond, root at the left edge
+  tile(TILE.FROND, () => { line(0, 128, 244, 128, 7, col(120, 110, 1)); for (let i = 0; i < 15; i++) { const t = i / 15, x = 10 + t * 226, L = 112 * Math.pow(Math.sin(Math.PI * (0.13 + t * 0.84)), 0.8); for (const s of [-1, 1]) { const a = s * (1.12 - t * 0.55); drop(x + Math.cos(a) * L * 0.5, 128 + Math.sin(a) * L * 0.5, L * 0.53, 4.6, a, 70 + r() * 90 + t * 40, 60 + r() * 90); } } });
+  // cattails and sword leaves
+  tile(TILE.REED, () => { for (let i = 0; i < 26; i++) { const x = r.range(70, 186), a = (x - 128) / 150 + r.range(-0.1, 0.1), L = r.range(120, 236); let px = x, py = 256, an = -Math.PI / 2 + a * 0.6; for (let k = 0; k < 9; k++) { an += a * 0.08; const nx = px + Math.cos(an) * L / 9, ny = py + Math.sin(an) * L / 9; line(px, py, nx, ny, 9 * (1 - k / 10), col(84 + k * 13 + r() * 40, 70 + r() * 90)); px = nx; py = ny; } } for (const [x, y] of [[104, 40], [140, 20], [168, 58]]) { line(x, 256, x, y - 16, 4, col(130, 90)); g.fillStyle = col(96, 128, 1); g.beginPath(); g.ellipse(x, y + 20, 8, 27, 0, 0, TAU); g.fill(); } });
+  // a bromeliad: sword leaves with a burning spike
+  tile(TILE.BROM, () => { for (let i = 0; i < 18; i++) { const a = -Math.PI / 2 + (i / 17 - 0.5) * 2.7, L = r.range(80, 120); drop(128 + Math.cos(a) * L * 0.5, 236 + Math.sin(a) * L * 0.5, L * 0.55, 10, a, 80 + r() * 80, 0); } for (let k = 0; k < 15; k++) for (const s of [-1, 1]) { const y = 196 - k * 11, a = -Math.PI / 2 + s * (0.95 - k * 0.045); drop(128 + Math.cos(a) * 16, y + Math.sin(a) * 16, 22 - k * 0.7, 6, a, 175 + r() * 80, 255); } });
   const px = g.getImageData(0, 0, S, S).data, out = new Uint8Array(px.length);
   for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; out[i] = a > 20 ? px[i] : 150; out[i + 1] = a > 20 ? px[i + 1] : 128; out[i + 2] = a > 20 ? px[i + 2] : 0; out[i + 3] = a; }
   const t = new THREE.DataTexture(out, S, S); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;

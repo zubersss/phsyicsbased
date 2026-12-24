@@ -85,7 +85,8 @@ export class Physics {
       if (wind > 14 && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
       // Archimedes, plus the river's own current
       const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length())); } }
-      b.rb.applyImpulse({ x: _f.x * H, y: _f.y * H, z: _f.z * H }, true); if (b.burning) this.burn(b, H, sim);
+      // a breeze must not keep a resting crate awake for ever
+      if (!calm || b.inWater || b.v.lengthSq() > 0.03) b.rb.applyImpulse({ x: _f.x * H, y: _f.y * H, z: _f.z * H }, !calm || b.inWater); if (b.burning) this.burn(b, H, sim);
       if (this.portals) this.portals.passBody(b); b.think?.(b, H);
     }
   }

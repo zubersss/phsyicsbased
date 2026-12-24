@@ -1,5 +1,6 @@
 // GLSL shared by every shader in the game.
 import { FIELDS_GLSL } from '../physics/fields.js';
+import { SPRINGS } from '../world/places.js';
 
 export const NOISE = /* glsl */`
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
@@ -12,6 +13,8 @@ float vnoise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm2(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vnoise(p);p=p*2.03+17.;a*=.5;}return s/.9375;}
+// rounded stones packed edge to edge: x tone per stone, y height, zw slope
+vec4 pebbles(vec2 p){ vec2 i=floor(p),f=fract(p); float a=9.,b=9.; vec2 id=i,to=vec2(0); for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ vec2 g=vec2(x,y),o=h22(i+g)*.7+.15; vec2 d=g+o-f; float q=dot(d,d); if(q<a){b=a;a=q;id=i+g;to=d;}else if(q<b)b=q; } float e=sqrt(b)-sqrt(a); return vec4(h21(id),smoothstep(0.,.42,e),-to*smoothstep(.5,.0,e)); }
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 `;
 
@@ -21,6 +24,7 @@ uniform float uTime;
 uniform vec3 uCam;
 uniform sampler2D tHeight, tNormal, tBiome, tState, tStroke;
 #define WORLD 800.
+#define SPR vec3(${SPRINGS.x}.,${SPRINGS.z}.,${SPRINGS.r}.)
 #define HN 513.
 #define sat(x) clamp(x,0.,1.)
 vec3 S(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
@@ -42,32 +46,47 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   Ground g; g.gloss=0.; g.emis=0.; g.bump=1.;
   vec4 s1=texture(tStroke,p.xz*.21), s2=texture(tStroke,p.zx*.043+.3), s3=texture(tStroke,p.xz*.0097);
   float t=mix(.5,s1.r,detail), m=s2.r, M=smoothstep(.3,.7,s3.r*.6+vnoise(p.xz*.021)*.5);
+  float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=smoothstep(66.,126.,p.z)*bio.y;
   // Amberwood: moss, meadow light and fallen leaves
   vec3 fo=mix(S(40.,60.,30.),S(84.,102.,42.),t); fo=mix(fo,mix(S(92.,102.,40.),S(150.,148.,58.),t),M*.7);
   float lit=smoothstep(.62,.8,vnoise(p.xz*.13)+.25*(t-.5)); fo=mix(fo,mix(S(140.,70.,34.),S(214.,124.,48.),t),lit*.6);
-  // Emberstone: rust soil under golden grass
-  vec3 ca=mix(S(150.,78.,42.),S(206.,122.,66.),t); ca=mix(ca,mix(S(176.,132.,50.),S(232.,186.,86.),t),smoothstep(.35,.65,M)*.85);
-  // Cinder Shore: baked soil, ash and olive scrub
-  vec3 bu=mix(S(96.,50.,38.),S(160.,84.,54.),t); bu=mix(bu,mix(S(92.,84.,38.),S(150.,132.,56.),t),smoothstep(.3,.7,M)*.8); bu=mix(bu,S(66.,56.,58.),smoothstep(.6,.8,vnoise(p.xz*.05+9.))*.6);
+  float dell=smoothstep(17.,5.,land.a)*bio.x; fo=mix(fo,mix(mix(S(58.,74.,26.),S(138.,146.,50.),t),mix(S(78.,54.,38.),S(140.,102.,70.),t),smoothstep(.55,.75,m)*.7),dell*.7);
+  // Emberstone: rust soil under golden grass, all gold on the plains
+  vec3 ca=mix(S(150.,78.,42.),S(206.,122.,66.),t); ca=mix(ca,mix(S(158.,128.,66.),S(214.,182.,112.),t),smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M)*.85);
+  ca=mix(ca,mix(S(146.,72.,48.),S(204.,112.,72.),t),spr*.75);
+  // Mossmere: black peat, moss and fern light
+  vec3 bu=mix(S(38.,44.,28.),S(82.,82.,44.),t); bu=mix(bu,mix(S(48.,84.,34.),S(116.,146.,58.),t),smoothstep(.28,.62,M)*.9); bu=mix(bu,mix(S(92.,66.,40.),S(150.,112.,66.),t),smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.55);
   // Moonveil: wind-packed snow
   vec3 fr=mix(S(186.,206.,232.),S(240.,246.,252.),t*.6+M*.4);
   g.c=fo*bio.x+ca*bio.y+bu*bio.z+fr*bio.w;
-  g.grass=bio.x+bio.y*.9+bio.z*.85+bio.w*.12;
+  g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12;
   // cliffs
   float cl=smoothstep(.80,.64,n.y+(t-.5)*.1);
-  float band=fract(p.y*.16+vnoise(p.xz*.03)*1.4), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r;
-  vec3 rf=mix(S(88.,82.,88.),S(158.,146.,146.),b2);
-  vec3 rc=mix(mix(S(178.,88.,50.),S(232.,142.,80.),b2),mix(S(214.,120.,70.),S(250.,192.,124.),b2),smoothstep(.25,.4,band)*smoothstep(.95,.8,band));
-  vec3 rb=mix(S(92.,66.,66.),S(176.,118.,98.),b2), rw=mix(S(72.,86.,114.),S(140.,156.,184.),b2);
-  g.c=mix(g.c,rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w,cl); g.grass*=1.-cl;
+  float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
+  // broken faces: slanted planes that catch or lose the light, never level courses of brick
+  float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, face=vnoise(vec2(cu*.13+p.y*.07,p.y*.075-cu*.035)+vnoise(p.xz*.05)*2.), fold=vnoise(vec2(cu*.31-p.y*.05,p.y*.12+cu*.05));
+  float crk=smoothstep(.05,.0,abs(vnoise(vec2(cu*.34+p.y*.03,sy*.06))-.5))+.7*smoothstep(.045,.0,abs(face-.5))*step(.35,fold)+.5*smoothstep(.09,.0,abs(fract(sy*.42)-.5))*smoothstep(.45,.7,fold);
+  float shade=.78+.42*smoothstep(.36,.64,face)*(.55+.45*fold);
+  vec3 rf=mix(S(80.,74.,80.),S(168.,156.,150.),b3*.7+.3*fold);
+  vec3 rc=mix(mix(S(160.,72.,44.),S(228.,138.,80.),b2),mix(S(214.,122.,74.),S(242.,188.,130.),b2),smoothstep(.40,.62,bed+(fold-.5)*.22)); rc=mix(rc,mix(S(112.,58.,58.),S(170.,94.,78.),b2),smoothstep(.42,.28,bed)*.85); rc*=1.-.30*smoothstep(.62,.80,vnoise(vec2(sy*1.15,9.5+cu*.012)));
+  rc=mix(rc,mix(S(104.,82.,72.),S(206.,170.,130.),b3*.7+.3*fold),smoothstep(225.,285.,p.x)*plain*.85);
+  float ms=smoothstep(.40,.60,vnoise(p.xz*.13+p.y*.045)*.55+.45*vnoise(vec2(cu*.7,p.y*.13))+.35*(b3-.5));
+  vec3 rb=mix(mix(S(70.,64.,58.),S(170.,148.,120.),b3*.65+.35*fold),mix(S(34.,58.,30.),S(104.,126.,54.),b3*.6+.4*fold),ms*.9);
+  float gul=smoothstep(.52,.64,vnoise(vec2(cu*.17+p.y*.13,p.y*.06-cu*.03))+(n.y-.45)*.55+.28*(b3-.5));
+  vec3 rw=mix(mix(S(60.,72.,102.),S(146.,160.,188.),b3*.6+.4*fold),S(222.,232.,246.),gul);
+  g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.55*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl;
   // paths, with leaf litter drifting across them in the forest
   float pd=land.b+(s1.r-.5)*1.1+(m-.5)*1.4, pa=smoothstep(1.75,.9,pd);
-  vec3 pc=mix(S(92.,64.,58.),S(168.,124.,98.),t); pc=mix(pc,mix(S(178.,100.,60.),S(230.,160.,104.),t),bio.y); pc=mix(pc,mix(S(168.,182.,206.),S(214.,224.,238.),t),bio.w*.8);
+  vec3 pc=mix(S(92.,64.,58.),S(168.,124.,98.),t); pc=mix(pc,mix(S(178.,100.,60.),S(230.,160.,104.),t),bio.y); pc=mix(pc,mix(S(66.,52.,38.),S(132.,104.,70.),t),bio.z); pc=mix(pc,mix(S(168.,182.,206.),S(214.,224.,238.),t),bio.w*.8);
   float leaf=step(.56,s1.a)*bio.x; pc=mix(pc,mix(S(170.,62.,30.),S(236.,150.,54.),s1.r),leaf*smoothstep(.2,1.5,pd)*.9);
   g.c=mix(g.c,pc,pa); g.grass*=1.-smoothstep(2.1,1.2,land.b+(m-.5)*1.2);
   // shore
   float wl=land.g-land.r; float sh=smoothstep(-.9,-.1,wl);
-  vec3 mud=mix(S(74.,62.,54.),S(140.,122.,104.),t); mud=mix(mud,mix(S(150.,92.,58.),S(222.,164.,108.),t),bio.y); mud=mix(mud,S(168.,186.,206.),bio.w*.7);
+  vec3 mud=mix(S(74.,62.,54.),S(140.,122.,104.),t); mud=mix(mud,mix(S(150.,92.,58.),S(222.,164.,108.),t),bio.y); mud=mix(mud,S(168.,186.,206.),bio.w*.7); mud=mix(mud,mix(S(34.,36.,28.),S(74.,70.,46.),t),bio.z);
+  if(wl>-1.&&land.g>-50.){ // stones in the brook, sand in the cove, travertine round the springs
+    float pbk=bio.x*(1.-smoothstep(30.,90.,distance(p,uCam)))*step(0.,land.g); if(pbk>.02){ vec4 q=pebbles(p.xz*2.7), q2=pebbles(p.xz*6.1+9.); vec3 pb=mix(S(92.,84.,84.),S(190.,172.,150.),q.x*.6+q2.x*.4); pb=mix(pb,S(176.,112.,78.),step(.78,q.x)); pb=mix(pb,S(120.,140.,146.),step(q.x,.16)); pb*=mix(.42,1.,min(q.y,.4+.6*q2.y)); mud=mix(mud,pb*(.8+.4*t),pbk*smoothstep(-.8,-.15,wl)); }
+    float bch=bio.y*step(land.g,-1.); mud=mix(mud,mix(S(204.,166.,116.),S(244.,214.,164.),t),bch); sh=max(sh,bch*smoothstep(-2.6,-1.2,wl));
+    vec3 tr=mix(mix(S(198.,122.,70.),S(232.,170.,106.),t),mix(S(222.,206.,176.),S(252.,244.,222.),t),smoothstep(-.75,-.2,wl+(t-.5)*.4)); tr=mix(tr,S(196.,232.,216.),smoothstep(.0,.35,wl)); mud=mix(mud,tr,spr); sh=max(sh,spr*smoothstep(-1.,-.5,wl)); }
   g.c=mix(g.c,mud,sh); g.grass*=1.-smoothstep(-.35,-.05,wl); g.gloss=max(g.gloss,smoothstep(-.25,.05,wl)*.7);
   // living state: x burnt, y burning, z wet, w fresh snow
   float bn=smoothstep(.12,.55,st.x+(t-.5)*.35);

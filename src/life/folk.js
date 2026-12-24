@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { V3, TAU, clamp, damp, lerp, rand, rng, wrapAngle, linArr } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { VILLAGE as VC, ELDER, HALF } from '../world/terrain.js';
+import { BOARDWALK, segDist } from '../world/places.js';
 import { Actor } from './actor.js';
 import { Crowd } from './rig.js';
 import { buildPerson, posePerson, TOOL, HAIR, HAT, B } from './people.js';
@@ -14,7 +15,7 @@ const pick = a => a[rand() * a.length | 0], GRID = 200, CS = 4;
 /** Weighted A* over a 4 m lattice. Roads are cheap, rivers are walls, the bridge is a door. */
 class Nav {
   constructor(sim) {
-    this.sim = sim; const T = sim.terrain, V = sim.village, c = this.c = new Float32Array(GRID * GRID); this.px = new Float32Array(GRID * GRID); for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const k = j * GRID + i; let x = -HALF + (i + 0.5) * CS; const z = -HALF + (j + 0.5) * CS, d = V.deck; let cost; if (d && Math.abs(x - d.x) < 2.3 && z < d.z0 + 2 && z > d.z1 - 2) { x = d.x; cost = 1; } else { const dp = T.depth(x, z), s = T.slope(x, z); cost = dp > 0.25 || s < 0.6 ? 0 : 1.5 + (1 - s) * 16 + (dp > -0.15 ? 3 : 0); if (cost && T.pathDist(x, z) < 3) cost = 1; if (cost) for (const o of sim.obstacles) if (Math.hypot(o[0] - x, o[1] - z) < o[2] + 0.6) { cost += 9; break; } } c[k] = cost; this.px[k] = x; }
+    this.sim = sim; const T = sim.terrain, V = sim.village, c = this.c = new Float32Array(GRID * GRID); this.px = new Float32Array(GRID * GRID); this.pz = new Float32Array(GRID * GRID); const bw = [0, 0]; for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const k = j * GRID + i; let x = -HALF + (i + 0.5) * CS; let z = -HALF + (j + 0.5) * CS; const d = V.deck; let cost; if (d && Math.abs(x - d.x) < 2.3 && z < d.z0 + 2 && z > d.z1 - 2) { x = d.x; cost = 1; } else { const dp = T.depth(x, z), s = T.slope(x, z); cost = dp > 0.25 || s < 0.6 ? 0 : 1.5 + (1 - s) * 16 + (dp > -0.15 ? 3 : 0); if (cost && T.pathDist(x, z) < 3) cost = 1; if (cost) for (const o of sim.obstacles) if (Math.hypot(o[0] - x, o[1] - z) < o[2] + 0.6) { cost += 9; break; } } if (x < -240 && x > -312 && segDist(x, z, BOARDWALK, bw) < 2.7 && T.depth(x, z) > -0.05) { [x, z] = bw; cost = 1; } c[k] = cost; this.px[k] = x; this.pz[k] = z; }
     this.g = new Float32Array(GRID * GRID); this.from = new Int32Array(GRID * GRID); this.st = new Int32Array(GRID * GRID); this.run = 0;
   }
   cell(x, z) { return clamp((z + HALF) / CS | 0, 0, GRID - 1) * GRID + clamp((x + HALF) / CS | 0, 0, GRID - 1); }
@@ -23,7 +24,7 @@ class Nav {
     const { c, g, from, st } = this, s = this.open(this.cell(a.x, a.z)), e = this.open(this.cell(b.x, b.z)); if (s === e) return [b]; const run = ++this.run * 2, heap = [[0, s]], ex = e % GRID, ey = e / GRID | 0, H = k => Math.hypot(k % GRID - ex, (k / GRID | 0) - ey); g[s] = 0; st[s] = run; from[s] = -1; let n = 0;
     const up = i => { while (i) { const p = i - 1 >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } }, down = () => { let i = 0; for (;;) { let m = i, l = i * 2 + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (++l < heap.length && heap[l][0] < heap[m][0]) m = l; if (m === i) return; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } };
     while (heap.length && n++ < 9000) { const k = heap[0][1]; const last = heap.pop(); if (heap.length) { heap[0] = last; down(); } if (st[k] === run + 1) continue; st[k] = run + 1; if (k === e) break; const x = k % GRID, y = k / GRID | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!i && !j || x + i < 0 || x + i >= GRID || y + j < 0 || y + j >= GRID) continue; const q = k + j * GRID + i; if (!c[q] || st[q] === run + 1 || i && j && (!c[k + i] || !c[k + j * GRID])) continue; const w = g[k] + c[q] * (i && j ? 1.414 : 1); if (st[q] !== run || w < g[q]) { st[q] = run; g[q] = w; from[q] = k; heap.push([w + H(q), q]); up(heap.length - 1); } } }
-    if (st[e] !== run + 1) return null; const out = [b]; for (let k = from[e]; k >= 0 && k !== s; k = from[k]) out.unshift(V3(this.px[k], 0, -HALF + ((k / GRID | 0) + 0.5) * CS)); return this.pull(a, out);
+    if (st[e] !== run + 1) return null; const out = [b]; for (let k = from[e]; k >= 0 && k !== s; k = from[k]) out.unshift(V3(this.px[k], 0, this.pz[k])); return this.pull(a, out);
   }
   clear(a, b) { const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 2); for (let i = 1; i < n; i++) { const t = i / n, c = this.c[this.cell(lerp(a.x, b.x, t), lerp(a.z, b.z, t))]; if (!c || c > 3.4) return false; } return true; }
   pull(a, p) { const out = []; let i = 0, cur = a; while (i < p.length) { let j = Math.min(p.length - 1, i + 7); while (j > i && !this.clear(cur, p[j])) j--; out.push(p[j]); cur = p[j]; i = j + 1; } return out; }

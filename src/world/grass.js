@@ -32,14 +32,14 @@ export class Grass {
         name: 'grass', attrs: HEAD, uni: UNI, vary: 'V vec3 vC; V float vT; V float vEm;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(d.near, d.far) }, uW: { value: d.w / Math.sqrt(q) }, tLeaf: { value: atlas } },
         vert: ROOT + /* glsl */`
           float clump=vnoise(xz*.55), m=vnoise(xz*.07+3.); float dens=g.grass*smoothstep(.12,.4,clump*.55+m*.6);
-          float hgt=(bio.x*mix(.26,.62,m)+bio.y*mix(.5,.95,m)+bio.z*mix(.4,.9,m)+bio.w*.3)*aB.w*(.55+.75*clump)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.1);
+          float hgt=(bio.x*mix(.26,.62,m)+bio.y*mix(.5,.95,m)+bio.z*mix(.22,.6,m)+bio.w*.3)*aB.w*(.55+.75*clump)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.1);
           float t=position.y, tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0)); float sp=length(w);
           vec2 fc=vec2(cos(aB.z),sin(aB.z)); vec3 lean=vec3(fc.y,0,-fc.x)*aV.z*.9+w*(.055+.035*sin(tl*(3.+aV.y*2.)+xz.x*.8+xz.y*.6))+vec3(ac.x,0.,ac.z)*.05;
           for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float R=uPush[i].w; float k=smoothstep(R,0.,length(e))*step(abs(land.r-uPush[i].y),R+1.); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*k*1.8; hgt*=1.-.45*k; }
           float ll=length(lean); lean*=min(1.,1.7/max(ll,.001)); vec3 dir=normalize(vec3(0,1.+ac.y*.02,0)+lean*t); 
           wpos=root+dir*t*hgt; float wd=uW*(1.+dist*.012); vec3 sd=vec3(fc.x,0,fc.y); wpos+=sd*position.x*wd*(1.-t*.75)*step(.02,hgt);
           wnor=normalize(gn*1.6+cross(sd,dir)*.35*sign(dot(cross(sd,dir),uCam-root))+vec3(0,.6,0));
-          vec3 tip=S(116.,136.,54.)*bio.x+S(232.,184.,92.)*bio.y+S(178.,150.,66.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(aV.x-.5)); tip=mix(tip,mix(S(206.,186.,84.),S(244.,186.,86.),bio.y),sun*(1.-bio.w)*.6);
+          vec3 tip=S(116.,136.,54.)*bio.x+S(218.,184.,118.)*bio.y+S(112.,142.,66.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(aV.x-.5)); tip=mix(tip,mix(S(206.,186.,84.),S(232.,196.,124.),bio.y),sun*(1.-bio.w)*.6);
           vC=mix(g.c*.72,mix(g.c*1.25,tip,.62),t*t*.9+t*.1)*(.8+.4*aV.y); vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
         frag: 'albedo=vC; trans=.55*vT; emis=vEm; albedo=mix(albedo,vec3(1.,.28,.05),sat(vEm*.2));',
       });
@@ -54,7 +54,7 @@ export class Grass {
         float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.5; vC=S(74.,104.,42.); float on=0.;
         if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
         else if(bio.y>.5){ on=smoothstep(.62,.72,k)*.7; tile=${TILE.DAISY}.; vC=mix(S(255.,190.,60.),S(250.,120.,60.),aV.y); sz=.4; }
-        else if(bio.z>.5){ on=smoothstep(.40,.56,k); tile=${TILE.FIREWEED}.; vC=mix(S(255.,40.,140.),S(255.,96.,190.),aV.y); sz=.95; }
+        else if(bio.z>.5){ if(aV.x<.62){ on=smoothstep(.34,.5,f2); sz=.72; vC=mix(S(38.,84.,40.),S(96.,134.,52.),aV.y); } else { on=smoothstep(.58,.7,k); tile=${TILE.DAISY}.; vC=f2<.4?S(255.,206.,70.):f2<.58?S(250.,240.,250.):S(228.,96.,168.); sz=.3; } }
         else { on=smoothstep(.7,.8,k)*.6; tile=${TILE.DAISY}.; vC=mix(S(150.,190.,255.),S(220.,200.,255.),aV.y); sz=.3; }
         on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; vK=tile; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w), tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
         vec3 lean=w*(.05+.02*sin(tl*3.+xz.x+xz.y))+vec3(ac.x,0.,ac.z)*.05; for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float kk=smoothstep(uPush[i].w,0.,length(e)); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*kk*1.4; } lean*=min(1.,1.2/max(length(lean),.001));

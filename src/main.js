@@ -81,7 +81,7 @@ class Game {
     if (!rew) this.phys.step(dt, this); else this.phys.rewind(dt, -clock.rate);
     this.ground.tick(dt, this); this.veg.tick(rew ? 0 : dt, this); this.village.tick(dt, this); this.destroy.tick(dt);
     this.player.update(dt); this.fauna.tick(dt); this.folk.tick(dt); this.ambience(dt); this.pushers();
-    this.fx.tick(dt * clock.rate); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate);
+    this.fx.tick(dt * clock.rate); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
   }
   render() { this.R.render(() => this.magic.portalViews()); this.R.lights.length = 0; }
@@ -94,7 +94,7 @@ class Game {
     if (this.clock.rate < 0) return; const T = this.terrain, c = this.R.cam.position, b = T.biome(c.x, c.z), fx = this.fx, p = V3(), v = V3(), at = (r, h0, h1) => { const a = rand() * TAU, d = Math.sqrt(rand()) * r; p.set(c.x + Math.cos(a) * d, 0, c.z + Math.sin(a) * d); p.y = T.height(p.x, p.z) + lerp(h0, h1, rand()); return p; }, chance = r => rand() < r * dt, gust = this.fields.wind.length() / 2.5;
     if (b[0] > 0.3) { for (let i = 0; i < 3; i++) if (chance(5 * gust)) { at(30, 5, 13); if (T.depth(p.x, p.z) < 0) fx.emit(PT.LEAF, p, v.set(0, -0.5, 0), 9, 0.13 + rand() * 0.07, rand() * 0.75); } if (this.sky.night > 0.35 && this.sky.rain < 0.2) { for (let i = 0; i < 2; i++) if (chance(12)) fx.emit(PT.FIREFLY, at(34, 0.4, 2.6), v.set(rand() - 0.5, 0.1, rand() - 0.5), 7, 0.05); } else if (chance(16)) fx.emit(PT.MOTE, at(18, 0.3, 5), v.set(0, 0.05, 0), 6, 0.018 + rand() * 0.02); }
     if (b[1] > 0.3) { if (chance(6 * gust)) fx.emit(PT.DUST, at(40, 0, 0.6), v.copy(this.fields.wind).multiplyScalar(0.7), 4, 0.9 + rand(), 0.1); if (chance(10)) fx.emit(PT.MOTE, at(20, 0.4, 5), v.set(0, 0, 0), 6, 0.02); }
-    if (b[2] > 0.3) { for (let i = 0; i < 2; i++) if (chance(17)) fx.emit(PT.EMBER, at(34, 0, 3), v.set(rand() - 0.5, 1 + rand(), rand() - 0.5), 5, 0.035 + rand() * 0.03); if (chance(2.2)) fx.emit(PT.SMOKE, at(60, 0, 1), v.set(0, 1.3, 0), 9, 2.6 + rand() * 2, 0.2); }
+    if (b[2] > 0.3) { if (this.sky.night > 0.3) { for (let i = 0; i < 3; i++) if (chance(14)) fx.emit(PT.FIREFLY, at(36, 0.4, 3), v.set(rand() - 0.5, 0.1, rand() - 0.5), 7, 0.05); } else for (let i = 0; i < 2; i++) if (chance(13)) fx.emit(PT.MOTE, at(20, 0.3, 6), v.set(0, 0.06, 0), 7, 0.018 + rand() * 0.02); if (chance(2.4) && this.sky.rain < 0.4) { at(70, 0, 0); p.y = Math.max(p.y, T.waterLevel(p.x, p.z)) + 0.4; fx.emit(PT.SMOKE, p, v.set(0.3, 0.05, 0.1), 11, 3 + rand() * 3, 1.5); } if (chance(1.6 * gust)) fx.emit(PT.LEAF, at(26, 5, 12), v.set(0, -0.4, 0), 9, 0.11, rand() * 0.22); }
     if (b[3] > 0.3) { for (let i = 0; i < 3; i++) if (chance(10 * gust)) fx.emit(PT.SNOW, at(26, 0.5, 8), v.copy(this.fields.wind).multiplyScalar(0.6), 6, 0.025 + rand() * 0.02); }
   }
 

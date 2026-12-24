@@ -1,13 +1,18 @@
-// River, lake and tarn: a flowing surface with a wave-equation ripple sim and ray-traced reflections.
+// River, mere, hot pools and sea: a flowing surface with a wave-equation ripple sim and ray-traced
+// reflections, plus the sheets of falling water between levels.
 import * as THREE from 'three';
-import { N, CELL, HALF } from './terrain.js';
+import { V3, TAU, rand, rng, noise2 } from '../core/util.js';
+import { PT } from '../render/particles.js';
+import { N, CELL, HALF, SEA, SPRINGS, CASCADE, LAKE } from './terrain.js';
 
 const RS = 256, AREA = 56;
 export class Water {
   constructor(R, terrain) {
     this.R = R; const T = terrain, pos = [], fl = [], idx = [], map = new Int32Array(N * N).fill(-1), W = T.water;
     const v = i => { if (map[i] < 0) { map[i] = pos.length / 3; pos.push(-HALF + (i % N) * CELL, W[i], -HALF + (i / N | 0) * CELL); fl.push(T.flow[i * 2], T.flow[i * 2 + 1]); } return map[i]; };
-    for (let z = 0; z < N - 1; z++) for (let x = 0; x < N - 1; x++) { const i = z * N + x, q = [i, i + 1, i + N, i + N + 1]; if (q.some(k => W[k] < -50) || q.every(k => T.h[k] > W[k] + 0.75)) continue; const [a, b, c, d] = q.map(v); idx.push(a, c, b, b, c, d); }
+    for (let z = 0; z < N - 1; z++) for (let x = 0; x < N - 1; x++) { const i = z * N + x, q = [i, i + 1, i + N, i + N + 1]; if (q.some(k => W[k] < -50) || q.every(k => T.h[k] > W[k] + 0.75)) continue; const wl = q.map(k => W[k]); if (Math.max(...wl) - Math.min(...wl) > 0.7) continue; const [a, b, c, d] = q.map(v); idx.push(a, c, b, b, c, d); }
+    // the open sea beyond the edge of the map
+    for (const [x0, z0, x1, z1] of [[HALF, 40, 3400, HALF], [HALF, HALF, 3400, 3400], [150, HALF, HALF, 3400]]) { const n = 6, o = pos.length / 3; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { pos.push(x0 + (x1 - x0) * (i / n) ** 2, SEA, z0 + (z1 - z0) * (j / n) ** 2); fl.push(0, 0); } for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = o + j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(fl, 2)); g.setIndex(idx);
     // ripples
     this.rt = [0, 1].map(() => { const t = R.target(RS, RS, { type: THREE.HalfFloatType, format: THREE.RGFormat }); return t; }); this.cur = 0; this.o = new THREE.Vector2(); this.splats = [];
@@ -20,20 +25,22 @@ export class Water {
       { tI: { value: null }, uShift: { value: new THREE.Vector2() }, uSp: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uSn: { value: 0 }, uRain: { value: 0 }, uSeed: { value: 0 } });
     const mat = this.mat = R.fx({
       name: 'water', attrs: 'in vec2 aF;', vary: 'V vec2 vF;', blend: 'premul', uniforms: this.uR, uni: 'uniform sampler2D tRip; uniform vec4 uRip; uniform mat4 uSunM; uniform float uFlood;', defines: { STEPS: R.q.water, SSR: R.q.ssr },
-      fns: 'float rip(vec2 xz){ vec2 u=(xz-uRip.xy)/uRip.z+.5; return texture(tRip,u).r; }',
-      vert: /* glsl */`wpos.y+=uFlood; vF=aF; vec3 p=wpos; vec4 ac=accelAt(p); vec3 w=windAt(p)-uWind; float e=length(w.xz);
+      fns: /* glsl */`float rip(vec2 xz){ vec2 u=(xz-uRip.xy)/uRip.z+.5; return texture(tRip,u).r; }
+        // three trains of swell rolling in toward the cliffs: xy slope, z height
+        vec3 swell(vec2 p,float t){ vec3 r=vec3(0); const vec4 W[3]=vec4[3](vec4(-.78,-.62,.115,.34),vec4(-.52,-.85,.21,.17),vec4(-.97,-.22,.36,.08)); for(int i=0;i<3;i++){ float a=dot(p,W[i].xy)*W[i].z-t*sqrt(9.8*W[i].z)*.62; float s=sin(a); r.z+=W[i].w*(exp(s-1.)*2.-.6); r.xy+=W[i].xy*W[i].w*W[i].z*2.*exp(s-1.)*cos(a); } return r; }`,
+      vert: /* glsl */`float sea=step(position.y,-2.); wpos.y+=uFlood*(1.-sea); vF=aF; if(sea>.5) wpos.y+=swell(position.xz,timeAt(position)).z*(1.+min(length(uWind)*.08,2.2)); vec3 p=wpos; vec4 ac=accelAt(p); vec3 w=windAt(p)-uWind; float e=length(w.xz);
         wpos.y+=clamp(ac.y*.05,-1.6,2.6)+clamp(w.y*.10,-1.2,4.)-min(e*.012,.35); wpos.xz+=clamp(ac.xz*.03,-1.,1.); float t=timeAt(p); wpos.y+=(sin(p.x*.7+t*1.6)*sin(p.z*.6-t*1.3)*.035+rip(p.xz)*.10)*(1.+min(length(uWind)*.12+e*.12,3.));`,
       frag: /* glsl */`
         vec4 bio=texture(tBiome,wuv(vW.xz)); vec3 V0=vW-uCam; float dist=length(V0); vec3 rd=V0/dist; float t=timeAt(vW); vec4 land=landAt(vW.xz);
-        float ice=smoothstep(.72,.9,bio.w)*smoothstep(1.1,.3,length(vF)); vec3 wd=windAt(vW); float rough=.05+min(length(wd)*.010,.35)+min(length(vF)*.045,.16);
+        float ice=smoothstep(.72,.9,bio.w)*smoothstep(1.1,.3,length(vF)); vec3 wd=windAt(vW); float sea=step(land.g,-2.)*step(-50.,land.g); if(max(abs(vW.x),abs(vW.z))>399.) sea=1.; float spr=smoothstep(SPR.z+4.,SPR.z-4.,distance(vW.xz,SPR.xy)); float rough=.05+min(length(wd)*.010,.35)+min(length(vF)*.045,.16);
         // two flow phases cross-fade so the current never stretches
         vec3 n=vec3(0,1,0); vec2 g=vec2(0); float ph=fract(t*.33); for(int k=0;k<2;k++){ float f=fract(ph+float(k)*.5), w=1.-abs(f*2.-1.); vec2 q=vW.xz-vF*(f-.5)*3.; float e=.12; vec2 a=q*.8+float(k)*7.+uWindOff*.02, b=q*2.3-t*.22;
           g+=w*vec2(vnoise(a+vec2(e,0))-vnoise(a-vec2(e,0))+.5*(vnoise(b+vec2(e,0))-vnoise(b-vec2(e,0))),vnoise(a+vec2(0,e))-vnoise(a-vec2(0,e))+.5*(vnoise(b+vec2(0,e))-vnoise(b-vec2(0,e)))); }
         float r1=.22; vec2 rg=vec2(rip(vW.xz-vec2(r1,0))-rip(vW.xz+vec2(r1,0)),rip(vW.xz-vec2(0,r1))-rip(vW.xz+vec2(0,r1)));
-        n=normalize(vec3(-g.x*rough*9.+rg.x*.55,1.,-g.y*rough*9.+rg.y*.55)); n=normalize(mix(n,vec3((vnoise(vW.xz*2.)-.5)*.05,1,0),ice)); if(dist>60.) n=normalize(mix(n,vec3(0,1,0),smoothstep(60.,260.,dist)*.6));
+        vec3 sw=sea>.5?swell(vW.xz,t)*(1.+min(length(uWind)*.08,2.2)):vec3(0); if(sea>.5){ float e=.2; vec2 q=vW.xz*.33-vec2(t*.22); g+=1.6*vec2(vnoise(q+vec2(e,0))-vnoise(q-vec2(e,0)),vnoise(q+vec2(0,e))-vnoise(q-vec2(0,e))); rough+=.05; } n=normalize(vec3(-g.x*rough*9.+rg.x*.55-sw.x*1.7,1.,-g.y*rough*9.+rg.y*.55-sw.y*1.7)); n=normalize(mix(n,vec3((vnoise(vW.xz*2.)-.5)*.05,1,0),ice)); if(dist>60.) n=normalize(mix(n,vec3(0,1,0),smoothstep(60.,260.,dist)*.6));
         // refraction
         vec2 ru=suv+n.xz*.035*(1.-ice)/(1.+dist*.04); if(texture(tLin,ru).r<vZ) ru=suv; vec3 bed=texture(tScene,ru).rgb; float bz=texture(tLin,ru).r, thick=max(0.,(bz-vZ)*dist/vZ);
-        vec3 deep=mix(mix(S(24.,62.,66.),S(18.,84.,92.),bio.y),S(40.,34.,52.),bio.z*.6)*(dot(uAmbSky,vec3(.33))*1.6+.25*uKeyCol.g*max(uKeyDir.y,0.)); vec3 c=mix(bed*mix(vec3(1.),vec3(.62,.86,.84),sat(thick)),deep,1.-exp(-thick*.42));
+        float bog=bio.z*smoothstep(7.,4.6,land.g)*(1.-sea); vec3 deep=mix(mix(S(24.,66.,70.),S(24.,122.,126.),bio.y),mix(S(24.,118.,112.),S(22.,34.,26.),bog),bio.z); deep=mix(deep,mix(S(12.,92.,112.),S(44.,168.,160.),smoothstep(8.,1.5,vW.y-land.r)*step(max(abs(vW.x),abs(vW.z)),399.)),sea); deep=mix(deep,S(84.,224.,206.),spr); deep*=(dot(uAmbSky,vec3(.33))*1.6+.25*uKeyCol.g*max(uKeyDir.y,0.)); vec3 c=mix(bed*mix(vec3(1.),mix(vec3(.62,.86,.84),vec3(.72,.66,.44),bog),sat(thick)),deep,1.-exp(-thick*mix(mix(.42,.95,bog),1.7,spr)));
         // reflection: trace the depth buffer, then the height field, then the sky
         vec3 R0=reflect(rd,n); R0.y=abs(R0.y)+.015; R0=normalize(R0); vec3 rc=skyGrad(R0); { vec2 q=vW.xz+R0.xz*min((uCloud.y+30.-vW.y)/R0.y,1600.); float cl=smoothstep(.18,.6,texture(tCloudMap,q/uCloud.x+.5).r); rc=mix(rc,mix(uSkyMid*.7+uKeyCol*.10,uSkyHor,.3),cl*.6*smoothstep(.02,.2,R0.y)); }
         #if SSR
@@ -41,15 +48,52 @@ export class Water {
           if(hit<.99){ float q=3.; for(int i=0;i<12;i++){ vec3 p=vW+R0*q; if(landAt(p.xz).r+7.*texture(tBiome,wuv(p.xz)).x>p.y){ vec4 f=fogAt(p); vec4 b=texture(tBiome,wuv(p.xz)); vec3 lc=(S(120.,96.,44.)*b.x+S(196.,122.,72.)*b.y+S(110.,80.,60.)*b.z+S(190.,206.,226.)*b.w)*(uAmbSky*.6+uKeyCol*.18); rc=mix(mix(lc,f.rgb,f.a),rc,.15); break; } q*=1.42; } }
           rc=mix(rc,hc,hit); }
         #endif
-        float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.); fr=mix(fr,.10+.4*fr,ice); float sh=sunShadow(vW,vec3(0,1,0),ign(gl_FragCoord.xy)*6.28,4)*cloudShade(vW);
+        float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.); fr*=1.-.45*spr; fr*=1.-.5*sea; fr=mix(fr,.10+.9*fr,bog); fr=mix(fr,.10+.4*fr,ice); float sh=sunShadow(vW,vec3(0,1,0),ign(gl_FragCoord.xy)*6.28,4)*cloudShade(vW);
         vec3 icec=mix(S(150.,190.,214.),S(214.,234.,244.),vnoise(vW.xz*.5))*(uAmbSky*.9+uKeyCol*.3*sh); float crack=smoothstep(.02,.0,abs(vnoise(vW.xz*.42)-.5))+smoothstep(.015,.0,abs(vnoise(vW.xz*1.1+9.)-.5))*.5; icec=mix(icec,vec3(.9,1.,1.)*(uAmbSky+uKeyCol*.3*sh),crack*.6); c=mix(c,icec,ice*.86);
         c=mix(c,rc,fr*mix(1.,.6,ice)); float sp=pow(max(dot(R0,uKeyDir),0.),320.)*9.+pow(max(dot(R0,uKeyDir),0.),40.)*.35; c+=uKeyCol*sp*sh*(1.-ice*.6);
         // foam at the banks, in rapids and wherever power touches the water
-        float fo=smoothstep(.34,.0,thick)*.75+smoothstep(1.7,4.2,length(vF))*.8+smoothstep(4.,16.,length(wd-uWind))*.8+smoothstep(.18,.6,abs(rip(vW.xz)))*.6; float fn=vnoise(vW.xz*3.1-vF*t*.9)*.6+vnoise(vW.xz*7.7-vF*t*1.2)*.4; fo=smoothstep(.55,.72,fn*.7+fo*.5)*sat(fo*1.6)*(1.-ice); c=mix(c,(uAmbSky*1.1+uKeyCol*.34*sh)*vec3(.95,1.,.98),fo*.8);
-        vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a); o=vec4(c,1.)*smoothstep(0.,.10,thick+ice);`,
+        float fo=smoothstep(.34,.0,thick)*.75+smoothstep(1.7,4.2,length(vF))*.8+smoothstep(4.,16.,length(wd-uWind))*.8+smoothstep(.18,.6,abs(rip(vW.xz)))*.6; if(sea>.5&&max(abs(vW.x),abs(vW.z))<398.){ float dw=vW.y-land.r, nz=vnoise(vW.xz*.22)*2.4; fo+=smoothstep(4.2,.3,dw)*smoothstep(.15,.85,.5+.5*sin(dw*2.1+t*1.15+nz))*1.15; } if(sea>.5) fo+=smoothstep(.16,.42,sw.z)*(.25+smoothstep(4.,14.,length(uWind)))*.8; float fn=vnoise(vW.xz*3.1-vF*t*.9)*.6+vnoise(vW.xz*7.7-vF*t*1.2)*.4; fo=smoothstep(.55,.72,fn*.7+fo*.5)*sat(fo*1.6)*(1.-ice); c=mix(c,(uAmbSky*1.1+uKeyCol*.34*sh)*vec3(.95,1.,.98),fo*.8);
+        vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a); o=vec4(c,1.)*smoothstep(0.,mix(.10,.22,sea),thick+ice);`,
     });
     // refraction blends itself, so draw it where the bank meets the surface without a hard edge
-    this.mesh = R.addFx(g, mat, { order: -10 });
+    this.mesh = R.addFx(g, mat, { order: -10 }); this.falls(terrain); this.pads(terrain);
+  }
+  /** Lily pads and lotus: they ride the surface, flip in a gale and drift upward when gravity lets go. */
+  pads(T) {
+    const r = rng(91), P = [], L = []; for (let i = 0; i < 9000 && P.length < 1100; i++) { const a = r() * TAU, R = LAKE.r * Math.sqrt(r()) * 1.15, x = LAKE.x + Math.cos(a) * R, z = LAKE.z + Math.sin(a) * R, d = T.depth(x, z); if (T.waterLevel(x, z) > 6 || d < 0.12 || d > 2 || noise2(x * 0.09, z * 0.09) < 0.08 || T.riv[T.idx(x, z)] < 7) continue; const s = r.range(0.22, 0.52); if (P.some((q, k) => k > P.length - 260 && Math.hypot(q[0] - x, q[2] - z) < (q[3] + s) * 0.8)) continue; P.push([x, LAKE.y + 0.03, z, s, r() * TAU, r()]); if (r() < 0.09) L.push([x + s * 0.7, LAKE.y + 0.04, z, r.range(0.16, 0.24), r() * TAU, r()]); }
+    const surf = this.R.surface({ name: 'lily', attrs: 'in float aK; in vec4 iA; in vec2 iB;', uni: 'uniform float uFlood;', vary: 'V vec3 vP; V float vK; V float vS;', side: THREE.DoubleSide, uniforms: { uFlood: { value: 0 } }, vert: /* glsl */`
+        float c=cos(iB.x), s=sin(iB.x); vec3 q=position*iA.w; q=vec3(q.x*c-q.z*s,q.y,q.x*s+q.z*c); vec3 b=iA.xyz; float t=timeAt(b); vec3 w=windAt(b)-uWind*.5; vec4 ac=accelAt(b); float lift=smoothstep(7.,22.,length(w))+smoothstep(4.,9.,ac.y);
+        vec2 d=normalize(w.xz+1e-3); float al=dot(q.xz,d); q.y+=(al+iA.w)*lift*.9*(1.-aK*.5); wpos=b+q; wpos.y+=uFlood+sin(t*1.3+b.x*.8+b.z*.6)*.018+clamp(ac.y*.05,0.,3.); wpos.xz+=vec2(sin(t*.31+iB.y*40.),cos(t*.27+iB.y*30.))*.05+clamp(ac.xz*.04,-1.5,1.5); wnor=normalize(vec3(normal.x*c-normal.z*s,normal.y,normal.x*s+normal.z*c)+vec3(-d.x,0,-d.y)*lift); vP=position; vK=aK; vS=iB.y;`,
+      frag: /* glsl */`float r=length(vP.xz), an=atan(vP.z,vP.x); vec3 g=mix(S(42.,86.,40.),S(128.,154.,62.),vS*.7+.3*r); g*=.82+.18*smoothstep(.0,.35,abs(sin(an*6.))); g=mix(g,S(150.,96.,60.),smoothstep(.86,1.,r)*step(.55,vS)*.8);
+        vec3 pet=mix(S(255.,250.,240.),S(236.,110.,160.),smoothstep(.2,1.,r)*step(.35,vS)); albedo=vK>1.5?S(255.,206.,70.):vK>.5?pet:g; if(vK<.5) N=normalize(vec3(0,1,0)+vec3(vP.x,0,vP.z)*-.18); gloss=vK<.5?.28:0.; trans=vK>.5?.7:.25;` });
+    surf.main.uniforms.uFlood = this.R.u.uFlood; const mk = (pos, k, idx, A) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(k, 1)); g.setIndex(idx); g.computeVertexNormals(); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(A.flatMap(a => a.slice(0, 4))), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(A.flatMap(a => a.slice(4))), 2)); g.instanceCount = A.length; return this.R.add(g, surf, { shadow: false }); };
+    const pos = [0, 0, 0], k = [0], idx = [], n = 13; for (let i = 0; i <= n; i++) { const a = 0.16 + i / n * (TAU - 0.32); pos.push(Math.cos(a), 0.02, Math.sin(a)); k.push(0); if (i) idx.push(0, i + 1, i); }
+    const q = [], qk = [], qi = []; for (const [m, rad, h, w, o] of [[8, 1, 0.55, 0.3, 0], [7, 0.72, 0.85, 0.24, 0.4], [5, 0.42, 1.0, 0.18, 0.2]]) for (let i = 0; i < m; i++) { const a = i / m * TAU + o, c = Math.cos(a), s = Math.sin(a), b = q.length / 3; q.push(c * 0.12, 0.05, s * 0.12, c * rad * 0.65 - s * w, h * 0.45, s * rad * 0.65 + c * w, c * rad, h, s * rad, c * rad * 0.65 + s * w, h * 0.45, s * rad * 0.65 - c * w); qk.push(1, 1, 1, 1); qi.push(b, b + 1, b + 2, b, b + 2, b + 3); } { const b = q.length / 3; q.push(0.14, 0.42, 0, -0.07, 0.42, 0.12, -0.07, 0.42, -0.12); qk.push(2, 2, 2); qi.push(b, b + 1, b + 2); }
+    this.lily = [mk(pos, k, idx, P), mk(q, qk, qi, L)];
+  }
+  /** Every place water drops from one level to the next. The sheets bend with wind and hang in stopped time. */
+  falls(T) {
+    const F = this.list = [], C = CASCADE, at = s => V3(C.x + C.ux * s, 0, C.z + C.uz * s), add = (p, y0, y1, dx, dz, reach, w) => F.push({ p: V3(p.x, y0, p.z), y1, dx, dz, reach, w, foot: V3(p.x + dx * reach, y1, p.z + dz * reach) });
+    add(at(-0.7), C.y[0], C.y[1], C.ux, C.uz, 3.4, 6.4); add(at(15.3), C.y[1], C.y[2], C.ux, C.uz, 4.2, 9.5);
+    const P = SPRINGS.pools; for (const a of P) { let n = 0; for (const b of [...P].sort((u, v) => v[3] - u[3])) { const dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz), up = a[3] - b[3]; if (up < 0.4 || d > a[2] + b[2] + 4 || n > 1) continue; n++; const ux = dx / d, uz = dz / d, o = a[2] * 0.96; add({ x: SPRINGS.x + a[0] + ux * o, z: SPRINGS.z + a[1] + uz * o }, SPRINGS.y + a[3] + 0.02, SPRINGS.y + b[3], ux, uz, Math.min(3, Math.max(1.6, d - a[2] - b[2] + 2.4)), 2.8); } }
+    const U = 12, V = 18, pos = [], idx = []; for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) pos.push(i / U - 0.5, j / V, 0); for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) { const a = j * (U + 1) + i; idx.push(a, a + U + 1, a + 1, a + 1, a + U + 1, a + U + 2); }
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.instanceCount = F.length; g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(F.flatMap(f => [f.p.x, f.p.y, f.p.z, f.w])), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(F.flatMap(f => [f.dx, f.dz, f.reach, f.p.y - f.y1])), 4));
+    const mat = this.R.fx({ name: 'falls', attrs: 'in vec4 iA,iB;', vary: 'V vec2 vU; V vec2 vD; V vec3 vN;', vert: /* glsl */`
+        float u=position.x, q=position.y, D=iB.w, fall=max(q-.10,0.)/.90; vec3 f=vec3(iB.x,0,iB.y), sd=vec3(-iB.y,0,iB.x); vec3 top=iA.xyz; float tl=timeAt(top-vec3(0,D*.5,0));
+        float st=vnoise(vec2(u*iA.w*1.3,3.)), ou=iB.z*(q<.1?q*2.:.2+.8*sqrt(fall)); wpos=top+f*(ou+(st-.5)*.9*fall)+sd*u*iA.w*(1.-.12*fall+.14*fall*fall); wpos.y=top.y+.05-D*fall-(q<.1?0.:.0)+u*u*.3*step(q,.1);
+        vec3 w=windAt(wpos)-uWind*.6; vec4 ac=accelAt(wpos); float k=min(1.,D*.12)*fall; wpos+=vec3(w.x,0.,w.z)*.16*k*(1.-.3*fall); wpos+=clamp(ac.xyz*.12,-vec3(6),vec3(9))*k; wpos+=f*sin(tl*5.+u*9.+q*14.)*.10*fall;
+        vU=vec2(u,fall); vD=vec2(D,iA.w); vN=normalize(f+vec3(0,.35,0)+sd*(st-.5));`,
+      frag: /* glsl */`
+        float t=timeAt(vW), D=vD.x, y=vU.y*D; float v=y*.16-t*1.25*(.7+.3*min(1.,D*.1)); float a=vnoise(vec2(vU.x*vD.y*2.6,v*2.4)), b=vnoise(vec2(vU.x*vD.y*6.3+4.,v*5.1+1.)), c0=vnoise(vec2(vU.x*vD.y*1.1,v*1.1+7.)); float s=a*.45+b*.3+c0*.35;
+        float edge=smoothstep(.5,.36,abs(vU.x)+.16*(b-.5)); float al=smoothstep(.22,.62,s+.22*vU.y)*edge*(1.-.25*vU.y); al=max(al,edge*.55*smoothstep(.12,.0,vU.y));
+        float sh=sunShadow(vW,vN,ign(gl_FragCoord.xy)*6.28,4)*cloudShade(vW), tr=pow(max(dot(normalize(vW-uCam),uKeyDir),0.),4.);
+        vec3 c=mix(vec3(.42,.72,.76),vec3(1.,1.,.98),smoothstep(.35,.8,s))*(uAmbSky*1.15+uKeyCol*sh*(.30+.18*max(dot(vN,uKeyDir),0.)+.5*tr)); vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a); al*=sat((sz-vZ)*4.)*.96; o=vec4(c,1.)*al;` });
+    this.R.addFx(g, mat, { order: -8 });
+  }
+  /** Spray at the foot of the falls and steam off the hot pools. */
+  mist(dt, sim) {
+    const f = sim.focus, fx = sim.fx, v = V3(), p = V3(); if (sim.clock.rate <= 0) return; for (const F of this.list) { const D = F.p.y - F.y1, d = F.foot.distanceTo(f), far = D > 6 ? 190 : 60; if (d > far) continue; if (D > 6 && sim.fields.list.length) { p.set(F.p.x, (F.p.y + F.y1) / 2, F.p.z); if (sim.fields.timeAt(p) < 0.2) { sim.note('stillfall'); continue; } if (sim.fields.accelAt(p, v) < 0.5 || v.y > 5) { sim.note('upstream'); continue; } } const big = D > 6, n = big ? 26 : 4; if (rand() < dt * n) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.3, F.foot.z + F.dx * u); if (big) fx.emit(PT.SMOKE, p, v.set((rand() - 0.5) * 2 + F.dx * 1.4, 1.4 + rand() * 2.2, (rand() - 0.5) * 2 + F.dz * 1.4), 2.6 + rand() * 2.4, 1.1 + rand() * 1.4, 2.7); } if (d < 70 && rand() < dt * n * 2) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.15, F.foot.z + F.dx * u); fx.emit(PT.SPLASH, p, v.set((rand() - 0.5) * 3 + F.dx, 1.5 + rand() * (big ? 4 : 1.4), (rand() - 0.5) * 3 + F.dz), 0.9, 0.05 + rand() * 0.05); if (d < 26) this.splash(p, 0.5, -0.5); } }
+    const d = Math.hypot(f.x - SPRINGS.x, f.z - SPRINGS.z); if (d < 170) for (let i = 0; i < 2; i++) if (rand() < dt * (d < 80 ? 11 : 6)) { const P = SPRINGS.pools[rand() * SPRINGS.pools.length | 0], a = rand() * TAU, r = P[2] * Math.sqrt(rand()) * 0.85; fx.emit(PT.SMOKE, p.set(SPRINGS.x + P[0] + Math.cos(a) * r, SPRINGS.y + P[3] + 0.2, SPRINGS.z + P[1] + Math.sin(a) * r), v.set(0, 0.7 + rand() * 0.7, 0), 5 + rand() * 4, 0.9 + rand() * 1.3, 2.3); } for (const m of this.lily) m.visible(Math.hypot(f.x - LAKE.x, f.z - LAKE.z) < 330);
   }
   setQuality() { this.mat.defines.STEPS = this.R.q.water; this.mat.defines.SSR = this.R.q.ssr; this.mat.needsUpdate = true; }
   /** Disturb the surface at a world position. */

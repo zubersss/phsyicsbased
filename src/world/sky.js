@@ -13,11 +13,11 @@ const PAL = [
   },
   { // Emberstone: teal sky, cream light, orange rock
     day: P(['#2f7f86', '#8fc4a6', '#fbeeb4', '#ffd08c', '#6fa69c', '#efe2ac', '#78a8b4', '#8c5a34'], [0.0032, 14, 0.012, 0.9], [1.1, 0.38]),
-    dusk: P(['#215a68', '#dc9a5c', '#ffd05c', '#ffb052', '#a87468', '#f2ae62', '#6f8ca8', '#8a4a2c'], [0.0036, 14, 0.012, 0.92], [1.14, 0.4]),
+    dusk: P(['#2a5f78', '#e0a078', '#ffd070', '#ffbd78', '#94788c', '#eeb48a', '#7a8cb4', '#805040'], [0.0036, 14, 0.012, 0.92], [1.14, 0.4]),
   },
-  { // Cinder Shore: always a little on fire
-    day: P(['#3c7280', '#d8a878', '#ffdc74', '#ffcf80', '#6f7c8a', '#f0bc74', '#7c92ac', '#7c4c34'], [0.0050, 8, 0.013, 0.93], [1.2, 0.38]),
-    dusk: P(['#7a2c48', '#e4582e', '#ffb440', '#ff8a38', '#8c2a4c', '#ff7434', '#a4588c', '#7a2c30'], [0.0056, 8, 0.012, 0.95], [1.24, 0.42]),
+  { // Mossmere: teal fog with peach light coming through it
+    day: P(['#3f8a94', '#93c4b0', '#f6e2ae', '#ffdc9c', '#5c8c80', '#c6dcb8', '#7aa8a6', '#4e5c34'], [0.0078, 5, 0.016, 0.94], [1.12, 0.37]),
+    dusk: P(['#2f6070', '#c49a7c', '#ffcd86', '#ffba70', '#4c7c7c', '#eab486', '#7494a2', '#5c5a3a'], [0.0082, 5, 0.015, 0.95], [1.14, 0.4]),
   },
   { // Moonveil: thin blue air
     day: P(['#2468a8', '#84bcdc', '#e6f2f6', '#fff0d2', '#7ea6d0', '#dcecf6', '#86aee0', '#8fa4c4'], [0.0046, 36, 0.010, 0.92], [1.08, 0.3]),
@@ -93,7 +93,7 @@ export class Sky {
     const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
     u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash; u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
-    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.005, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1.0, 1.75, night);
+    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1.0, 1.75, night);
     c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.62); c.uTintH.value.set(1.03, 1, 0.95);
   }
 }
