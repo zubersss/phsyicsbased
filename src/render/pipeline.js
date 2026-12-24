@@ -69,7 +69,7 @@ export class Renderer {
   surface({ name, attrs = '', uni = '', vary = '', fns = '', vert, alpha = '', frag, uniforms = {}, side = THREE.FrontSide, flip = false, shadowSide }) {
     const u = { ...this.u, ...uniforms };
     const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\nvW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
-    const head = `#define V in\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
+    const head = `#define V in\n#ifdef SHADOW\n#define LEAFT 0.\n#else\n#define LEAFT mod(uFrame,16.)*.61803\n#endif\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
     const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); }` });
     const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alpha}\n oA=vec4(1.); }` });
     return { main, shadow };

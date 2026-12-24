@@ -65,9 +65,9 @@ def leaf(kind, r, seg=8):
     v = np.array(rows); v[:, 0] -= .5; f = np.array([[i * 5 + j, i * 5 + 5 + j, i * 5 + 6 + j, i * 5 + 1 + j] for i in range(seg) for j in range(4)]); vein = np.tile([1., .92, 1.25, .92, 1.], seg + 1); return v, f, vein
 
 # ---- bake --------------------------------------------------------------------------------------------
-def bake(P, out, name, res, spp=28, relief=1.0):
+def render(P, res, spp=28, out='.', film=False, reach=.22):
+    """Look straight down on the pile; returns every pass as an array."""
     import OpenEXR
-    from PIL import Image
     bpy.ops.wm.read_factory_settings(use_empty=True); _ico.clear(); sc = bpy.context.scene
     v = np.concatenate(P.v).astype(np.float32); quads = [f for f in P.f if f.shape[1] == 4]; tris = [f for f in P.f if f.shape[1] == 3]; q = np.concatenate(quads) if quads else np.zeros((0, 4), int); t = np.concatenate(tris) if tris else np.zeros((0, 3), int)
     me = bpy.data.meshes.new('tile'); me.vertices.add(len(v)); me.vertices.foreach_set('co', v.ravel()); me.loops.add(q.size + t.size); me.loops.foreach_set('vertex_index', np.concatenate([q.ravel(), t.ravel()]).astype(np.int32)); me.polygons.add(len(q) + len(t))
@@ -76,10 +76,14 @@ def bake(P, out, name, res, spp=28, relief=1.0):
     m = bpy.data.materials.new('m'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); at = nt.nodes.new('ShaderNodeVertexColor'); at.layer_name = 'C'; d = nt.nodes.new('ShaderNodeBsdfDiffuse'); o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(at.outputs[0], d.inputs[0]); nt.links.new(d.outputs[0], o.inputs[0]); me.materials.append(m)
     av = nt.nodes.new('ShaderNodeOutputAOV'); av.aov_name = 'R'; nt.links.new(at.outputs[1], av.inputs['Value'])
     cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = S; cam.clip_end = 20; co = bpy.data.objects.new('c', cam); co.location = (0, 0, 8); sc.collection.objects.link(co); sc.camera = co
-    w = bpy.data.worlds.new('w'); sc.world = w; w.light_settings.distance = .22; sc.render.engine = 'CYCLES'; c = sc.cycles; c.samples = spp; c.use_adaptive_sampling = False; c.use_denoising = False; c.max_bounces = 0; c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.4
-    vl = sc.view_layers[0]; vl.use_pass_combined = False; vl.use_pass_z = True; vl.use_pass_position = True; vl.use_pass_normal = True; vl.use_pass_diffuse_color = True; vl.use_pass_ambient_occlusion = True; aov = vl.aovs.add(); aov.name = 'R'; aov.type = 'VALUE'
-    r = sc.render; r.resolution_x = r.resolution_y = res; r.image_settings.media_type = 'MULTI_LAYER_IMAGE'; r.image_settings.file_format = 'OPEN_EXR_MULTILAYER'; r.image_settings.color_depth = '32'; fp = os.path.join(out, name + '.exr'); r.filepath = fp; bpy.ops.render.render(write_still=True)
+    w = bpy.data.worlds.new('w'); sc.world = w; w.light_settings.distance = reach; sc.render.engine = 'CYCLES'; c = sc.cycles; c.samples = spp; c.use_adaptive_sampling = False; c.use_denoising = False; c.max_bounces = 0; c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.4
+    vl = sc.view_layers[0]; vl.use_pass_combined = film; sc.render.film_transparent = film; vl.use_pass_z = True; vl.use_pass_position = True; vl.use_pass_normal = True; vl.use_pass_diffuse_color = True; vl.use_pass_ambient_occlusion = True; aov = vl.aovs.add(); aov.name = 'R'; aov.type = 'VALUE'
+    r = sc.render; r.resolution_x = r.resolution_y = res; r.image_settings.media_type = 'MULTI_LAYER_IMAGE'; r.image_settings.file_format = 'OPEN_EXR_MULTILAYER'; r.image_settings.color_depth = '32'; fp = os.path.join(out, '_tile%d.exr' % os.getpid()); r.filepath = fp; bpy.ops.render.render(write_still=True)
     ch = {k.split('.', 1)[1]: np.asarray(c.pixels, np.float32) for q in OpenEXR.File(fp, separate_channels=True).parts for k, c in q.channels.items()}; os.remove(fp)
+    return ch
+def bake(P, out, name, res, spp=28, relief=1.0):
+    from PIL import Image
+    ch = render(P, res, spp, out)
     get = lambda n, o: np.stack([ch[n + '.' + x] for x in o], -1); col = get('Diffuse Color', 'RGB'); nor = get('Normal', 'XYZ'); ao = ch['Ambient Occlusion.R']; h = ch['Position.Z']; ro = next(v for k, v in ch.items() if k.split('.')[0] == 'R')
     mean = col.mean((0, 1)); rel = np.clip(col / mean * .5, 0, 1); lo, hi = np.percentile(h, [.5, 99.5]); hn = np.clip((h - lo) / (hi - lo + 1e-6), 0, 1); nn = nor / np.maximum(np.linalg.norm(nor, axis=-1, keepdims=True), 1e-6)
     enc = lambda x: (np.clip(x, 0, 1) * 255 + .5).astype(np.uint8)

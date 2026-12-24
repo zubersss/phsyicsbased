@@ -49,7 +49,7 @@ export class Vegetation {
   constructor(R, terrain, atlas) {
     this.R = R; this.T = terrain; this.items = []; this.rocks = []; this.burning = new Set(); this.changed = new Set();
     const attrs = 'in vec2 aT; in vec4 aD; in vec4 iA,iB,iC,iT;'.replace('in vec2 aT; ', ''), vary = 'V vec4 vD; V vec2 vUv2; V float vHue; V float vBurn; V vec3 vL;';
-    const uni = 'uniform float uTall,uFlex; uniform sampler2D tLeaf; uniform vec3 uPal[4]; uniform vec3 uBk[2]; uniform float uKind;';
+    const uni = 'uniform float uTall,uFlex; uniform sampler2D tLeaf,tLeafN; uniform vec3 uPal[4]; uniform vec3 uBk[2]; uniform float uKind;';
     const surfs = {}; this.cutU = { tCut: { value: null } };
     const make = (kind, cut) => {
       const u = { tLeaf: { value: atlas }, uPal: { value: PAL[kind].map(h => lin(h)) }, uBk: { value: BARK[kind].map(h => lin(h)) }, uKind: { value: WOOD[kind] || 0 }, uTall: { value: TALL[kind] || 15 }, uFlex: { value: FLEX[kind] || 1 }, ...this.cutU };
@@ -68,10 +68,11 @@ export class Vegetation {
       });
       const leaf = R.surface({
         name: cut ? 'cut-leaf' : 'leaf', ...X, uniforms: u, side: THREE.DoubleSide,
-        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float gone=smoothstep(.35,.95,vBurn); if(tx.a<.38||h31(floor(vL*3.))<gone) discard;`,
+        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.10+.72*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); } float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;`,
         frag: /* glsl */`
           float hu=clamp(vHue+(vD.z-.5)*.62+(tx.g-.5)*.5,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
-          c*=.42+tx.r*.95; c=mix(c,uBk[0],tx.b*.85); float dc=length(vW-uCam); if(dc<1.4&&ign(gl_FragCoord.xy)>dc/1.4) discard;
+          { vec2 ln=texture(tLeafN,vUv2).rg*2.-1.; N=bump(N,vW,dFdx(vUv2),dFdy(vUv2),vec2(ln.x,-ln.y)*.75); } gloss=.34*(1.-tx.b);
+          c*=.42+tx.r*.95; c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&ign(gl_FragCoord.xy)>dc/1.4) discard;
           albedo=c*(.72+.4*vD.x); trans=.85*(1.-tx.b); if(vD.w>1.5) trans=.35;
           if(vD.w>3.5){ if(tx.g>.9) albedo=(vHue<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
           else if(vD.w>2.5){ albedo=mix(S(54.,72.,64.),S(134.,152.,130.),tx.r); trans=.38; }

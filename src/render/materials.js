@@ -7,7 +7,7 @@ export const LAYERS = ['turf', 'litter', 'soil', 'pebbles', 'granite', 'sandston
 const N = 512, W = 5, L = LAYERS.length;
 export const MAT = Object.fromEntries(LAYERS.map((n, i) => [n, i]));
 
-const image = async src => { const i = new Image(); i.decoding = 'async'; i.src = new URL(src, document.baseURI).href; await i.decode(); return i; };
+export const image = async src => { const i = new Image(); i.decoding = 'async'; i.src = new URL(src, document.baseURI).href; await i.decode(); return i; };
 /** The three sheets become two arrays. Rows are flipped so that v points up, as it did in Blender. */
 export async function loadMaterials() {
   const A = new Uint8Array(N * N * 4 * L), B = new Uint8Array(N * N * 4 * L); A.fill(128); B.fill(128); let ok = true;

@@ -1,6 +1,7 @@
 // Textures made at start-up: uneven tone for large surfaces, a noise table, and foliage.
 import * as THREE from 'three';
 import { rng, TAU, clamp } from '../core/util.js';
+import { image } from './materials.js';
 
 const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
 
@@ -20,7 +21,7 @@ export function strokeTexture(size = 512) {
 
 export const TILE = { MAPLE: 0, ASPEN: 1, BOUGH: 2, TIP: 3, FERN: 4, BUSH: 5, FIREWEED: 6, UMBEL: 7, LEAF: 8, DAISY: 9, TWIG: 10, MAPLE2: 11, MOSS: 12, FROND: 13, REED: 14, BROM: 15 };
 /** 4 x 4 atlas. R brightness, G hue shift, B 1 for twigs, A coverage. */
-export function leafAtlas(T = 256) {
+export async function leafAtlas(T = 512) {
   const S = T * 4, [c, g] = canvas(S), r = rng(33);
   const col = (tone, hue, wood = 0) => `rgb(${tone | 0},${hue | 0},${wood ? 255 : 0})`;
   const tile = (i, fn) => { g.save(); g.beginPath(); g.rect((i % 4) * T, (i >> 2) * T, T, T); g.clip(); g.translate((i % 4) * T, (i >> 2) * T); g.scale(T / 256, T / 256); fn(); g.restore(); };
@@ -53,10 +54,15 @@ export function leafAtlas(T = 256) {
   tile(TILE.REED, () => { for (let i = 0; i < 26; i++) { const x = r.range(70, 186), a = (x - 128) / 150 + r.range(-0.1, 0.1), L = r.range(120, 236); let px = x, py = 256, an = -Math.PI / 2 + a * 0.6; for (let k = 0; k < 9; k++) { an += a * 0.08; const nx = px + Math.cos(an) * L / 9, ny = py + Math.sin(an) * L / 9; line(px, py, nx, ny, 9 * (1 - k / 10), col(84 + k * 13 + r() * 40, 70 + r() * 90)); px = nx; py = ny; } } for (const [x, y] of [[104, 40], [140, 20], [168, 58]]) { line(x, 256, x, y - 16, 4, col(130, 90)); g.fillStyle = col(96, 128, 1); g.beginPath(); g.ellipse(x, y + 20, 8, 27, 0, 0, TAU); g.fill(); } });
   // a bromeliad: sword leaves with a burning spike
   tile(TILE.BROM, () => { for (let i = 0; i < 18; i++) { const a = -Math.PI / 2 + (i / 17 - 0.5) * 2.7, L = r.range(80, 120); drop(128 + Math.cos(a) * L * 0.5, 236 + Math.sin(a) * L * 0.5, L * 0.55, 10, a, 80 + r() * 80, 0); } for (let k = 0; k < 15; k++) for (const s of [-1, 1]) { const y = 196 - k * 11, a = -Math.PI / 2 + s * (0.95 - k * 0.045); drop(128 + Math.cos(a) * 16, y + Math.sin(a) * 16, 22 - k * 0.7, 6, a, 175 + r() * 80, 255); } });
-  const px = g.getImageData(0, 0, S, S).data, out = new Uint8Array(px.length);
+  const px = g.getImageData(0, 0, S, S).data, out = new Uint8Array(px.length), nor = new Uint8Array(px.length).fill(128);
   for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; out[i] = a > 20 ? px[i] : 150; out[i + 1] = a > 20 ? px[i + 1] : 128; out[i + 2] = a > 20 ? px[i + 2] : 0; out[i + 3] = a; }
-  const t = new THREE.DataTexture(out, S, S); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+  // the leaves modelled in Blender (tools/blender/foliage.py) replace the drawn ones wherever both exist
+  try {
+    const [la, lb] = await Promise.all(['assets/leaf-a.jpg', 'assets/leaf-b.jpg'].map(image)), grab = im => { g.globalCompositeOperation = 'copy'; g.drawImage(im, 0, 0, S, S); return g.getImageData(0, 0, S, S).data; }, A = grab(la).slice(), B = grab(lb);
+    for (const i of [TILE.MAPLE, TILE.MAPLE2, TILE.ASPEN, TILE.BUSH, TILE.BOUGH, TILE.TIP, TILE.FERN, TILE.FROND, TILE.LEAF]) for (let y = (i >> 2) * T; y < ((i >> 2) + 1) * T; y++) for (let x = (i % 4) * T, o = (y * S + x) * 4; x < (i % 4 + 1) * T; x++, o += 4) { out[o] = A[o]; out[o + 1] = A[o + 1]; out[o + 2] = A[o + 2] > 128 ? 255 : 0; out[o + 3] = B[o + 2]; nor[o] = B[o]; nor[o + 1] = B[o + 1]; }
+  } catch (e) { console.warn('Leaf sheets could not be loaded; drawn leaves are used instead.', e); }
+  const tex = d => { const t = new THREE.DataTexture(d, S, S); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  return [tex(out), tex(nor)];
 }
 const smoothUp = t => Math.min(1, 0.45 + t * 2.4);
 
