@@ -24,6 +24,16 @@ export async function loadMaterials() {
   return { tMatA: { value: tex(A) }, tMatB: { value: tex(B) }, ok };
 }
 
+/** The light baked in Cycles: eight layers, four of sky visibility and four of bounced colour. */
+export async function loadLight() {
+  try {
+    const [a, b] = await Promise.all(['assets/light-a.png', 'assets/light-b.png'].map(image)), G = b.width / 2, d = new Uint8Array(G * G * 4 * 8), c = document.createElement('canvas'); c.width = c.height = G;
+    const g = c.getContext('2d', { willReadFrequently: true }), grab = (im, x, y) => { g.drawImage(im, x * G, y * G, G, G, 0, 0, G, G); return g.getImageData(0, 0, G, G).data; };
+    for (let l = 0; l < 4; l++) { const x = l & 1, y = l >> 1, v = grab(a, x, y), o = grab(b, x, y), k = grab(a, x + 2, y), n = G * G * 4; for (let i = 0; i < n; i++) { d[l * n + i] = (i & 3) === 3 ? o[i - 3] : v[i]; d[(l + 4) * n + i] = k[i]; } }
+    const t = new THREE.DataArrayTexture(d, G, G, 8); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return { tLight: { value: t }, uBaked: { value: 1 } };
+  } catch (e) { console.warn('The baked light could not be loaded; open sky is used instead.', e); const t = new THREE.DataArrayTexture(new Uint8Array(32).fill(128), 1, 1, 8); t.needsUpdate = true; return { tLight: { value: t }, uBaked: { value: 0 } }; }
+}
+
 export const MATS = /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray tMatA,tMatB; uniform float uFrame;
 ${LAYERS.map((n, i) => `#define L_${n.toUpperCase()} ${i}.`).join('\n')}

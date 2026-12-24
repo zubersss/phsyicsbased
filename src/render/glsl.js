@@ -173,7 +173,15 @@ uniform sampler2D tEnv; uniform vec3 uSH[9];
 vec2 envUv(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z); vec2 e=n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.); return e*.5+.5; }
 vec3 envAt(vec3 r,float ro){ return textureLod(tEnv,envUv(normalize(r)),ro*(1.7-.7*ro)*5.).rgb; }
 vec3 skyLight(vec3 n){ return max(uSH[0]+uSH[1]*n.y+uSH[2]*n.z+uSH[3]*n.x+uSH[4]*(n.x*n.y)+uSH[5]*(n.y*n.z)+uSH[6]*(3.*n.z*n.z-1.)+uSH[7]*(n.x*n.z)+uSH[8]*(n.x*n.x-n.y*n.y),0.); }
-vec4 probeAt(vec3 p,vec3 n){ return vec4(skyLight(n),1.); }
+precision highp sampler2DArray; uniform sampler2DArray tLight; uniform float uBaked;
+// Baked in Cycles (tools/blender/light.py): four layers of probes over the land, each holding how open the sky is from
+// every side and the colour of whatever hides the rest of it. The sky and the sun of the moment are applied here.
+vec4 probeAt(vec3 p,vec3 n,vec3 r){
+  vec3 q=p+n*1.1; vec2 u=q.xz/WORLD+.5; float h=max(q.y-landAt(q.xz).r,.55), s=h<3.2?(h-.55)/2.65:h<10.?1.+(h-3.2)/6.8:h<26.?2.+(h-10.)/16.:3.; float a=min(floor(s),2.), f=s-a;
+  vec4 v=mix(texture(tLight,vec3(u,a)),texture(tLight,vec3(u,a+1.)),f); vec3 g=mix(texture(tLight,vec3(u,a+4.)).rgb,texture(tLight,vec3(u,a+5.)).rgb,f); g*=g*.625; float o=v.a*v.a, high=smoothstep(26.,60.,h)*uBaked+1.-uBaked; vec3 d=(v.rgb-.5)*1.25; o=mix(o,.5,high); d=mix(d,vec3(0.,.5,0.),high); g=mix(g,vec3(.16,.15,.08),high);
+  float see=clamp(o+dot(d,n),.012,1.); vec3 up=skyLight(vec3(0,1,0)), sky=skyLight(normalize(n+vec3(0,1.15,0))), lit=g*(up*min(o*2.,1.)*.9+uKeyCol*max(uKeyDir.y,0.)*smoothstep(.02,.5,o)*.62);
+  return vec4(sky*see+lit*(1.-see),smoothstep(0.,.42,o+dot(d,r)));
+}
 vec3 ggx(vec3 n,vec3 v,vec3 l,float ro,vec3 f0){ float nl=dot(n,l); if(nl<=0.) return vec3(0); vec3 h=normalize(v+l); float a=ro*ro, a2=a*a, nh=sat(dot(n,h)), nv=max(dot(n,v),.03), q=nh*nh*(a2-1.)+1.; float D=a2/(3.14159*q*q), G=.5/mix(2.*nl*nv,nl+nv,a); float x=1.-sat(dot(v,h)); return (f0+(1.-f0)*x*x*x*x*x)*min(D*G,60.)*nl; }
 vec3 envBrdf(vec3 f0,float ro,float nv){ vec4 r=ro*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; vec2 ab=vec2(-1.04,1.04)*a+r.zw; return f0*ab.x+ab.y; }
 `;

@@ -239,7 +239,7 @@ export class Renderer {
         vec3 sun=uKeyCol*sh, V=-rd; float nv=max(dot(V,Nn),.03); vec3 F0=mix(vec3(.04),al,me), df=al*(1.-me);
         vec3 c=df*sun*li; float back=pow(max(dot(rd,uKeyDir),0.),4.)*tr; c+=al*(al+.12)*sun*(back*3.4+.30*tr*sat(-nl))*vec3(1.2,1.08,.62); // light through leaves, ears and cloth
         c+=ggx(Nn,V,uKeyDir,ro,F0)*sun*3.14159;
-        vec4 gi=uGI>.5?texture(tGI,uv0):vec4(0,0,0,.92); float occ=mix(1.,gi.a,.95); vec4 pb=probeAt(P,Nn); float so=sat(pow(nv+occ,exp2(-8.*ro-1.))-1.+occ)*pb.a;
+        vec4 gi=uGI>.5?texture(tGI,uv0):vec4(0,0,0,.92); float occ=mix(1.,gi.a,.95); vec4 pb=probeAt(P,Nn,normalize(reflect(rd,Nn)+vec3(0,.15,0))); float so=sat(pow(nv+occ,exp2(-8.*ro-1.))-1.+occ)*pb.a;
         vec3 mo=max(vec3(occ),((al*2.04-.33)*occ*occ+(al*-4.8+.64)*occ+(al*2.76+.69))*occ); // pale things bounce light inside their own creases
         c+=df*(pb.rgb*mo*1.05+gi.rgb*1.5);
         c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv);

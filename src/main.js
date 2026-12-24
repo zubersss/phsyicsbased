@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { V3, clamp, lerp, damp, rand, smooth, nextTask, TAU } from './core/util.js';
 import { Fields, F } from './physics/fields.js';
 import { Renderer, QUALITY } from './render/pipeline.js';
-import { loadMaterials } from './render/materials.js';
+import { loadMaterials, loadLight } from './render/materials.js';
 import { strokeTexture, leafAtlas, noiseTable } from './render/textures.js';
 import { Particles, Rain, PT } from './render/particles.js';
 import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
@@ -43,7 +43,7 @@ class Game {
     this.terrain.isIce = (x, z) => Math.hypot(x - TARN.x, z - TARN.z) < TARN.r + 12 && this.terrain.waterLevel(x, z) > -50;
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
-    let atlas; await step(0.34, 'Laying out bark and stone', async () => { const { tMatA, tMatB } = await loadMaterials(); Object.assign(shared.uniforms, { tMatA, tMatB }); });
+    let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
     await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); });
     const R = this.R;
