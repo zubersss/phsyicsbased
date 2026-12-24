@@ -35,12 +35,12 @@ export async function loadLight() {
 }
 
 export const MATS = /* glsl */`
-precision highp sampler2DArray; uniform sampler2DArray tMatA,tMatB; uniform float uFrame;
+precision highp sampler2DArray; uniform sampler2DArray tMatA,tMatB; uniform float uFrame; uniform vec2 uMip;
 ${LAYERS.map((n, i) => `#define L_${n.toUpperCase()} ${i}.`).join('\n')}
 struct Mt{vec3 c;float h;vec2 n;float r;float ao;};
 Mt mtOf(vec4 a,vec4 b){ vec3 c=a.rgb*2.; return Mt(c*c*(.8+.2*c),a.a,b.rg*2.-1.,b.b,b.a); }
-Mt matU(float l,vec2 uv){ return mtOf(texture(tMatA,vec3(uv,l)),texture(tMatB,vec3(uv,l))); }
-Mt matG(float l,vec2 uv,vec2 dx,vec2 dy){ return mtOf(textureGrad(tMatA,vec3(uv,l),dx,dy),textureGrad(tMatB,vec3(uv,l),dx,dy)); }
+Mt matU(float l,vec2 uv){ return mtOf(texture(tMatA,vec3(uv,l),uMip.x),texture(tMatB,vec3(uv,l),uMip.x)); }
+Mt matG(float l,vec2 uv,vec2 dx,vec2 dy){ dx*=uMip.y; dy*=uMip.y; return mtOf(textureGrad(tMatA,vec3(uv,l),dx,dy),textureGrad(tMatB,vec3(uv,l),dx,dy)); }
 /** Lay one material over another: where they meet, whatever stands higher shows. */
 Mt over(Mt a,Mt b,float t){ float k=smoothstep(.25,.75,t+(b.h-a.h)*t*(1.-t)*3.2); return Mt(mix(a.c,b.c,k),mix(a.h,b.h,k),mix(a.n,b.n,k),mix(a.r,b.r,k),mix(a.ao,b.ao,k)); }
 /** Tilt a normal by a tangent-space slope, with the tangent frame taken from how uv runs across the screen. */

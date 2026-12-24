@@ -49,23 +49,27 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   vec4 s1=texture(tStroke,p.xz*.21), s2=texture(tStroke,p.zx*.043+.3), s3=texture(tStroke,p.xz*.0097);
   float t=mix(.5,s1.r,detail), m=s2.r, M=smoothstep(.3,.7,s3.r*.6+vnoise(p.xz*.021)*.5);
   float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=smoothstep(66.,126.,p.z)*bio.y;
-  // Amberwood: moss, meadow light and fallen leaves
-  vec3 fo=mix(S(40.,60.,30.),S(84.,102.,42.),t); fo=mix(fo,mix(S(92.,102.,40.),S(150.,148.,58.),t),M*.7);
-  float lit=smoothstep(.62,.8,vnoise(p.xz*.13)+.25*(t-.5)); fo=mix(fo,mix(S(140.,70.,34.),S(214.,124.,48.),t),lit*.6);
-  float dell=smoothstep(17.,5.,land.a)*bio.x; fo=mix(fo,mix(mix(S(58.,74.,26.),S(138.,146.,50.),t),mix(S(78.,54.,38.),S(140.,102.,70.),t),smoothstep(.55,.75,m)*.7),dell*.7);
-  // Emberstone: rust soil under golden grass, all gold on the plains
-  vec3 ca=mix(S(150.,78.,42.),S(206.,122.,66.),t); ca=mix(ca,mix(S(158.,128.,66.),S(214.,182.,112.),t),smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M)*.85);
-  ca=mix(ca,mix(S(146.,72.,48.),S(204.,112.,72.),t),spr*.75);
-  // Mossmere: black peat, moss and fern light
-  vec3 bu=mix(S(38.,44.,28.),S(82.,82.,44.),t); bu=mix(bu,mix(S(48.,84.,34.),S(116.,146.,58.),t),smoothstep(.28,.62,M)*.9); bu=mix(bu,mix(S(92.,66.,40.),S(150.,112.,66.),t),smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.55);
-  // Moonveil: wind-packed snow
-  float dr=vnoise(vec2(p.x*.045+p.z*.11,p.z*.02-p.x*.012)+vnoise(p.xz*.03)*1.6), rib=vnoise(vec2(p.x*.16+p.z*.42,p.z*.07-p.x*.05)+dr*2.);
-  vec3 fr=mix(S(150.,176.,214.),S(232.,239.,247.),sat(t*.35+M*.25+smoothstep(.25,.7,dr)*.35+smoothstep(.3,.7,rib)*.25));
+  // Each country is worked out only where some of it lies.
+  vec3 fo=vec3(0),ca=vec3(0),bu=vec3(0),fr=vec3(0); float lit=0.,dr=0.,rib=0.,bus=0.;
+  if(bio.x>.003){ // Amberwood: moss, meadow light and fallen leaves
+    fo=mix(S(40.,60.,30.),S(84.,102.,42.),t); fo=mix(fo,mix(S(92.,102.,40.),S(150.,148.,58.),t),M*.7);
+    lit=smoothstep(.62,.8,vnoise(p.xz*.13)+.25*(t-.5)); fo=mix(fo,mix(S(140.,70.,34.),S(214.,124.,48.),t),lit*.6);
+    float dell=smoothstep(17.,5.,land.a)*bio.x; fo=mix(fo,mix(mix(S(58.,74.,26.),S(138.,146.,50.),t),mix(S(78.,54.,38.),S(140.,102.,70.),t),smoothstep(.55,.75,m)*.7),dell*.7); }
+  if(bio.y>.003){ // Emberstone: rust soil under golden grass, all gold on the plains
+    ca=mix(S(150.,78.,42.),S(206.,122.,66.),t); ca=mix(ca,mix(S(158.,128.,66.),S(214.,182.,112.),t),smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M)*.85);
+    ca=mix(ca,mix(S(146.,72.,48.),S(204.,112.,72.),t),spr*.75); }
+  if(bio.z>.003){ // Mossmere: black peat, moss and fern light
+    bus=smoothstep(.62,.8,vnoise(p.xz*.09+9.)); bu=mix(S(38.,44.,28.),S(82.,82.,44.),t); bu=mix(bu,mix(S(48.,84.,34.),S(116.,146.,58.),t),smoothstep(.28,.62,M)*.9); bu=mix(bu,mix(S(92.,66.,40.),S(150.,112.,66.),t),bus*.55); }
+  if(bio.w>.003){ // Moonveil: wind-packed snow
+    dr=vnoise(vec2(p.x*.045+p.z*.11,p.z*.02-p.x*.012)+vnoise(p.xz*.03)*1.6); rib=vnoise(vec2(p.x*.16+p.z*.42,p.z*.07-p.x*.05)+dr*2.);
+    fr=mix(S(150.,176.,214.),S(232.,239.,247.),sat(t*.35+M*.25+smoothstep(.25,.7,dr)*.35+smoothstep(.3,.7,rib)*.25)); }
   g.c=fo*bio.x+ca*bio.y+bu*bio.z+fr*bio.w;
   g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12; g.snow=bio.w;
-  g.m.x=bio.x*max(lit*.9,smoothstep(.40,.62,vnoise(p.xz*.055+3.))*.75*(1.-M*.6))+bio.z*smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
+  g.m.x=(bio.x>.003?bio.x*max(lit*.9,smoothstep(.40,.62,vnoise(p.xz*.055+3.))*.75*(1.-M*.6)):0.)+bio.z*bus*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
   // cliffs
-  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+bio.w*(vnoise(p.xz*.10+p.y*.05)*.6+vnoise(p.xz*.31)*.4-.52)*.42);
+  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+(bio.w>.003?bio.w*(vnoise(p.xz*.10+p.y*.05)*.6+vnoise(p.xz*.31)*.4-.52)*.42:0.));
+  g.h=(t-.5)*.014+(m-.5)*.012;
+  if(cl>.003){
   float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
   // broken faces: slanted planes that catch or lose the light, never level courses of brick
   float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, wrp=vnoise(p.xz*.05)*2., face=vnoise3(vec3(p.x*.13+p.y*.05+wrp,p.y*.075,p.z*.13-p.y*.05+wrp)), fold=vnoise3(vec3(p.x*.31-p.y*.04,p.y*.12,p.z*.31+p.y*.03+5.));
@@ -81,12 +85,13 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   // relief, in metres: ledges, slabs and cracks on the faces, turf and grit on the flat
   g.h=mix((t-.5)*.014+(m-.5)*.012,(face*.55+fold*.22+b3*.10+smoothstep(.36,.62,bed)*.5*bio.y+thin*.16*bio.y)*(1.-.75*gul*bio.w)-crk*.03,cl);
   g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.16*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl; g.rock=cl; g.snow*=mix(1.,gul,cl);
+  }
   // paths, with leaf litter drifting across them in the forest
   float pd=land.b+(s1.r-.5)*1.1+(m-.5)*1.4, pa=smoothstep(1.75,.9,pd);
   vec3 pc=mix(S(92.,64.,58.),S(168.,124.,98.),t); pc=mix(pc,mix(S(178.,100.,60.),S(230.,160.,104.),t),bio.y); pc=mix(pc,mix(S(66.,52.,38.),S(132.,104.,70.),t),bio.z); pc=mix(pc,mix(S(168.,182.,206.),S(214.,224.,238.),t),bio.w*.8);
   g.m.y=mix(g.m.y,1.,pa*(1.-bio.w*.8)); g.m.x*=1.-pa*.55; g.snow*=1.-pa*.55;
   float leaf=step(.56,s1.a)*bio.x; pc=mix(pc,mix(S(170.,62.,30.),S(236.,150.,54.),s1.r),leaf*smoothstep(.2,1.5,pd)*.9);
-  g.c=mix(g.c,pc,pa); g.grass*=1.-smoothstep(2.1,1.2,land.b+(m-.5)*1.2);
+  if(pa>0.) g.c=mix(g.c,pc,pa); g.grass*=1.-smoothstep(2.1,1.2,land.b+(m-.5)*1.2);
   // shore
   float wl=land.g-land.r; float sh=smoothstep(-.9,-.1,wl);
   vec3 mud=mix(S(74.,62.,54.),S(140.,122.,104.),t); mud=mix(mud,mix(S(150.,92.,58.),S(222.,164.,108.),t),bio.y); mud=mix(mud,S(168.,186.,206.),bio.w*.7); mud=mix(mud,mix(S(34.,36.,28.),S(74.,70.,46.),t),bio.z);
@@ -143,6 +148,8 @@ vec4 fogAt(vec3 p){
 export const SHADOWS = /* glsl */`
 uniform sampler2DShadow tSh0,tSh1,tSh2;
 uniform mat4 uShM[3];
+uniform sampler2D tLee; // over the whole valley: how high the shade of the hills stands, and how far off the hill is
+float lee(vec3 p){ vec2 s=texture(tLee,p.xz/WORLD+.5).rg; return smoothstep(-1.,1.,(p.y-s.r)/(.15+s.g*.02)); }
 uniform vec4 uShR; // texel world sizes of the three cascades, w softness
 uniform sampler2D tCloudMap;
 uniform vec3 uCloud; // map size, base height, top height
@@ -153,17 +160,19 @@ float cloudShade(vec3 p){
   float c=texture(tCloudMap,q/uCloud.x+.5).r;
   return 1.-.82*smoothstep(.34,.72,c);
 }
-int cascadeOf(vec3 p,out vec3 q,float lim){
-  for(int c=0;c<3;c++){ q=(uShM[c]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(c<2?lim:.485,c<2?lim:.485,.485)))) return c; } return -1;
+int cascadeOf(vec3 p,out vec3 q,float lim,int c0){
+  for(int c=c0;c<3;c++){ q=(uShM[c]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(c<2?lim:.485,c<2?lim:.485,.485)))) return c; } return -1;
 }
 float sunShadow(vec3 p,vec3 n,float rot,int taps){
-  float nl=max(dot(n,uKeyDir),0.); vec3 q; int c=cascadeOf(p,q,.485-.07*fract(rot*.1591549)); if(c<0) return 1.; // each map fades into the next, pixel by pixel
+  float nl=max(dot(n,uKeyDir),0.); vec3 q; int c=cascadeOf(p,q,.485-.07*fract(rot*.1591549),0); if(c<0) return lee(p); // each map fades into the next, pixel by pixel
   float tx=c==0?uShR.x:c==1?uShR.y:uShR.z;
-  p+=n*tx*(1.2+2.2*(1.-nl)); q=(uShM[c]*vec4(p,1.)).xyz; q.z-=.0006;
+  vec3 at=p; p+=n*tx*(1.2+2.2*(1.-nl)); q=(uShM[c]*vec4(p,1.)).xyz; q.z-=.0006;
   float s=0., px=(c==0?1.6:1.2)/float(textureSize(tSh0,0).x)*uShR.w;
   for(int i=0;i<taps;i++){ float r=sqrt((float(i)+.5)/float(taps)),a=float(i)*2.3999632+rot; s+=shTap(c,vec3(q.xy+vec2(cos(a),sin(a))*r*px,q.z)); }
   s/=float(taps);
-  if(c==2){ vec2 e=abs(q.xy-.5); s=mix(s,1.,smoothstep(.4,.485,max(e.x,e.y))); }
+  // The finest map leaves out what the next one shows well enough: the leaves overhead, whose shade is soft by the time it gets here.
+  if(c==0&&s>.01){ p=at+n*uShR.y*(1.+2.*(1.-nl)); q=(uShM[1]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(.49)))){ q.z-=.0008; px=1.9/float(textureSize(tSh1,0).x); int m=taps/2+1; float f=0.; for(int i=0;i<m;i++){ float r=sqrt((float(i)+.5)/float(m)),a=float(i)*2.3999632+rot+1.; f+=texture(tSh1,vec3(q.xy+vec2(cos(a),sin(a))*r*px,q.z)); } s=min(s,f/float(m)); } }
+  if(c==2){ vec2 e=abs(q.xy-.5); s=mix(s,1.,smoothstep(.4,.485,max(e.x,e.y)))*lee(at); }
   return s;
 }
 `;

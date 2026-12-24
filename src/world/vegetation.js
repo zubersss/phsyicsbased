@@ -67,8 +67,12 @@ export class Vegetation {
           albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;${cut ? CUT_FACE : ''}`,
       });
       const leaf = R.surface({
-        name: cut ? 'cut-leaf' : 'leaf', ...X, uniforms: u, side: THREE.DoubleSide,
-        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.10+.72*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); } float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;`,
+        name: cut ? 'cut-leaf' : 'leaf', ...X, uniforms: u, side: THREE.DoubleSide, // a crown covers its own shadow many times over, so its shadow asks one question only
+        alphaS: `${cut ? CUT_ALPHA : ''}if(texture(tLeaf,vUv2).a<.14+.6*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))||vBurn>.35&&h31(floor(vL*3.))<smoothstep(.35,.95,vBurn)) discard;`,
+        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.10+.72*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); } float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;
+#ifndef SHADOW
+{ vec3 fq=cross(dFdx(vW),dFdy(vW)); if(abs(dot(fq,normalize(vW-uCam)))<length(fq)*(.06+.30*fract(ign(gl_FragCoord.xy+17.)+LEAFT))) discard; } // a card of leaves seen edge-on is a splinter: let it dissolve
+#endif`,
         frag: /* glsl */`
           float hu=clamp(vHue+(vD.z-.5)*.62+(tx.g-.5)*.5,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
           { vec2 ln=texture(tLeafN,vUv2).rg*2.-1.; N=bump(N,vW,dFdx(vUv2),dFdy(vUv2),vec2(ln.x,-ln.y)*.75); } gloss=.34*(1.-tx.b);
@@ -82,10 +86,10 @@ export class Vegetation {
       return { wood, leaf };
     }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true);
     this.species = SPECIES.map(([kind, seed]) => {
-      const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, lods: [], sh: [], n: [0, 0, 0] };
+      const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, high: g.H > 4.5, lods: [], sh: [], n: [0, 0, 0] }; // the shade of a high crown is soft: the finest shadow map does without it
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };
-      const pair = (l, opts, cap2, w = l) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap2 * 16), 16).setUsage(THREE.DynamicDrawUsage), gs = [inst(g.wood[w] || g.wood[2], buf)], ms = [R.add(gs[0], sf.wood, opts)]; if (g.leaves) { gs.push(inst(g.leaves[l], buf)); ms.push(R.add(gs[1], sf.leaf, opts)); } return { buf, gs, ms, cap: cap2 }; };
-      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(Math.max(1, c), { main: false, cascades: [c] }, 500, c + 1)); // a shadow needs far less of the tree than the eye does
+      const pair = (l, opts, cap2, w = l) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap2 * 16), 16).setUsage(THREE.DynamicDrawUsage), gs = [inst(g.wood[w] || g.wood[2], buf)], ms = [R.add(gs[0], sf.wood, opts)]; if (g.leaves && !(opts.cascades?.[0] === 0 && sp.high)) { gs.push(inst(g.leaves[l], buf)); ms.push(R.add(gs[1], sf.leaf, opts)); } return { buf, gs, ms, cap: cap2 }; };
+      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false, order: l * 2 }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(Math.max(1, c), { main: false, cascades: [c] }, 500, c + 1)); // a shadow needs far less of the tree than the eye does
       return sp;
     });
     this.rockSurf = R.surface({
@@ -94,7 +98,7 @@ export class Vegetation {
       frag: ROCK_FRAG,
     });
     this.rockTypes = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => { const a = i > 5 ? buildColumn(500 + i * 3) : buildRock(100 + i * 7, 3, i > 3 ? 1.15 : 0.72), b = i > 5 ? a : buildRock(100 + i * 7, 1, i > 3 ? 1.15 : 0.72), mk = (g, o, c) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(c * 16), 16).setUsage(THREE.DynamicDrawUsage), q = new THREE.InstancedBufferGeometry(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, j) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, j * 4))); q.instanceCount = 0; return { buf, gs: [q], ms: [R.add(q, this.rockSurf, o)], cap: c }; }; return { hull: a.hull, geom: a.geom, lods: [mk(a.geom, { shadow: false }, 160), mk(b.geom, { shadow: false }, 400)], sh: [0, 1, 2].map(c => mk(c ? b.geom : a.geom, { main: false, cascades: [c] }, 300)) }; });
-    this.haste = { low: 1.6, phone: 1.3, medium: 1.15 }[R.qname] || 1; this.grid = new Map(); this.place();
+    this.haste = { low: 1.6, phone: 1.3, medium: 1.2, high: 1.12, ultra: 1.05 }[R.qname] || 1; this.grid = new Map(); this.place();
   }
   cell(x, z) { return ((x + HALF) / 12 | 0) + ((z + HALF) / 12 | 0) * 80; }
   /** Trees and rocks within r of a point. */
@@ -161,7 +165,7 @@ export class Vegetation {
     this.list(this.rockTypes, sp => sp.lods, push => { for (const t of this.rocks) { if (!t.alive) continue; const e = t.m.elements, d = Math.hypot(e[12] - cam.x, e[14] - cam.z); if (d > 60 + t.s * 260) continue; sph.center.set(e[12], e[13], e[14]); sph.radius = t.s * 1.5; if (!frustum.intersectsSphere(sph)) continue; push(t.ty, d < 14 + t.s * 16 ? 0 : 1, t); } });
   }
   updateShadow(c, R) {
-    const f = { [c]: true }; this.list(this.species, sp => sp.sh, push => { for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H * 0.5 / t.s; if (R.casts(e[12] + e[4] * h, e[13] + e[5] * h, e[14] + e[6] * h, Math.max(t.H * 0.62, this.species[t.sp].spread * t.s) + 0.5)) push(t.sp, c, t); } }, f);
+    const f = { [c]: true }; this.list(this.species, sp => sp.sh, push => { for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H * 0.5 / t.s; if (R.casts(e[12] + e[4] * h, e[13] + e[5] * h, e[14] + e[6] * h, Math.max(t.H * 0.62, this.species[t.sp].spread * t.s) + 0.5, this.species[t.sp].high)) push(t.sp, c, t); } }, f);
     this.list(this.rockTypes, sp => sp.sh, push => { for (const t of this.rocks) { const e = t.m.elements; if (t.alive && R.casts(e[12], e[13], e[14], t.s * 1.5)) push(t.ty, c, t); } }, f);
   }
   list(sets, pick, fill, only) {

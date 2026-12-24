@@ -24,7 +24,7 @@ export function modelSurface(R, name, bones, model, { extra = '', uniforms = {},
     name, attrs: 'in vec3 aB; in vec2 aM;', uni: `uniform sampler2D tCol,tMix,tNor; uniform float uNight,uStorm,uGlow; uniform vec3 uGem; ${uni}`, vary: 'V vec3 vP; V vec2 vU; flat V vec2 vM; V vec3 vR0; V vec3 vR1; V vec3 vR2;', uniforms: { ...model.tex, uB: { value: bones }, ...uniforms },
     vert: 'mat4 m=uB[int(aB.x+.5)]; if(aB.z>0.) m=m*(1.-aB.z)+uB[int(aB.y+.5)]*aB.z; wpos=(m*vec4(position,1.)).xyz; vR0=m[0].xyz; vR1=m[1].xyz; vR2=m[2].xyz; vP=position; vU=uv; vM=aM;',
     frag: /* glsl */`
-      vec3 on=texture(tNor,vU).xyz*2.-1., mx=texture(tMix,vU).xyz; vec4 c0=texture(tCol,vU); albedo=c0.rgb*c0.rgb; mat3 rm=mat3(vR0,vR1,vR2); N=normalize(rm*on); int mt=int(vM.x+.5); float rough=mx.x, near=smoothstep(11.,4.,distance(uCam,vW)); metal=mx.y; ao=mx.z;
+      vec3 on=texture(tNor,vU,uMip.x).xyz*2.-1., mx=texture(tMix,vU,uMip.x).xyz; vec4 c0=texture(tCol,vU,uMip.x); albedo=c0.rgb*c0.rgb; mat3 rm=mat3(vR0,vR1,vR2); N=normalize(rm*on); int mt=int(vM.x+.5); float rough=mx.x, near=smoothstep(11.,4.,distance(uCam,vW)); metal=mx.y; ao=mx.z;
       if(near>0.&&(mt==4||mt==12||mt==13)){ Mt w=side3(mt==4?L_WEAVE:L_LEATHER,vP,normalize(on),mt==4?5.5:mt==12?4.:11.,near*(mt==4?.8:mt==12?.7:.3),N); albedo*=mix(vec3(1),w.c,near*(mt==13?.25:.7)); rough=mix(rough,clamp(rough+(w.r-.7)*.6,.05,1.),near*(1.-metal)); }
       if(mt==4){ albedo*=mix(vec3(1),vec3(.62,.60,.70),smoothstep(.0,.05,albedo.g-max(albedo.r,albedo.b))*(1.-metal)); float f=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+f*.9*(1.-metal); trans=.10*(1.-metal); } else if(mt==13) trans=.22; else if(mt==8) trans=.25;
       gloss=1.-rough;

@@ -64,7 +64,7 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 - `src/audio.js`: every sound is synthesised.
 - `assets`: models and textures. All of them are made by the scripts in `tools/blender`, which sculpt, unwrap and bake in [Blender](https://www.blender.org) running as a Python module (`pip install bpy`).
 
-**About the ray tracing.** Browsers cannot use a graphics card's ray tracing hardware, so the rays here are marched in shaders: bounce light and reflections against the depth buffer, long reflections against the terrain, and clouds and light shafts through volumes. What is off screen is approximated from the terrain and sky. High and Ultra trace more rays and need a strong graphics card. Auto lowers resolution first, then quality, to stay smooth.
+**About the ray tracing.** Browsers cannot use a graphics card's ray tracing hardware, so the rays here are marched in shaders: bounce light and reflections against the depth buffer, long reflections against the terrain, and clouds and light shafts through volumes. What is off screen is approximated from the terrain and sky. High and Ultra march more finely, draw with more pixels and paint fuller grass, clouds and leaves; Ultra is built to hold 30 frames a second on a flagship phone. Auto lowers resolution first, then quality, to stay smooth.
 
 ## Test
 

@@ -104,8 +104,8 @@ export class Sky {
     const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
     u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash; u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
-    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1.0, 1.75, night);
+    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 0.86, night);
     this.harmonics(R);
-    c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.62); c.uTintH.value.set(1.03, 1, 0.95);
+    c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.5); c.uTintH.value.set(1.03, 1, 0.95);
   }
 }

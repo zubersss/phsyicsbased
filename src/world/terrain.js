@@ -241,8 +241,8 @@ export class TerrainMesh {
     });
     this.sh = [0, 0, 1, 3, 4].map(l => this.lods[l]).map(g => { // skylines must agree between shadow maps, so all are cast from fine tiles
       const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
-    this.lods.forEach(g => R.add(g, surf, { shadow: false }));
-    this.sh.forEach((g, c) => R.add(g, surf, { main: false, cascades: [c % 3] }));
+    this.lods.forEach(g => R.add(g, surf, { shadow: false, order: 9 })); // the dearest shader of all goes last, so whatever grass and trees hide is never worked out
+    this.sh.forEach((g, c) => { if (c % 3 < 2) R.add(g, surf, { main: false, cascades: [c % 3] }); }); // the farthest map leaves the hills to R.lee
   }
   /** A 25 m square was opened down to `lo` metres: draw its tile finer from now on. */
   dug(x, z, lo) { const t = this.tiles[(z >> 1) * 16 + (x >> 1)]; t.dug = 1; t.box.min.y = Math.min(t.box.min.y, t.lo + lo); t.box.max.y = Math.max(t.box.max.y, t.hi + 6); }

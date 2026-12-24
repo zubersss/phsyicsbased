@@ -39,19 +39,19 @@ export class Grass {
   }
   build(atlas, push) {
     const R = this.R, q = R.q.grass; this.meshes?.forEach(m => m.remove()); this.meshes = []; this.rings = [];
-    const thin = { high: 0.55, ultra: 0 }[R.qname] ?? 1, defs = [{ from: 3, to: 12, lo: 1 - 0.6 * thin, size: 2.5, half: 6, near: 0, far: 15, n: 288, blades: 3, seg: 5, w: 0.0036, h: 1.06 }, { from: 14, to: 40, lo: 1 - 0.66 * thin, size: 7, half: 26, near: 14, far: 62, n: 425, blades: 4, seg: 2, w: 0.019, h: 1.04 }, { from: 60, to: 150, lo: 1 - 0.55 * thin, size: 18, near: 60, far: 215, n: 475, blades: 2, seg: 1, w: 0.11, h: 1.15 }];
+    const thin = { high: 0.95, ultra: 0.86 }[R.qname] ?? 1, defs = [{ from: 3, to: 12, lo: 1 - 0.6 * thin, size: 2.5, half: 6, near: 0, far: 15, n: 264, blades: 3, seg: 5, w: 0.0082, h: 1.06 }, { from: 14, to: 40, lo: 1 - 0.66 * thin, size: 7, half: 26, near: 14, far: 62, n: 425, blades: 4, seg: 2, w: 0.021, h: 1.04 }, { from: 60, to: 150, lo: 1 - 0.55 * thin, size: 18, near: 60, far: 215, n: 410, blades: 2, seg: 1, w: 0.125, h: 1.15 }];
     for (const [k, d] of defs.entries()) {
       const r = rng(k + 60), pos = [], b = [], v = [], idx = [];
       for (let i = 0; i < Math.round(d.n * q); i++) {
         const x = r(), z = r(), hue = r();
         for (let j = 0; j < d.blades; j++) {
-          const ox = x + r.range(-0.09, 0.09) / d.size, oz = z + r.range(-0.09, 0.09) / d.size, a = r() * TAU, h = r.range(0.55, 1.25), base = pos.length / 3;
-          for (let s = 0; s <= d.seg; s++) { const t = s / d.seg; for (const e of s === d.seg ? [0] : [-1, 1]) { pos.push(e, t, 0); b.push(ox, oz, a, h); v.push(hue, r(), r.range(0.1, 0.5), i / (d.n * q)); } }
+          const ox = x + r.range(-0.09, 0.09) / d.size, oz = z + r.range(-0.09, 0.09) / d.size, a = r() * TAU, h = r.range(0.55, 1.25), one = r(), lean = r.range(0.1, 0.5), base = pos.length / 3; // both edges of a blade must share these, or it opens like a book
+          for (let s = 0; s <= d.seg; s++) { const t = s / d.seg; for (const e of s === d.seg ? [0] : [-1, 1]) { pos.push(e, t, 0); b.push(ox, oz, a, h); v.push(hue, one, lean, i / (d.n * q)); } }
           for (let s = 0; s < d.seg; s++) { const p = base + s * 2; if (s === d.seg - 1) idx.push(p, p + 1, p + 2); else idx.push(p, p + 1, p + 2, p + 2, p + 1, p + 3); }
         }
       }
       const surf = R.surface({
-        name: 'grass', attrs: HEAD, uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec3 vC; V float vT; V float vEm;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(d.near, d.far) }, uW: { value: d.w / Math.sqrt(q) }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
+        name: 'grass', attrs: HEAD, uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec3 vC; V float vT; V float vEm; V float vX;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(d.near, d.far) }, uW: { value: d.w / Math.sqrt(q) }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
         vert: ROOT + /* glsl */`
           // tufts: neighbours share a lean, a height and a tint
           vec2 tq=xz/.62+(vec2(vnoise(xz*.9),vnoise(xz*.9+40.))-.5)*1.5, tuft=h22(floor(tq)+91.);
@@ -64,19 +64,19 @@ export class Grass {
           float up=clamp(ac.y*.03,-.9,.8); float L=length(lean.xz); vec3 ld=vec3(lean.x,0,lean.z)/max(L,1e-3); L=min(L*(1.-max(up,0.)*.9)+max(-up,0.)*2.4,2.1)+.02;
           // each blade is an arc of a circle: L is how far round it goes
           float a=L*t; wpos=root+(vec3(0,1,0)*sin(a)+ld*(1.-cos(a)))/L*hgt*(1.+max(up,0.)*.35); vec3 tan_=vec3(0,cos(a),0)+ld*sin(a); vec3 view=normalize(uCam-wpos);
-          vec3 sd=normalize(vec3(fc.x,0,fc.y)), cr=cross(tan_,view); sd=normalize(sd+sign(dot(cr,sd))*normalize(cr+1e-4)*.8); float pl=step(.86,aV.y)*step(.35,fract(aV.x*7.3))*bio.y*smoothstep(.55,.62,t)*(1.-smoothstep(.93,1.,t)); float wd=max(uW*(.8+.6*aV.y),dist*${k ? '.00085' : '.00105'})*pow(few,-.88)*(1.-pow(t,2.4))*(1.+pl*2.6); hgt*=1.+.25*pl; wpos+=sd*position.x*wd*step(.02,hgt);
+          vec3 sd=normalize(vec3(fc.x,0,fc.y)), cr=cross(tan_,view); sd=normalize(sd+sign(dot(cr,sd))*normalize(cr+1e-4)*.8); float pl=step(.86,aV.y)*step(.35,fract(aV.x*7.3))*bio.y*smoothstep(.55,.62,t)*(1.-smoothstep(.93,1.,t)); float wd=max(uW*(.8+.6*aV.y),dist*${k ? '.00085' : '.00105'})*pow(few,-.88)*(.35+.65*smoothstep(.4,2.6,dist))*(1.-pow(t,2.4))*(1.+pl*2.6); hgt*=1.+.25*pl; wpos+=sd*position.x*wd*step(.02,hgt);
           vec3 fn=normalize(cross(sd,tan_)); fn*=sign(dot(fn,view)); float far=smoothstep(8.,70.,dist); wnor=normalize(mix(fn*.75+sd*position.x*.7+vec3(0,.75,0),gn*1.2+fn*.25,far*.85));
           vec3 tip=S(112.,134.,50.)*bio.x+S(222.,190.,126.)*bio.y+S(104.,140.,60.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(tuft.y-.5)); tip=mix(tip,mix(S(206.,188.,92.),S(236.,204.,136.),bio.y),sun*(1.-bio.w)*.34); tip=mix(tip,S(196.,168.,104.),step(.90,aV.y)*.5*(1.-bio.w));
-          vec3 rc=mix(g.c,g.c*.5,1.-far); vC=mix(rc,mix(mix(g.c*1.3,tip,.62),S(238.,214.,158.),pl*.7),smoothstep(0.,1.,t*mix(1.,.8,far)))*(.76+.3*aV.x+.24*tuft.y); vC*=1.+min(sp*.012,.25)*t; vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
-        frag: 'albedo=vC; trans=.35+.4*vT; gloss=.10*vT; ao=.55+.45*vT; emis=vEm; albedo=mix(albedo,vec3(1.,.28,.05),sat(vEm*.2));',
+          vec3 rc=mix(g.c,mix(g.c,tip,.42)*.62,1.-far); vC=mix(rc,mix(mix(g.c*1.3,tip,mix(.78,.62,far)),S(238.,214.,158.),pl*.7),smoothstep(0.,1.,t*mix(1.,.8,far)))*(.76+.3*aV.x+.24*tuft.y); vC*=1.+min(sp*.012,.25)*t; vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vX=position.x; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
+        frag: 'albedo=vC*(.88+.26*smoothstep(-.12,.12,vX)); trans=.35+.4*vT; gloss=.10*vT; ao=.6+.4*vT; emis=vEm; albedo=mix(albedo,vec3(1.,.28,.05),sat(vEm*.2));',
       });
       // the same blade with fewer joints, for tiles a few steps away
       let far = null; const per = d.seg * 2 + 1; if (d.seg === 5) { far = []; for (let p = 0; p < pos.length / 3; p += per) far.push(p, p + 1, p + 4, p + 4, p + 1, p + 5, p + 4, p + 5, p + 8, p + 8, p + 5, p + 9, p + 8, p + 9, p + 10); } else if (d.seg === 2) { far = []; for (let p = 0; p < pos.length / 3; p += per) far.push(p, p + 1, p + 4); }
-      this.ring({ ...d, ch: 0, need: (D, f) => f * Math.min(1, D * 1.12 + 0.13) }, pos, b, v, idx, surf, far);
+      this.ring({ ...d, order: 1 + k * 2, ch: 0, need: (D, f) => f * Math.min(1, D * 1.12 + 0.13) }, pos, b, v, idx, surf, far);
     }
     this.meadow(push, atlas, q);
     // further off, flowers and ferns are cards on the same tiles
-    const r = rng(5), pos = [], b = [], v = [], idx = [], n = Math.round(300 * Math.sqrt(q));
+    const r = rng(5), pos = [], b = [], v = [], idx = [], n = Math.round(240 * Math.sqrt(q));
     for (let i = 0; i < n; i++) { const x = r(), z = r(), a = r() * TAU, h = r.range(0.7, 1.25), hue = r(), k = r(); for (let c = 0; c < 2; c++) { const o = pos.length / 3; for (const [px, py] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(px, py, c); b.push(x, z, a + c * 1.57, h); v.push(hue, k, 0, i / n); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); } }
     const fl = R.surface({
       name: 'flower', attrs: HEAD, uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec2 vU; V vec3 vC; V vec3 vG; V float vK;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(16, 62) }, uW: { value: 1 }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
@@ -92,7 +92,7 @@ export class Grass {
         vU=vec2((mod(tile,4.)+.5+position.x*.485)/4.,(floor(tile/4.)+.99-position.y*.98)/4.); vG=mix(g.c,S(96.,120.,40.),.5);`,
       alpha: 'vec4 tx=texture(tLeaf,vU); if(tx.a<.4) discard;', frag: `float pet=vK==${TILE.FERN}.?1.:smoothstep(.75,.95,tx.g); albedo=mix(vG,vC,pet)*(.45+tx.r*.75); trans=.6; if(vK==${TILE.DAISY}.&&tx.g>.5&&tx.g<.75) albedo=S(240.,170.,30.);`,
     });
-    this.ring({ size: 7, near: 16, far: 62, ch: 7, need: D => D < 0.004 ? 0 : D * 1.06 + 0.01 }, pos, b, v, idx, fl);
+    this.ring({ size: 7, near: 16, far: 62, ch: 7, order: 4, need: D => D < 0.004 ? 0 : D * 1.06 + 0.01 }, pos, b, v, idx, fl);
   }
   /** Close to the eye every plant is modelled: petals, cups, spikes, arching fronds, broad leaves, toadstools. */
   meadow(push, atlas, q) {
@@ -139,7 +139,7 @@ export class Grass {
     const cap = Math.ceil((2 * d.far / d.size + 2) ** 2), A = { position: new THREE.Float32BufferAttribute(pos, 3), aB: new THREE.Float32BufferAttribute(b, 4), aV: new THREE.Float32BufferAttribute(v, 4), ...more }, probe = new THREE.BufferGeometry(); probe.setIndex(idx); const near = probe.index; let away = near; if (far) { probe.setIndex(far); away = probe.index; }
     const W = A.aV.array, sets = (far ? [near, away] : [near]).map(ix => PARTS.map(p => {
       const g = new THREE.InstancedBufferGeometry(); for (const k in A) g.setAttribute(k, A[k]); g.setIndex(ix); let e = ix.count; if (p < 1) { let lo = 0, hi = ix.count / 3; while (lo < hi) { const m = lo + hi >> 1; if (W[ix.array[m * 3] * 4 + 3] <= p) lo = m + 1; else hi = m; } e = lo * 3; } g.setDrawRange(0, e);
-      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0 };
+      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false, order: d.order ?? 1 }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0 };
     }));
     this.rings.push({ lo: 1, from: 0, to: 1, half: 1e9, ...d, sets, seen: new Map() });
   }
