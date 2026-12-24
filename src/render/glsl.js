@@ -42,6 +42,11 @@ vec4 landAt(vec2 xz){
   vec4 l=vec4(mix(mix(cellAt(i),cellAt(i+ivec2(1,0)),f.x),mix(cellAt(i+ivec2(0,1)),cellAt(i+ivec2(1,1)),f.x),f.y),textureLod(tNear,wuv(xz),0.).rg*vec2(40.,63.75));
   if(uDug>.5&&inBox(xz)) l.r+=textureLod(tDig,xz/WORLD+.5,0.).r; return l;
 }
+/** How far a smooth curve through the stored points stands above the flat facets between them; next to nothing where one can walk, for feet and roots keep to the facets. */
+float roundAt(vec2 xz){ vec2 g=clamp((xz/LAND+.5)*(HN-1.),2.,HN-4.); ivec2 i=ivec2(g); vec2 f=g-vec2(i), w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(1.5*f-2.5), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(.5*f-.5); vec4 X=vec4(w0.x,w1.x,w2.x,w3.x), Y=vec4(w0.y,w1.y,w2.y,w3.y); float s=0., l=0.;
+  for(int y=0;y<4;y++) for(int x=0;x<4;x++){ float h=cellAt(i+ivec2(x-1,y-1)).x; s+=h*X[x]*Y[y]; if(x>0&&x<3&&y>0&&y<3) l+=h*(x==1?1.-f.x:f.x)*(y==1?1.-f.y:f.y); } vec2 q=textureLod(tNormal,wuv(xz),0.).rg*2.-1.; float m=mix(.05,.35,smoothstep(.2,.6,length(q))); return clamp(s-l,-m,m); }
+/** The broken faces and folds of a cliff, both from 0 to 1. */
+vec2 facesAt(vec3 p){ float wrp=vnoise(p.xz*.05)*2.; return vec2(vnoise3(vec3(p.x*.13+p.y*.05+wrp,p.y*.075,p.z*.13-p.y*.05+wrp)),vnoise3(vec3(p.x*.31-p.y*.04,p.y*.12,p.z*.31+p.y*.03+5.))); }
 vec3 norAt(vec2 xz){ vec2 q=texture(tNormal,wuv(xz)).rg*2.-1.; return vec3(q.x,sqrt(max(.0001,1.-dot(q,q))),q.y); }
 float gPlain=0.;
 /** Whose country it is: Amberwood, Emberstone, Mossmere, Moonveil. gPlain: how much of Emberstone is open grassland here. */
@@ -83,7 +88,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   if(cl>.003){
   float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
   // broken faces: slanted planes that catch or lose the light, never level courses of brick
-  float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, wrp=vnoise(p.xz*.05)*2., face=vnoise3(vec3(p.x*.13+p.y*.05+wrp,p.y*.075,p.z*.13-p.y*.05+wrp)), fold=vnoise3(vec3(p.x*.31-p.y*.04,p.y*.12,p.z*.31+p.y*.03+5.));
+  float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, face, fold; { vec2 fc=facesAt(p); face=fc.x; fold=fc.y; }
   float crk=smoothstep(.05,.0,abs(vnoise(vec2(cu*.34+p.y*.03,sy*.06))-.5))+.7*smoothstep(.045,.0,abs(face-.5))*step(.35,fold)+.5*smoothstep(.09,.0,abs(fract(sy*.42)-.5))*smoothstep(.45,.7,fold);
   float shade=.78+.42*smoothstep(.36,.64,face)*(.55+.45*fold);
   vec3 rf=mix(S(80.,74.,80.),S(168.,156.,150.),b3*.7+.3*fold);

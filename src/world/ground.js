@@ -48,12 +48,12 @@ export class Ground {
         if (cold < 0.5) snow[i] = Math.max(0, snow[i] - k * 0.012); if (!fire[i]) burn[i] = Math.max(0, burn[i] - k * (rew ? 0.35 : 0.0035 + wet[i] * 0.006));
       }
     }
-    this.up -= dt; if (this.up <= 0) this.show();
+    const n8 = this.active.size ? 4 : 8, at = (this.strip = ((this.strip || 0) + 1) % n8); this.show(at * W / n8, (at + 1) * W / n8);
   }
   moved() { this.show(); }
-  /** Lay the cells of the stage into the picture of the whole land. */
-  show() {
-    this.up = 0.08; const { data: d, burn, fire, wet, snow } = this, x0 = ST.ox * 8, z0 = ST.oz * 8; for (let z = 0, o = 0; z < W; z++) for (let x = 0, i = (z0 + z) * G + x0; x < W; x++, i++, o += 4) { d[o] = burn[i] * 255; d[o + 1] = fire[i] * 255; d[o + 2] = wet[i] * 255; d[o + 3] = snow[i] * 255; }
-    const g = this.R.gl, gl = g.getContext(); g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, W, W, gl.RGBA, gl.UNSIGNED_BYTE, d);
+  /** Lay the cells of the stage into the picture of the whole land, a strip at a time while nothing hurries. */
+  show(a = 0, b = W) {
+    const { data: d, burn, fire, wet, snow } = this, x0 = ST.ox * 8, z0 = ST.oz * 8; for (let z = a, o = 0; z < b; z++) for (let x = 0, i = (z0 + z) * G + x0; x < W; x++, i++, o += 4) { d[o] = burn[i] * 255; d[o + 1] = fire[i] * 255; d[o + 2] = wet[i] * 255; d[o + 3] = snow[i] * 255; }
+    const g = this.R.gl, gl = g.getContext(); g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0 + a, W, b - a, gl.RGBA, gl.UNSIGNED_BYTE, d);
   }
 }

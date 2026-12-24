@@ -12,6 +12,7 @@ import { Terrain, TerrainMesh, SPRINGS } from './world/terrain.js';
 import { Stage } from './world/stage.js';
 import { Vegetation } from './world/vegetation.js';
 import { FarForest } from './world/far.js';
+import { Litter } from './world/litter.js';
 import { Grass } from './world/grass.js';
 import { Ground } from './world/ground.js';
 import { Sky } from './world/sky.js';
@@ -61,7 +62,7 @@ class Game {
     await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
     await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
-    await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
+    await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); this.litter = new Litter(R, this.terrain, this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
     await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); });
@@ -116,7 +117,7 @@ class Game {
     at?.cpu('Particles'); this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
   /** Bring the land along: the stage, the forest and the fine surface of the water follow the wearer. */
-  travel(now) { const p = this.player.p; this.stage.follow(p, now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.water.follow(p, now); }
+  travel(now) { const p = this.player.p; this.stage.follow(p, now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.litter.follow(p, now); this.water.follow(p, now); }
   /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
   life(dt, fast) {
     if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }

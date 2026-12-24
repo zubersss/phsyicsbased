@@ -242,7 +242,8 @@ export class Renderer {
       float contact(vec3 P,vec3 n,float z,float j){
         #if CONTACT
         if(z<80.){ float len=.14+z*.022; vec3 q=P+n*(.008+z*.0011); vec4 a=uVP*vec4(q,1.), b=uVP*vec4(q+uKeyDir*len,1.);
-          for(int i=0;i<CONTACT;i++){ float s=(float(i)+j)/float(CONTACT); vec4 c=mix(a,b,s*s*.9+s*.1); vec2 u=c.xy/c.w*.5+.5; if(any(greaterThan(abs(u-.5),vec2(.5)))) break; float d=c.w-linZ(texture(tD,u).r); if(d>.0025*z+.006&&d<len*.9+.08) return mix(smoothstep(.2,1.,s)*.5,1.,smoothstep(55.,80.,z)); } }
+          for(int i=0;i<CONTACT;i++){ float s=(float(i)+j)/float(CONTACT); vec4 c=mix(a,b,s*s*.9+s*.1); vec2 u=c.xy/c.w*.5+.5; if(any(greaterThan(abs(u-.5),vec2(.5)))) break; float d=c.w-linZ(texture(tD,u).r); if(d>.0025*z+.006&&d<len*.9+.08){ float tl=texture(tA,u).a, thin=step(.1,tl)*step(tl,.5)*smoothstep(.0025*z+.01,.0045*z+.06,d); // a blade is no wall: what passes well behind it stays in the light
+            if(thin<.9) return mix(mix(smoothstep(.2,1.,s)*.5,1.,thin),1.,smoothstep(55.,80.,z)); } } }
         #endif
         return 1.; }
       void main(){

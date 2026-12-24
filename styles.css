@@ -153,7 +153,7 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #page.map { --s: min(100dvh - 90px, 54vw, 780px); display: grid; grid-template-columns: var(--s) minmax(0, 1fr); gap: 0 26px; padding-block: 14px; align-content: start; }
 .chart { position: relative; width: var(--s); height: var(--s); cursor: crosshair; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 2px #3a261a, 0 0 0 5px #caa25c; }
 .chart { touch-action: none; user-select: none; } .chart canvas { position: static; width: 100%; height: 100%; transform-origin: 50% 50%; } .chart [hidden] { display: none; }
-.zoom { position: absolute; right: 8px; bottom: 8px; display: grid; gap: 6px; } .zoom button { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; background: #0a231dd9; color: var(--thread); } .zoom svg { width: 24px; height: 24px; }
+.act { display: flex; align-items: center; gap: 14px; } .zoom { display: flex; gap: 6px; } .zoom button { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--thread); color: var(--thread); } .zoom svg { width: 24px; height: 24px; }
 .pin, .spot, .me { position: absolute; pointer-events: none; }
 .pin, .spot { width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #fbf3df; box-shadow: inset 0 0 0 3px #a3341f, 0 1px 3px #0009; transition: scale .12s; } .pin.on, .spot { scale: 1.6; background: #a3341f; box-shadow: inset 0 0 0 2px #fbf3df, 0 1px 4px #000c; }
 .me { width: 22px; height: 26px; margin: -13px -11px; background: #0e5a43; clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }

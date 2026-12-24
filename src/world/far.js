@@ -5,7 +5,7 @@ import { V3 } from '../core/util.js';
 import { LAND, EDGE } from './terrain.js';
 import { KINDS, ROCK, COLUMN, size } from './kinds.js';
 
-const LINE = LAND / 25, CELL = 128, ROW = 16, SHEET = CELL * ROW, BIG = 512, CK = 4, CS = LAND / 25 / 4 / 2; // chunks of 200 m
+const LINE = LAND / 25, CELL = 128, ROW = 16, SHEET = CELL * ROW, BIG = 512, BL = 16; // drawn in squares of 400 m
 const TINY = new Set(['sage', 'sapling', 'reeds', 'brom', 'cactus']), VARY = { bush: 2 }, LIFT = [0.10, 0.74]; // how high the two viewpoints stand, in radians
 /** How high a tree reaches and how wide. */
 const reach = sp => { let H = 0, w = 0; for (const g of [sp.wood[1], sp.leaves?.[1]]) if (g) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { H = Math.max(H, p.getY(i)); w = Math.max(w, Math.hypot(p.getX(i), p.getZ(i))); } } return [H, w]; };
@@ -17,9 +17,9 @@ export class FarForest {
       const rock = c >= KINDS.length, sp = rock ? veg.rockTypes[c - KINDS.length] : veg.species[c], kind = rock ? 'rock' : KINDS[c][0]; if (TINY.has(kind)) continue; const v = rock ? 1 : VARY[kind] || 4, [H, wide] = rock ? [0, 0] : reach(sp), r = rock ? c - KINDS.length > 5 ? 1.5 : 1.15 : Math.max(H * 0.5, wide, H * 0.37 + wide * 0.67) * 1.03;
       K[c].set(r, H * 0.5, rock ? 1e9 : Math.min(veg.reach, veg.farcut(kind)), cell); for (let i = 0; i < v * 2; i++) this.shots.push({ c, sp, rock, r, y: H * 0.5, cell: cell++, lift: LIFT[i & 1], turn: (i >> 1) / v, hue: ((i >> 1) + 0.5) / v, v }); this.V ||= []; this.V[c] = v;
     }
-    // every tree and boulder of the land that can be seen from afar, by squares of 200 m, the largest first
-    this.chunks = []; const N = Math.ceil(LINE / 8), by = Array.from({ length: N * N }, () => []), o0 = LINE * LINE * 2; this.slot = new Int32Array(m).fill(-1);
-    for (let bz = 0; bz < LINE; bz++) for (let bx = 0; bx < LINE; bx++) { const k = bz * LINE + bx, L = by[(bz >> 3) * N + (bx >> 3)]; for (let id = first[k]; id < first[k + 1]; id++) { let c = D[o0 + id + m * 2], s = size(D[o0 + id + m * 3]), y = -0.06; const x = (bx + D[o0 + id] / 256) * 25 - EDGE, z = (bz + D[o0 + id + m] / 256) * 25 - EDGE; if (c >= COLUMN) { c = KINDS.length + 6 + c - COLUMN; y = s * 0.5; s = 1.6; } else if (c >= ROCK) { if (s < 1.5) continue; c = KINDS.length + (c - ROCK) % 6; y = s * 0.06; } else if (TINY.has(KINDS[c][0])) continue; L.push([id, c, x, terrain.height(x, z) + y, z, s, D[o0 + id + m * 4], D[o0 + id + m * 5], K[c].x * s]); } }
+    // every tree and boulder of the land that can be seen from afar, by those squares, the largest first
+    this.chunks = []; const N = Math.ceil(LINE / BL), by = Array.from({ length: N * N }, () => []), o0 = LINE * LINE * 2; this.slot = new Int32Array(m).fill(-1);
+    for (let bz = 0; bz < LINE; bz++) for (let bx = 0; bx < LINE; bx++) { const k = bz * LINE + bx, L = by[(bz / BL | 0) * N + (bx / BL | 0)]; for (let id = first[k]; id < first[k + 1]; id++) { let c = D[o0 + id + m * 2], s = size(D[o0 + id + m * 3]), y = -0.06; const x = (bx + D[o0 + id] / 256) * 25 - EDGE, z = (bz + D[o0 + id + m] / 256) * 25 - EDGE; if (c >= COLUMN) { c = KINDS.length + 6 + c - COLUMN; y = s * 0.5; s = 1.6; } else if (c >= ROCK) { if (s < 1.5) continue; c = KINDS.length + (c - ROCK) % 6; y = s * 0.06; } else if (TINY.has(KINDS[c][0])) continue; L.push([id, c, x, terrain.height(x, z) + y, z, s, D[o0 + id + m * 4], D[o0 + id + m * 5], K[c].x * s]); } }
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]);
     this.t = R.target(SHEET, SHEET, { count: 2, type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: false }); this.t.scissorTest = true;
     const surf = R.surface({

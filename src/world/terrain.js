@@ -27,6 +27,11 @@ export class Terrain {
     const gx = clamp((x + EDGE) / CELL, 0, N - 1.001), gz = clamp((z + EDGE) / CELL, 0, N - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, i = iz * N + ix, h = this.h;
     const y = lerp(lerp(h[i], h[i + 1], fx), lerp(h[i + N], h[i + N + 1], fx), fz); return this.earth?.any ? y + this.earth.at(x, z) : y;
   }
+  /** How far the ground as it is drawn close by stands above the flat facets it is stored as: the same curve as roundAt in the shaders. */
+  round(x, z) {
+    const gx = clamp((x + EDGE) / CELL, 2, N - 4), gz = clamp((z + EDGE) / CELL, 2, N - 4), ix = gx | 0, iz = gz | 0, f = gx - ix, g = gz - iz, X = [f * (-0.5 + f * (1 - 0.5 * f)), 1 + f * f * (1.5 * f - 2.5), f * (0.5 + f * (2 - 1.5 * f)), f * f * (0.5 * f - 0.5)], Y = [g * (-0.5 + g * (1 - 0.5 * g)), 1 + g * g * (1.5 * g - 2.5), g * (0.5 + g * (2 - 1.5 * g)), g * g * (0.5 * g - 0.5)]; let s = 0, l = 0;
+    for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const h = this.h[(iz + b - 1) * N + ix + a - 1]; s += h * X[a] * Y[b]; if (a > 0 && a < 3 && b > 0 && b < 3) l += h * (a === 1 ? 1 - f : f) * (b === 1 ? 1 - g : g); } const i = this.idx(x, z), n = Math.hypot(this.h[i + 1] - this.h[i - 1], this.h[i + N] - this.h[i - N]) / (2 * CELL), m = lerp(0.05, 0.35, smooth(0.2, 0.6, n / Math.sqrt(1 + n * n))); return clamp(s - l, -m, m);
+  }
   height(x, z) { return this.sampleRaw(x, z); }
   idx(x, z) { return clamp(Math.round((z + EDGE) / CELL), 0, N - 1) * N + clamp(Math.round((x + EDGE) / CELL), 0, N - 1); }
   /** Water surface level, or -99 where there is none. `flood` lifts it when it has been raining. */
@@ -70,6 +75,8 @@ export class Terrain {
 }
 
 // The picture of the land: squares of 50 m near the eye, then of 100, 200 and 400 m. The land is mirrored beyond its edge, so that no edge is ever seen.
+/** Up to how many metres away the land is drawn finer than it is stored. */
+const R0D = q => (q.paint > 1 ? 60 : q.paint ? 34 : 0);
 const BASE = 50, TW = LAND / BASE, R0 = 32, RW = 128, FROM = EDGE + R0 * BASE, MOST = 420;
 export class TerrainMesh {
   constructor(R, terrain) {
@@ -79,10 +86,13 @@ export class TerrainMesh {
     const at = i => { i = i < 0 ? -1 - i : i; return i >= TW ? 2 * TW - 1 - i : i; }; this.levels = []; for (let l = 0; l < 4; l++) { const k = 1 << l, w = RW / k, a = new Float32Array(w * w * 2); for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) { let p = 1e9, q = -1e9; if (!l) { const i = at(z - R0) * TW + at(x - R0); p = lo[i]; q = hi[i]; } else { const b = this.levels[l - 1], W = w * 2; for (const i of [0, 1, W, W + 1]) { const o = ((z * 2) * W + x * 2 + i) * 2; p = Math.min(p, b[o]); q = Math.max(q, b[o + 1]); } } a[(z * w + x) * 2] = p; a[(z * w + x) * 2 + 1] = q; } this.levels.push(a); }
     const surf = R.surface({
       name: 'terrain', attrs: 'in vec4 aTile;',
-      vary: 'V vec3 vLocal; V float vDug;',
+      vary: 'V vec3 vLocal; V float vDug;', uni: 'uniform float uFine2;', uniforms: { uFine2: this.fine = { value: 60 } },
       vert: /* glsl */`
-        vec2 xz=aTile.xy+position.xz*aTile.w; vec4 l=landAt(xz); vDug=aTile.z;
-        wpos=vec3(xz.x,l.r-position.y*(1.5+distance(xz,uCam.xz)*.02),xz.y); wnor=vec3(0,1,0); vLocal=position;`,
+        vec2 xz=aTile.xy+position.xz*aTile.w; vec4 l=landAt(xz); vDug=mod(aTile.z,2.); wnor=vec3(0,1,0); vLocal=position; float dist=distance(xz,uCam.xz); vec3 out3=vec3(0);
+        if(aTile.z>1.5){ // close by, the land is drawn finer than it is stored: rounded between its points, and broken faces stand out of the rock
+          float f=smoothstep(uFine2,uFine2*.6,dist); if(f>0.){ l.r+=roundAt(xz)*f; vec2 q=textureLod(tNormal,wuv(xz),0.).rg*2.-1.; vec3 n=vec3(q.x,sqrt(max(.0001,1.-dot(q,q))),q.y); float cl=smoothstep(.80,.64,n.y);
+            if(cl>.01){ vec3 p=vec3(xz.x,l.r,xz.y); vec2 fc=facesAt(p); out3=n*cl*f*max(0.,fc.x*.55+fc.y*.22-.32)*.8; } } }
+        wpos=vec3(xz.x,l.r-position.y*(1.5+dist*.02),xz.y)+out3;`,
       frag: /* glsl */`
         vec4 land=landAt(vW.xz); land.ba=nearAt(vW.xz); vec3 n=norAt(vW.xz); vec4 bi=bioAt(vW.xz);
         if(vDug>.5&&inBox(vW.xz)){ vec2 u=vW.xz/WORLD+.5; const float e=1./2048.; vec2 dg=vec2(texture(tDig,u+vec2(e,0)).r-texture(tDig,u-vec2(e,0)).r,texture(tDig,u+vec2(0,e)).r-texture(tDig,u-vec2(0,e)).r)/.78125; n=normalize(vec3(n.x-dg.x*n.y,n.y,n.z-dg.y*n.y)); }
@@ -128,10 +138,11 @@ export class TerrainMesh {
   dug(x, z, lo) { const k = (z >> 1) * TW + (x >> 1), t = this.open.get(k) || [0, 0]; t[0] = Math.min(t[0], lo); t[1] = 6; this.open.set(k, t); }
   box(x, z, s, a, i) { const b = this.b; b.min.set(x, a[i], z); b.max.set(x + s, a[i + 1], z + s); return b; }
   update(cam, frustum) {
-    const n = this.n = [0, 0, 0, 0, 0], L = this.levels, put = (l, x, z, dug, s) => { const a = this.lods[l].attributes.aTile.array, o = n[l] * 4; if (n[l] >= MOST) return; a[o] = x; a[o + 1] = z; a[o + 2] = dug; a[o + 3] = s; n[l]++; };
+    this.fine.value = Math.max(1, R0D(this.R.q)); const n = this.n = [0, 0, 0, 0, 0], L = this.levels, put = (l, x, z, dug, s) => { const a = this.lods[l].attributes.aTile.array, o = n[l] * 4; if (n[l] >= MOST) return; a[o] = x; a[o + 1] = z; a[o + 2] = dug; a[o + 3] = s; n[l]++; };
     const visit = (l, x, z) => {
       const s = BASE << l, w = RW >> l, i = (z * w + x) * 2, X = x * s - FROM, Z = z * s - FROM, b = this.box(X, Z, s, L[l], i), t = l ? null : this.open.get((z - R0) * TW + x - R0); if (t) { b.min.y += t[0]; b.max.y += t[1]; } if (!frustum.intersectsBox(b)) return;
       const d = Math.max(Math.abs(cam.x - X - s / 2), Math.abs(cam.z - Z - s / 2)) - s / 2; if (l && d < s * 2.1) { x *= 2; z *= 2; visit(l - 1, x, z); visit(l - 1, x + 1, z); visit(l - 1, x, z + 1); visit(l - 1, x + 1, z + 1); return; }
+      const near = R0D(this.R.q); if (!l && d < near * 0.95) { put(t && d < 34 ? 3 : 4, X, Z, t ? 3 : 2, s); return; }
       if (l) put(d < 1500 ? 0 : 1, X, Z, 0, s); else put(t ? d < 34 ? 3 : d < 130 ? 4 : 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
     };
     // nearest first, so that hills hide what is behind them before it is worked out
