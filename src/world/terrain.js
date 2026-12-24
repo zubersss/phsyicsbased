@@ -86,7 +86,7 @@ export class TerrainMesh {
     const at = i => { i = i < 0 ? -1 - i : i; return i >= TW ? 2 * TW - 1 - i : i; }; this.levels = []; for (let l = 0; l < 4; l++) { const k = 1 << l, w = RW / k, a = new Float32Array(w * w * 2); for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) { let p = 1e9, q = -1e9; if (!l) { const i = at(z - R0) * TW + at(x - R0); p = lo[i]; q = hi[i]; } else { const b = this.levels[l - 1], W = w * 2; for (const i of [0, 1, W, W + 1]) { const o = ((z * 2) * W + x * 2 + i) * 2; p = Math.min(p, b[o]); q = Math.max(q, b[o + 1]); } } a[(z * w + x) * 2] = p; a[(z * w + x) * 2 + 1] = q; } this.levels.push(a); }
     const surf = R.surface({
       name: 'terrain', attrs: 'in vec4 aTile;',
-      vary: 'V vec3 vLocal; V float vDug;', uni: 'uniform float uFine2;', uniforms: { uFine2: this.fine = { value: 60 } },
+      vary: 'V vec3 vLocal; V float vDug;', uni: 'uniform float uFine2,uFar2;', uniforms: { uFine2: this.fine = { value: 60 }, uFar2: { value: R.qname === 'ultra' ? 320 : R.qname === 'high' ? 240 : 180 } },
       vert: /* glsl */`
         vec2 xz=aTile.xy+position.xz*aTile.w; vec4 l=landAt(xz); vDug=mod(aTile.z,2.); wnor=vec3(0,1,0); vLocal=position; float dist=distance(xz,uCam.xz); vec3 out3=vec3(0);
         if(aTile.z>1.5){ // close by, the land is drawn finer than it is stored: rounded between its points, and broken faces stand out of the rock
@@ -96,15 +96,15 @@ export class TerrainMesh {
       frag: /* glsl */`
         vec4 land=landAt(vW.xz); land.ba=nearAt(vW.xz); vec3 n=norAt(vW.xz); vec4 bi=bioAt(vW.xz);
         if(vDug>.5&&inBox(vW.xz)){ vec2 u=vW.xz/WORLD+.5; const float e=1./2048.; vec2 dg=vec2(texture(tDig,u+vec2(e,0)).r-texture(tDig,u-vec2(e,0)).r,texture(tDig,u+vec2(0,e)).r-texture(tDig,u-vec2(0,e)).r)/.78125; n=normalize(vec3(n.x-dg.x*n.y,n.y,n.z-dg.y*n.y)); }
-        float dist=distance(vW,uCam), det=smoothstep(180.,15.,dist);
+        float dist=distance(vW,uCam), det=smoothstep(uFar2,15.,dist);
         Ground g=groundAt(vW,n,land,bi,stateAt(vW.xz),.35+.65*det);
         float cl=smoothstep(.80,.6,n.y); N=n;
-        { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(420.,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
+        { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(uFar2*2.3,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         // the materials that lie here, each let through where it stands higher than its neighbour
         vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
         if(g.rock<.98){ vec2 u2=vec2(uv.x*.809+uv.y*.588,uv.y*.809-uv.x*.588)*.62; vec2 ex=vec2(dx.x*.809+dx.y*.588,dx.y*.809-dx.x*.588)*.62, ey=vec2(dy.x*.809+dy.y*.588,dy.y*.809-dy.x*.588)*.62;
           m=matG(L_TURF,uv,dx,dy); if(bi.y>.4) m.c=mix(vec3(dot(m.c,vec3(.33))),m.c,.4);
-          if(g.m.x>.02) m=over(m,matG(L_LITTER,u2,ex,ey),g.m.x);
+          if(g.m.x>.02) m=over(m,matG(L_LITTER,u2*1.5,ex*1.5,ey*1.5),g.m.x);
           if(g.m.y>.02) m=over(m,matG(L_SOIL,uv,dx,dy),g.m.y);
           if(g.m.w>.02) m=over(m,matG(L_SAND,u2*.7,ex*.7,ey*.7),g.m.w);
           if(g.m.z>.02) m=over(m,matG(L_PEBBLES,uv,dx,dy),g.m.z);

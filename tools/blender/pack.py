@@ -1,7 +1,7 @@
 """Pack the baked tiles into three sheets the game loads: python tools/blender/pack.py TILE_DIR assets"""
 import sys, os, numpy as np
 from PIL import Image
-L = ['turf', 'litter', 'soil', 'pebbles', 'granite', 'sandstone', 'sand', 'snow', 'redwood', 'oak', 'aspen', 'planks', 'shingles', 'masonry', 'plaster', 'thatch', 'weave', 'leather', 'metal', 'timber']
+L = ['turf', 'litter', 'soil', 'pebbles', 'granite', 'sandstone', 'sand', 'snow', 'redwood', 'oak', 'aspen', 'pinebark', 'shingles', 'masonry', 'plaster', 'thatch', 'weave', 'leather', 'metal', 'timber']
 src, out = sys.argv[1:3]; N = 512; W, H = 5, 4; A = np.zeros((H * N, W * N, 3), np.uint8); B = A.copy(); C = np.zeros((H * N, W * N * 2), np.uint8)
 for i, n in enumerate(L):
     a = np.asarray(Image.open(f'{src}/{n}-a.png').convert('RGBA')); b = np.asarray(Image.open(f'{src}/{n}-b.png').convert('RGBA')); y, x = i // W * N, i % W * N

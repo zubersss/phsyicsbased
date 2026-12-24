@@ -24,10 +24,10 @@ def place(P, leaf, at, size, yaw, tilt=(0, 0)): v, f, c = leaf; P.add((v * size)
 def spray(P, r, n, outline, size, layers=3, reach=.88, lift=.07, stalk=.10, kw={}):
     """Twigs branching from the middle, leaves on stalks along them, the nearest layer lightest."""
     tips = []
-    for b in range(7):
-        a = b / 7 * 6.283 + r.uniform(-.3, .3); L = reach * r.uniform(.62, .95); k = np.linspace(0, 1, 7); w = r.uniform(-.3, .3); q = np.c_[np.cos(a + w * k) * L * k, np.sin(a + w * k) * L * k, .02 + .05 * k]; twig(P, q, .008, .003)
+    for b in range(9):
+        a = b / 9 * 6.283 + r.uniform(-.3, .3); L = reach * r.uniform(.62, .95); k = np.linspace(0, 1, 7); w = r.uniform(-.3, .3); q = np.c_[np.cos(a + w * k) * L * k, np.sin(a + w * k) * L * k, .02 + .05 * k]; twig(P, q, .007, .0025)
         for j in (1, 2, 3, 4, 5, 6): tips += [(q[j], a + w * k[j])]
-        for sgn in (-1, 1): m = r.integers(2, 5); a2 = a + sgn * r.uniform(.5, 1.0); k2 = np.linspace(0, 1, 4); L2 = L * r.uniform(.3, .5); q2 = q[m] + np.c_[np.cos(a2) * L2 * k2, np.sin(a2) * L2 * k2, .03 * k2]; twig(P, q2, .005, .002); tips += [(q2[1], a2), (q2[2], a2), (q2[3], a2)]
+        for sgn in (-1, 1, -1, 1): m = r.integers(1, 6); a2 = a + sgn * r.uniform(.5, 1.0); k2 = np.linspace(0, 1, 4); L2 = L * r.uniform(.3, .5); q2 = q[m] + np.c_[np.cos(a2) * L2 * k2, np.sin(a2) * L2 * k2, .03 * k2]; twig(P, q2, .005, .002); tips += [(q2[1], a2), (q2[2], a2), (q2[3], a2)]
     for i in range(n):
         lay = i / n; aim = r.uniform(0, 6.283); aim = np.array([math.cos(aim), math.sin(aim)]) * reach * math.sqrt(r.uniform()); p, a = min((tips[int(k)] for k in r.integers(0, len(tips), 16)), key=lambda q: math.hypot(q[0][0] - aim[0], q[0][1] - aim[1])); yaw = a + r.uniform(-1.3, 1.3); s = size * r.uniform(.75, 1.15) * (1.08 - .2 * lay); e = p + np.array([math.cos(yaw) * stalk * r.uniform(.4, 1.2), math.sin(yaw) * stalk, 0]); at = np.array([e[0] + math.cos(yaw) * s * .5, e[1] + math.sin(yaw) * s * .5, .04 + lay * lift * layers]); d = math.hypot(at[0], at[1]); lim = reach + .04 - s * .55
         if d > lim: at[:2] *= lim / d
@@ -54,10 +54,10 @@ def frond(P, r, pts, W, n, lw=.022, tone=(.45, .85)):
         for sd in (-1, 1): a = math.atan2(d[i][1], d[i][0]) + sd * (1.22 - .55 * t) + r.uniform(-.06, .06); v, f, c = blade(r, oval(.16 if lw < .03 else .2, 2), .5, .5, (tone[0], tone[1]), (.25, .75)); v = (v + [.98, 0, 0]) * [L * .5, L * .5 * (lw / .022), L * .5]; v[:, 2] -= (v[:, 0] / max(L, 1e-3)) ** 2 * L * .16; P.add(v @ rot(sd * -.28, 0, a).T + ip[i], f, c)
 def build(name):
     P = Pile(); r = rng(TILES[name] + 40)
-    if name == 'MAPLE': spray(P, r, 400, MAPLE, .128, stalk=.05)
-    elif name == 'MAPLE2': spray(P, r, 330, OAKISH, .135, stalk=.05)
-    elif name == 'ASPEN': spray(P, r, 430, oval(.84, 1.8), .074, stalk=.07)
-    elif name == 'BUSH': spray(P, r, 700, oval(.46, 1.2), .082, layers=4, stalk=.05)
+    if name == 'MAPLE': spray(P, r, 1150, MAPLE, .070, stalk=.035)
+    elif name == 'MAPLE2': spray(P, r, 980, OAKISH, .076, stalk=.035)
+    elif name == 'ASPEN': spray(P, r, 1050, oval(.84, 1.8), .046, stalk=.045)
+    elif name == 'BUSH': spray(P, r, 1700, oval(.46, 1.2), .052, layers=4, stalk=.035)
     elif name == 'BOUGH': bough(P, r)
     elif name == 'TIP': tip(P, r)
     elif name == 'LEAF': P.add(*[(lambda v, f, c: (v * .82 - [.1, 0, 0], f, c))(*blade(r, MAPLE, .2, .2, (.75, .76), (.5, .51)))][0]); twig(P, [[-.08, 0, 0], [-.5, .06, .03], [-.92, .02, .02]], .018, .012, .6)

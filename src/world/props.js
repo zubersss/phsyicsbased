@@ -39,7 +39,7 @@ export class Shape {
 /** Shared look for props, buildings, tools and gear. */
 export const PROP_FRAG = /* glsl */`
   int mt=int(vMt+.5); vec2 q=vUv*.5; vec2 dx=dFdx(q), dy=dFdy(q); float layer=L_PLASTER, k=.45, gk=.7, sc=1.; float t=.5;
-  if(mt==1){ layer=L_TIMBER; k=1.; gk=.9; } else if(mt==2){ layer=L_SHINGLES; k=1.3; sc=1.15; vec3 up=cross(dFdy(vW),N)*dx.y+cross(N,dFdx(vW))*dy.y; if(up.y<0.){ q.y=-q.y; dx.y=-dx.y; dy.y=-dy.y; } }
+  if(mt==1){ layer=L_TIMBER; k=1.; gk=.9; } else if(mt==2){ layer=L_SHINGLES; k=1.3; sc=.7; vec3 up=cross(dFdy(vW),N)*dx.y+cross(N,dFdx(vW))*dy.y; if(up.y<0.){ q.y=-q.y; dx.y=-dx.y; dy.y=-dy.y; } }
   else if(mt==3||mt==7){ layer=L_METAL; k=.8; gk=1.; sc=2.; } else if(mt==4||mt==14){ layer=L_WEAVE; k=.9; sc=2.; } else if(mt==6){ layer=L_MASONRY; k=1.3; } else if(mt==8){ layer=L_THATCH; k=1.; sc=1.4; } else if(mt==9){ layer=L_LEATHER; sc=2.; k=.5; } else if(mt==12||mt==13){ layer=L_LEATHER; sc=mt==13?6.:3.; k=mt==13?.25:.9; gk=mt==13?.8:1.1; }
   Mt m=matG(layer,q*sc,dx*sc,dy*sc); vec4 s=texture(tStroke,vUv*.6); t=s.r; albedo=vCol*mix(vec3(1),m.c,mt==0?.8:mt==13?.35:1.)*(.86+.28*t); gloss=sat((1.-m.r)*gk+.03); ao=mix(1.,m.ao,mt==0?.4:.75); N=bump(N,vW,dx,dy,m.n*k);
   if(mt==3){ metal=1.; albedo=min(vCol*m.c*1.25,vec3(.98)); gloss=clamp(1.-m.r*.95,.25,.9); }

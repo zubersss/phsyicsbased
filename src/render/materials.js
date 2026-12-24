@@ -1,9 +1,9 @@
-// Tiling PBR materials, modelled and baked in Blender (tools/blender/tile.py), held in two texture arrays:
+// Tiling PBR materials, photo-scanned (tools/blender/scan.py) or modelled and baked in Blender (tile.py), held in two texture arrays:
 //   tMatA  rgb colour relative to the material's mean, a height
 //   tMatB  rg normal, b roughness, a ambient occlusion
 import * as THREE from 'three';
 
-export const LAYERS = ['turf', 'litter', 'soil', 'pebbles', 'granite', 'sandstone', 'sand', 'snow', 'redwood', 'oak', 'aspen', 'planks', 'shingles', 'masonry', 'plaster', 'thatch', 'weave', 'leather', 'metal', 'timber'];
+export const LAYERS = ['turf', 'litter', 'soil', 'pebbles', 'granite', 'sandstone', 'sand', 'snow', 'redwood', 'oak', 'aspen', 'pinebark', 'shingles', 'masonry', 'plaster', 'thatch', 'weave', 'leather', 'metal', 'timber'];
 const N = 512, W = 5, L = LAYERS.length;
 export const MAT = Object.fromEntries(LAYERS.map((n, i) => [n, i]));
 

@@ -59,7 +59,7 @@ export class Renderer {
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.fsMesh = new THREE.Mesh(tri); this.fsMesh.frustumCulled = false; this.fsScene.add(this.fsMesh);
     this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = this.u.uPNJ.value; this.nj = new THREE.Matrix4();
-    this.cascades = [16, 52, 165].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
+    this.cascades = [16, 54, 190].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
     this.onShadow = null; this.casters = new Set(); this._cs = { L: V3(), u: [], r: 0, lean: 0 };
     this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.buildPasses(); this.buildShadows();
@@ -181,7 +181,7 @@ export class Renderer {
         if(uReset>.5||any(greaterThan(abs(pu-.5),vec2(.5)))||abs(texture(tPrevZ,pu).r-pc.w)>.05*pc.w+.12) k=1.;
         vec4 h=texture(tHist,pu); if(k>.9&&uReset<.5){ // just come into sight: what lies around it on the same ground knows the light better than one ray does
           vec4 s=vec4(0); float w=0.; for(int i=0;i<4;i++){ vec2 u=pu+(vec2(i&1,i>>1)-.5)*26./uRes; if(all(lessThan(abs(u-.5),vec2(.5)))&&abs(texture(tPrevZ,u).r-pc.w)<.05*pc.w+.12){ s+=texture(tHist,u); w+=1.; } } if(w>0.){ h=s/w; k=.3; } }
-        o=mix(h,cur,k); if(any(isnan(o))) o=vec4(0,0,0,1);
+        o=mix(h,cur,k); if(bad(o)) o=vec4(0,0,0,1);
       }`, U('tA', 'tB', 'tD', 'tPrev', 'tPrevZ', 'tHist', 'tOwn', 'uReset'), { RAYS: Math.max(1, q.gi), STEPS: Math.max(1, q.giSteps) });
     this.pBlur = this.pass('gi-blur', `${H} uniform sampler2D tI,tB,tD; uniform vec2 uDir; out vec4 o;
       void main(){ float d=texture(tD,uv0).r; float z=linZ(d); if(d>=1.||z>240.){o=vec4(0,0,0,1);return;} vec3 n=octD(texture(tB,uv0).xy); vec4 s=vec4(0); float w=0.;
@@ -230,7 +230,7 @@ export class Renderer {
             L+=T*(1.-a)*c; mt+=t*T*(1.-a); mw+=T*(1.-a); T*=a; if(T<.02){T=0.;break;} }
           t+=st; }
         if(mw>0.){ float dist=mt/mw, f=1.-exp(-pow(dist*.00056,1.6)); L=mix(L,skyGrad(d)*(1.-T),f); }
-        o=vec4(L+au*T,T); if(any(isnan(o))) o=vec4(0,0,0,1);
+        o=vec4(L+au*T,T); if(bad(o)) o=vec4(0,0,0,1);
       }`, { ...U('tD'), uOff: { value: new THREE.Vector2() }, uCS: { value: new THREE.Vector2() } }, { CSTEPS: q.clouds });
     this.pCloudR = this.pass('cloud-gather', `${H}
       uniform sampler2D tI,tHist; uniform vec3 uCloud; uniform vec2 uOff; uniform float uReset,uFlash; out vec4 o;
@@ -261,8 +261,8 @@ export class Renderer {
           if(uNight>.01) c+=uNight*(1.-uStorm)*stars(rd)*vec3(.85,.92,1.)*smoothstep(0.,.2,rd.y);
           // the big flat sun and its painted rays
           float disc=smoothstep(.99885,.99905,mu); c=mix(c,uSunCol*1.25+vec3(.9,.75,.25),disc*(1.-uStorm*.9)*step(-.12,uSunDir.y));
-          vec3 rx=normalize(cross(uSunDir,vec3(.01,1,0))), ry=cross(rx,uSunDir); float an=atan(dot(rd,ry),dot(rd,rx));
-          float ray=vnoise(vec2(an*7.,2.))*.6+vnoise(vec2(an*19.,7.))*.4; ray=smoothstep(.48,.62,ray); c+=uSunCol*ray*.026*smoothstep(-.4,.85,mu)*smoothstep(.02,.4,rd.y)*(1.-uStorm);
+          vec3 rx=normalize(cross(uSunDir,vec3(.01,1,0))), ry=cross(rx,uSunDir); vec2 an=normalize(vec2(dot(rd,rx),dot(rd,ry))+1e-5); // noise along a circle has no seam, noise along an angle has
+          float ray=vnoise(an*7.+31.)*.6+vnoise(an*19.+57.)*.4; ray=smoothstep(.48,.62,ray); c+=uSunCol*ray*.026*smoothstep(-.4,.85,mu)*smoothstep(.02,.4,rd.y)*(1.-uStorm);
           vec3 md=-uSunDir; md=normalize(vec3(md.x,abs(md.y)*.8+.12,md.z)); float mm=dot(rd,md); c+=uNight*(smoothstep(.99955,.99965,mm)*vec3(1.5,1.6,1.7)*(.75+.25*vnoise(rd.xy*160.))+pow(max(mm,0.),220.)*vec3(.10,.13,.2));
           vec4 cl=texture(tCl,uv0); c=c*cl.a+cl.rgb;
           c=mix(c,skyGrad(normalize(vec3(rd.x,.03,rd.z))),smoothstep(.05,-.02,rd.y));
@@ -287,7 +287,7 @@ export class Renderer {
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;
         vec4 f=fogAt(P); c=mix(c,f.rgb,f.a);
-        if(any(isnan(c))||any(isinf(c))) c=vec3(0);
+        if(bad(c)) c=vec3(0);
         o=vec4(min(c,vec3(60.)),1); oz=vec4(z);
       }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 } }, { CONTACT: q.contact });
     // The sky as a light source: a small octahedral HDR map, blurred by its own mip chain for rough surfaces.
@@ -298,17 +298,17 @@ export class Renderer {
       uniform sampler2D tLn,tHist; uniform float uMist,uReset; out vec4 o; uniform int uLn; uniform vec4 uLp[24],uLc[24];
       void main(){
         float z=texture(tLn,uv0).r; vec3 d=worldAt(uv0,.5)-uCam; d=normalize(d); vec4 c0=uVP*vec4(uCam+d,1.); float len=min(z/max(c0.w,.05),150.);
-        float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.58, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.078+.034; vec3 L=vec3(0); float a=0.;
-        for(int i=0;i<VSTEPS;i++){ vec3 p=uCam+d*t, q; float s=1.; int c=cascadeOf(p,q,.485,1); if(c>=0) s=shTap(c,vec3(q.xy,q.z-.001)); if(c!=1) s*=lee(p); s*=cloudShade(p);
+        float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.58, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.078+.034; vec3 L=vec3(0); float a=0., tr=1.; // lit air also hides the lit air behind it
+        for(int i=0;i<VSTEPS;i++){ vec3 p=uCam+d*t, q; float s=1.; int c=cascadeOf(p,q,.485,1); if(c>=0){ s=shTap(c,vec3(q.xy,q.z-.001)); if(c==2){ q=abs(q-.5); s=mix(s,1.,smoothstep(.34,.47,max(q.x,max(q.y,q.z)))); } } if(c!=1) s*=lee(p); /* the map ends softly, or its rim is drawn across the sky */ s*=cloudShade(p);
           float n=.55+.9*vnoise3(vec3(p.x*.09-uWindOff.x*.05,p.y*.14,p.z*.09-uWindOff.y*.05)); float de=uMist*n*exp(-max(p.y-uFogP.y,0.)*.028);
-          a+=s*de*st; t+=st; }
+          a+=s*tr*de*st; tr*=exp(-de*st*.85); t+=st; }
         L=uKeyCol*a*ph;
         for(int i=0;i<uLn;i++){ vec3 q=uLp[i].xyz-uCam; float b=dot(q,d), h=sqrt(max(dot(q,q)-b*b,.02)); float x0=atan(-b/h), x1=atan((len-b)/h); L+=uLc[i].rgb*(x1-x0)/h*uMist*.55*smoothstep(uLp[i].w,uLp[i].w*.2,h); }
         o=vec4(L,z); vec4 pc=uPVP*vec4(uCam+d*len*.6,1.); vec2 pu=pc.xy/pc.w*.5+.5; if(uReset<.5&&all(lessThan(abs(pu-.5),vec2(.5)))){ vec4 h=texture(tHist,pu); if(abs(h.a-z)<z*.25+.6) o.rgb=mix(h.rgb,L,.12); }
       }`, { ...U('tLn', 'tHist'), uMist: { value: 0.02 }, uReset: { value: 0 } }, { VSTEPS: q.vol });
     this.pVolBlur = this.pass('vol-blur', `${H} uniform sampler2D tI; uniform vec2 uDir; out vec4 o;
       void main(){ vec4 c=texture(tI,uv0); vec3 s=vec3(0); float w=0.; for(int i=-2;i<=2;i++){ vec4 t=texture(tI,uv0+uDir*float(i)); float k=exp(-float(i*i)*.28)*exp(-abs(t.a-c.a)/(c.a*.12+.3)); s+=t.rgb*k; w+=k; } o=vec4(s/w,c.a); }`, U('tI', 'uDir')); this.pVolBlur.uniforms.uDir.value = new THREE.Vector2();
-    this.pExp = this.pass('exposure', `${H} uniform sampler2D tI,tOld; uniform float uK; out vec4 o; void main(){ float s=0.,w=0.; for(int y=0;y<9;y++)for(int x=0;x<13;x++){ vec2 u=(vec2(x,y)+.5+(h22(vec2(x,y)+mod(uFrame,64.))-.5)*.8)/vec2(13.,9.); float k=1.3-length(u-vec2(.5,.45)); vec3 c=texture(tI,u).rgb; s+=log2(clamp(dot(c,vec3(.25,.65,.10)),.004,12.))*k; w+=k; } float e=s/w; float old=texelFetch(tOld,ivec2(0),0).r; o=vec4(uK>.99||isnan(old)?e:mix(old,e,uK)); }`, { ...U('tI', 'tOld'), uK: { value: 1 } });
+    this.pExp = this.pass('exposure', `${H} uniform sampler2D tI,tOld; uniform float uK; out vec4 o; void main(){ float s=0.,w=0.; for(int y=0;y<9;y++)for(int x=0;x<13;x++){ vec2 u=(vec2(x,y)+.5+(h22(vec2(x,y)+mod(uFrame,64.))-.5)*.8)/vec2(13.,9.); float k=1.3-length(u-vec2(.5,.45)); vec3 c=texture(tI,u).rgb; s+=log2(clamp(dot(c,vec3(.25,.65,.10)),.004,12.))*k; w+=k; } float e=s/w; float old=texelFetch(tOld,ivec2(0),0).r; o=vec4(uK>.99||bad(old)?e:mix(old,e,uK)); }`, { ...U('tI', 'tOld'), uK: { value: 1 } });
     this.pCopy = this.pass('copy', `${H} uniform sampler2D tI; out vec4 o; void main(){ o=texture(tI,uv0); }`, U('tI'));
     this.pDown = this.pass('bloom-down', `${H} uniform sampler2D tI; uniform vec2 uPx; uniform float uFirst; out vec4 o;
       // the glow travels in rgb; how bright each neighbourhood is, in stops, rides along in alpha
@@ -383,7 +383,7 @@ export class Renderer {
         for(int j=0;j<N;j++){ ivec2 i=c+T9[j]; vec3 s=Y(texelFetch(tI,clamp(i,ivec2(0),mx),0).rgb); vec2 d=vec2(i)+.5-q; float dd=dot(d,d), k=exp(-broad*dd), g=exp(-.6*dd); sum+=s*k; w+=k; cl=min(cl,dd); m1+=s*g; m2+=s*s*g; wm+=g; }
         vec3 cur=sum/w; float near=mix(1.,exp(-2.29*cl),ripe); m1/=wm; vec3 e=max(sqrt(max(m2/wm-m1*m1,0.))*(ripe<1.?1.5:1.7),vec3(.004)), h=off?cur:Y(hh.rgb), k=clamp(h,m1-e,m1+e);
         float clip=sat(length(h-k)*7.); n=mix(n,min(n,3.),clip); float move=sat(length(mv.xy*uRes)*.12);
-        float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(any(isnan(r))) r=cur;
+        float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(bad(r)) r=cur;
         o=vec4(max(iY(r),0.),min(n+1.,63.)/64.); }`, { ...U('tI', 'tHist', 'tM'), uIn: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() } });
     this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec4 T4(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0);} vec3 T(ivec2 k){return T4(k).rgb;}
       void main(){

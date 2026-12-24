@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { rng, TAU, lerp, clamp, V3 } from '../core/util.js';
 import { TILE } from '../render/textures.js';
 
-/** Accumulates vertices. aD = sway weight, phase, hue jitter, kind (0 wood, 1 leaf, 2 bough). */
+/** Accumulates vertices. aD = sway weight, phase, hue jitter, kind (0 wood, 1 leaf, 2 bough). A leaf's normal is as long as the share of sky it sees. */
 export class Mesher {
   constructor() { this.p = []; this.n = []; this.uv = []; this.d = []; this.i = []; }
   v(p, n, u, v, d) { this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.uv.push(u, v); this.d.push(d[0], d[1], d[2], d[3]); return this.p.length / 3 - 1; }
@@ -96,10 +96,12 @@ function skeleton(kind, seed) {
 
 function leafyLod(sk, lod, seed, tiles, per) {
   const r = rng(seed + 5), m = new Mesher(), step = [1, 2, 4][lod], grow = [1, 1.32, 1.8][lod], c = V3(0, sk.H * 0.68, 0);
+  // how much of the crown lies between a leaf and the open sky: carried as the length of its normal
+  const open = (q, n) => { const u = n.clone().add(V3(0, 0.7, 0)).normalize(); let w = 0; for (const t of sk.tufts) { const x = t.p.x - q.x, y = t.p.y - q.y, z = t.p.z - q.z, d = Math.hypot(x, y, z); if (d > 0.3 && d < 9) w += Math.max(0, (x * u.x + y * u.y + z * u.z) / d - 0.1) * Math.exp(-d / 2.4) * t.s; } return 0.22 + 0.78 * Math.exp(-w * 0.55); };
   for (let i = 0; i < sk.tufts.length; i += step) {
     const t = sk.tufts[i]; for (let k = 0; k < Math.max(1, per - lod); k++) {
       const o = rdir(r).multiplyScalar(t.s * 0.72); if (t.flat) o.y *= t.flat; const q = t.p.clone().add(o), n = q.clone().sub(c).multiplyScalar(V3(1, 0.8, 1).x).normalize().addScaledVector(rdir(r), 0.35).add(V3(0, 0.25, 0)).normalize();
-      const x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(), s = t.s * r.range(0.52, 0.8) * grow; m.card(q, x.multiplyScalar(s), y.multiplyScalar(s), r.pick(tiles), n, [q.y / sk.H, r() * 6.28, r(), 1], r() < 0.5);
+      const x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(), s = t.s * r.range(0.52, 0.8) * grow; m.card(q, x.multiplyScalar(s), y.multiplyScalar(s), r.pick(tiles), n.multiplyScalar(open(q, n)), [q.y / sk.H, r() * 6.28, r(), 1], r() < 0.5);
     }
   }
   // moss and creepers: long cards that hang straight down and swing
@@ -171,7 +173,7 @@ export function buildColumn(seed) {
 
 function buildBush(seed, flat = 1) {
   const r = rng(seed), H = 1.3, stem = l => { const m = new Mesher(); for (let i = 0; i < [6, 3, 1][l]; i++) { const a = r() * TAU; m.tube([V3(0, -0.1, 0), V3(Math.cos(a) * 0.35, 0.5, Math.sin(a) * 0.35), V3(Math.cos(a) * 0.6, 1, Math.sin(a) * 0.6)], [0.035, 0.025, 0.01], 4, p => [p.y / H, 1, 0.5, 0]); } return m.geom(); };
-  const leaf = l => { const m = new Mesher(); for (let i = 0; i < [96, 34, 13][l]; i++) { const d = rdir(r); d.y = Math.abs(d.y) * 0.95 + 0.05; const c = V3(d.x * 1.0, d.y * 0.95 + 0.12, d.z * 1.0).multiplyScalar(r.range(0.62, 1)), s = r.range(0.22, 0.34) * [1, 1.5, 2.1][l], x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(); c.y *= flat; m.card(c, x.multiplyScalar(s), y.multiplyScalar(s), TILE.BUSH, d.clone().add(V3(0, 0.3, 0)).normalize(), [clamp(c.y / H), r() * 6, r(), 1]); } return m.geom(); };
+  const leaf = l => { const m = new Mesher(); for (let i = 0; i < [96, 34, 13][l]; i++) { const d = rdir(r); d.y = Math.abs(d.y) * 0.95 + 0.05; const e = r.range(0.62, 1), c = V3(d.x * 1.0, d.y * 0.95 + 0.12, d.z * 1.0).multiplyScalar(e), s = r.range(0.22, 0.34) * [1, 1.5, 2.1][l], x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(); c.y *= flat; m.card(c, x.multiplyScalar(s), y.multiplyScalar(s), TILE.BUSH, d.clone().add(V3(0, 0.3, 0)).normalize().multiplyScalar(lerp(0.4, 1, (e - 0.62) / 0.38) * lerp(0.6, 1, d.y)), [clamp(c.y / H), r() * 6, r(), 1]); } return m.geom(); };
   return { kind: flat < 1 ? 'sage' : 'bush', H, R: 0.05, wood: [0, 1, 2].map(stem), leaves: [0, 1, 2].map(leaf), spread: 1.1 };
 }
 

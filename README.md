@@ -76,8 +76,10 @@ npm i --no-save playwright && npx playwright install chromium
 npm test
 ```
 
-This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. `npm test -- valley` or `npm test -- wide` runs one of them.
+This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. `npm test -- valley` or `npm test -- wide` runs one of them. Both also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
 
 ## Credits
 
 [three.js](https://threejs.org) r180 (MIT) and [Rapier](https://rapier.rs) 0.19 (Apache-2.0) are vendored in `vendor/`.
+
+Bark, rock, soil, leaf litter, masonry, roof slates, fir twigs and fern fronds are made from photo scans by [Poly Haven](https://polyhaven.com) (CC0), prepared by `tools/blender/scan.py` and `tools/blender/twigs.py`.

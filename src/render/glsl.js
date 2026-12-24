@@ -21,6 +21,9 @@ float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))
 
 export const COMMON = /* glsl */`
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DShadow;
+bool bad(float x){ return (floatBitsToUint(x)&0x7f800000u)==0x7f800000u; } // not a number, or without end. Asked of the bits, because a phone may assume isnan() never happens
+bool bad(vec3 v){ return bad(v.x)||bad(v.y)||bad(v.z); }
+bool bad(vec4 v){ return bad(v.xyz)||bad(v.w); }
 uniform float uTime;
 uniform vec3 uCam;
 uniform highp usampler2D tHeight; uniform sampler2D tNormal, tNear, tBiome, tState, tStroke, tDig; uniform float uDug; uniform vec4 uBox; // uBox: the part of the land that can be dug
@@ -155,7 +158,7 @@ vec4 fogAt(vec3 p){
   vec3 v=p-uCam; float d=length(v); vec3 dir=v/max(d,.001);
   // the air is thick near the ground and thin above it: what counts is how much of it lies between
   float a=max(uCam.y-uFogP.y,0.)*uFogP.z, b=max(p.y-uFogP.y,0.)*uFogP.z, m=abs(b-a)<.01?exp(-a):(exp(-a)-exp(-b))/(b-a);
-  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m),1.08)))*uFogP.w;
+  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m)*1.06,1.38)))*uFogP.w; // clear for the first two hundred metres, thick beyond the first thousand
   float s=pow(max(dot(dir,uSunDir),0.),5.);
   vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.06),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);

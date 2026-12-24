@@ -86,7 +86,7 @@ export class Sky {
       for (let i = 0; i < 3; i++) { const e = 'xyz'[i]; let q = lerp(lerp(lerp(H[e], M[e], a), T[e], b) + S[e] * g, K[e] * 0.26 + A[e] * 0.7, cl); q = lerp(G[e] * (0.55 + K[e] * 0.62 * up), q, k); for (let j = 0; j < 9; j++) C[j][i] += q * B[j]; }
     }
     // cosine-convolved, divided by pi so that a white wall under a white sky reads one
-    const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375]; C.forEach((c, j) => { const w = W[j] / n; u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
+    const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375], eyes = lerp(1, 2.1, u.uNight.value); C.forEach((c, j) => { const w = W[j] / n * eyes; /* at night the shade is lit beyond what the sky gives, the way eyes grow used to the dark */ u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
   }
   windBase = V3(2.2, 0, 1.1); _h = V3();
   upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
@@ -104,7 +104,7 @@ export class Sky {
     const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
     u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash; u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
-    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 1.2, night);
+    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 1.4, night);
     this.harmonics(R);
     c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.5); c.uTintH.value.set(1.03, 1, 0.95);
   }
