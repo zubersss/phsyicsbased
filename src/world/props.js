@@ -3,14 +3,17 @@ import * as THREE from 'three';
 import { linArr, V3, TAU, rng } from '../core/util.js';
 import { RAPIER, PropBatch } from '../physics/world.js';
 
-export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9 };
+export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
 export class Shape {
-  constructor(seed = 1) { this.p = []; this.n = []; this.c = []; this.m = []; this.r = rng(seed); this.x = new THREE.Matrix4(); }
-  at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { this.x.compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1)); return this; }
-  tri(a, b, c, col, mat, na, nb, nc) { const nn = na ? null : V3().subVectors(b, a).cross(V3().subVectors(c, a)).normalize(), ro = new THREE.Matrix3().setFromMatrix4(this.x);[[a, na], [b, nb], [c, nc]].forEach(([v, k]) => { const p = v.clone().applyMatrix4(this.x), q = (k || nn).clone().applyMatrix3(ro).normalize(); this.p.push(p.x, p.y, p.z); this.n.push(q.x, q.y, q.z); this.c.push(...col); this.m.push(mat); }); }
+  constructor(seed = 1) { this.p = []; this.n = []; this.c = []; this.m = []; this.uv = []; this.grain = 1; this.off = [0, 0]; this.r = rng(seed); this.ur = rng(seed + 91); this.x = new THREE.Matrix4(); }
+  at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { this.grain = 1; this.off = [this.ur() * 7, this.ur() * 7]; this.x.compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1)); return this; }
+  /** uv is in metres, v along the grain: along a box's longest side, up a lathe, up a wall. */
+  tri(a, b, c, col, mat, na, nb, nc, uvs) {
+    { const q = [a.x, a.y, a.z].map((_, i) => { const e = 'xyz', j = e[(i + 1) % 3], k = e[(i + 2) % 3]; return Math.abs((b[j] - a[j]) * (c[k] - a[k]) - (b[k] - a[k]) * (c[j] - a[j])); }), k = q[0] > q[1] && q[0] > q[2] ? 0 : q[1] > q[2] ? 1 : 2, g = this.grain === k ? (k === 1 ? 2 : k === 0 ? 1 : 0) : this.grain, h = 3 - k - g, e = 'xyz';[a, b, c].forEach((v, i) => { const u = uvs ? uvs[i] : [v[e[h]], v[e[g]]]; this.uv.push(u[0] + this.off[0], u[1] + this.off[1]); }); } const nn = na ? null : V3().subVectors(b, a).cross(V3().subVectors(c, a)).normalize(), ro = new THREE.Matrix3().setFromMatrix4(this.x);[[a, na], [b, nb], [c, nc]].forEach(([v, k]) => { const p = v.clone().applyMatrix4(this.x), q = (k || nn).clone().applyMatrix3(ro).normalize(); this.p.push(p.x, p.y, p.z); this.n.push(q.x, q.y, q.z); this.c.push(...col); this.m.push(mat); }); }
   quad(a, b, c, d, col, mat) { this.tri(a, b, c, col, mat); this.tri(a, c, d, col, mat); }
   /** Box with chamfered edges, so corners catch a painted highlight. */
   box(w, h, d, hex, mat = 0, bev = 0.02) {
+    this.grain = w >= h && w >= d ? 0 : h >= d ? 1 : 2; if (mat === 2) this.grain = d > w ? 0 : 2; if (mat === 6 || mat === 0) this.grain = 1;
     const col = linArr(hex), W = w / 2, Hh = h / 2, D = d / 2, b = Math.min(bev, W * 0.4, Hh * 0.4, D * 0.4), hi = col.map(x => Math.min(1, x * 1.35)); const P = (x, y, z) => V3(x, y, z);
     for (const s of [-1, 1]) {
       const q = (a, bb, c, dd, k = col) => (s > 0 ? this.quad(a, bb, c, dd, k, mat) : this.quad(dd, c, bb, a, k, mat));
@@ -21,7 +24,8 @@ export class Shape {
   /** Lathe around y: profile is [[radius, y], ...] from bottom to top. */
   lathe(pr, sides, hex, mat = 0, o = {}) {
     const cols = Array.isArray(hex) ? hex.map(linArr) : pr.map(() => linArr(hex)), pt = (k, s) => { const a = s / sides * TAU + (o.rot || 0); return V3(Math.cos(a) * pr[k][0] * (o.sx || 1), pr[k][1], Math.sin(a) * pr[k][0] * (o.sz || 1)); }, sl = k => { const a = pr[Math.max(0, k - 1)], b = pr[Math.min(pr.length - 1, k + 1)]; return V3(b[1] - a[1], a[0] - b[0], 0).normalize(); };
-    for (let k = 0; k < pr.length - 1; k++) for (let s = 0; s < sides; s++) { const a = pt(k, s), b = pt(k, s + 1), c = pt(k + 1, s + 1), d = pt(k + 1, s), col = cols[k]; if (o.flat) { this.quad(b, a, d, c, col, mat); continue; } const N = (kk, ss) => { const an = ss / sides * TAU + (o.rot || 0), q = sl(kk); return V3(Math.cos(an) * q.x, q.y, Math.sin(an) * q.x).normalize(); }; if (pr[k][0] > 1e-5) this.tri(b, a, d, col, mat, N(k, s + 1), N(k, s), N(k + 1, s)); if (pr[k + 1][0] > 1e-5) this.tri(b, d, c, col, mat, N(k, s + 1), N(k + 1, s), N(k + 1, s + 1)); }
+    const Rm = Math.max(...pr.map(q => q[0])), Lk = [0]; for (let k = 1; k < pr.length; k++) Lk.push(Lk[k - 1] + Math.hypot(pr[k][0] - pr[k - 1][0], pr[k][1] - pr[k - 1][1])); const wu = Math.max(0.5, Math.round(TAU * Rm)); // whole metres round, so the seam closes
+    for (let k = 0; k < pr.length - 1; k++) for (let s = 0; s < sides; s++) { const a = pt(k, s), b = pt(k, s + 1), c = pt(k + 1, s + 1), d = pt(k + 1, s), col = cols[k], T = (kk, ss) => [ss / sides * wu * (TAU * Rm < 0.6 ? TAU * Rm / 0.5 : 1), Lk[kk]]; if (o.flat) { this.quad(b, a, d, c, col, mat); continue; } const N = (kk, ss) => { const an = ss / sides * TAU + (o.rot || 0), q = sl(kk); return V3(Math.cos(an) * q.x, q.y, Math.sin(an) * q.x).normalize(); }; if (pr[k][0] > 1e-5) this.tri(b, a, d, col, mat, N(k, s + 1), N(k, s), N(k + 1, s), [T(k, s + 1), T(k, s), T(k + 1, s)]); if (pr[k + 1][0] > 1e-5) this.tri(b, d, c, col, mat, N(k, s + 1), N(k + 1, s), N(k + 1, s + 1), [T(k, s + 1), T(k + 1, s), T(k + 1, s + 1)]); }
     return this;
   }
   cyl(r0, r1, h, sides, hex, mat = 0, o = {}) { const b = o.bev ?? 0.015; return this.lathe([[0, -h / 2], [Math.max(0, r0 - b), -h / 2], [r0, -h / 2 + b], [r1, h / 2 - b], [Math.max(0, r1 - b), h / 2], [0, h / 2]], sides, hex, mat, o); }
@@ -29,30 +33,27 @@ export class Shape {
   torus(R, r, hex, mat = 0, sides = 24, ring = 7, arc = TAU) { const col = linArr(hex), P = (i, j) => { const a = i / sides * arc, b = j / ring * TAU; return [V3(Math.cos(a) * (R + Math.cos(b) * r), Math.sin(a) * (R + Math.cos(b) * r), Math.sin(b) * r), V3(Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b))]; }; for (let i = 0; i < sides; i++) for (let j = 0; j < ring; j++) { const [a, na] = P(i, j), [b, nb] = P(i + 1, j), [c, nc] = P(i + 1, j + 1), [d, nd] = P(i, j + 1); this.tri(a, b, c, col, mat, na, nb, nc); this.tri(a, c, d, col, mat, na, nc, nd); } return this; }
   /** Polygon extruded along z, both faces drawn. pts are counter-clockwise [x, y]. */
   slab(pts, d, hex, mat = 0) { const col = linArr(hex), f = pts.map(p => V3(p[0], p[1], d / 2)), b = pts.map(p => V3(p[0], p[1], -d / 2)); for (let i = 1; i + 1 < pts.length; i++) { this.tri(f[0], f[i], f[i + 1], col, mat); this.tri(b[0], b[i + 1], b[i], col, mat); } for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; this.quad(f[j], f[i], b[i], b[j], col, mat); } return this; }
-  geom() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aMt', new THREE.Float32BufferAttribute(this.m, 1)); return g; }
+  geom() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aMt', new THREE.Float32BufferAttribute(this.m, 1)); g.setAttribute('aUv', new THREE.Float32BufferAttribute(this.uv, 2)); return g; }
 }
 
 /** Shared look for props, buildings, tools and gear. */
 export const PROP_FRAG = /* glsl */`
-  int mt=int(vMt+.5); vec3 an=abs(vLn); an=pow(an+.001,vec3(5.)); an/=an.x+an.y+an.z; vec3 q=vL; vec2 uv=an.x>.5?q.zy:an.y>.5?q.xz:q.xy; vec4 s=texture(tStroke,uv*.45+vT.x*3.7); float t=s.r; albedo=vCol*(.66+.68*t); float bmp=.5;
-  if(mt==1){ vec2 w=an.y>.5?q.xz:(an.x>.5?vec2(q.z,q.y):q.xy); float pl=w.x*4.2+vT.x*9.; float id=floor(pl), e=abs(fract(pl)-.5); vec4 gr=texture(tStroke,vec2(w.y*.10+id*.37,w.x*.9)); albedo=vCol*(.55+.75*gr.r)*(.82+.36*h11(id+3.)); albedo*=smoothstep(.5,.44,e)*.55+.45; }
-  else if(mt==2){ float r=q.y*3.4+q.x*0.; vec2 b=vec2((an.x>.5?q.z:q.x)*3.1+step(1.,mod(r,2.))*.5,r); vec2 c=floor(b),f=fract(b); albedo=vCol*(.55+.8*h21(c+vT.x*7.))*(.45+.55*smoothstep(0.,.25,f.y))*(.6+.4*smoothstep(.0,.08,abs(f.x-.5)*-1.+.5))*(.75+.4*t); }
-  else if(mt==3){ gloss=.55; albedo=vCol*(.7+.5*t); bmp=.2; }
-  else if(mt==4){ trans=.35; albedo=vCol*(.78+.44*t); }
-  else if(mt==5){ float gl=smoothstep(.15,.55,uNight+uStorm*.5); albedo=mix(S(70.,92.,110.),S(255.,186.,90.),gl); emis=gl*3.4; gloss=.4*(1.-gl); }
-  else if(mt==6){ vec4 s2=texture(tStroke,uv*.22); albedo=vCol*(.55+.8*s2.r); vec2 b=uv*vec2(2.,3.2); b.x+=step(1.,mod(b.y,2.))*.5; vec2 f=abs(fract(b)-.5); albedo*=.6+.4*smoothstep(.5,.43,max(f.x,f.y)); }
+  int mt=int(vMt+.5); vec2 q=vUv*.5; vec2 dx=dFdx(q), dy=dFdy(q); float layer=L_PLASTER, k=.45, gk=.7, sc=1.; float t=.5;
+  if(mt==1){ layer=L_TIMBER; k=1.; gk=.9; } else if(mt==2){ layer=L_SHINGLES; k=1.3; sc=1.15; vec3 up=cross(dFdy(vW),N)*dx.y+cross(N,dFdx(vW))*dy.y; if(up.y<0.){ q.y=-q.y; dx.y=-dx.y; dy.y=-dy.y; } }
+  else if(mt==3||mt==7){ layer=L_METAL; k=.8; gk=1.; sc=2.; } else if(mt==4||mt==14){ layer=L_WEAVE; k=.9; sc=2.; } else if(mt==6){ layer=L_MASONRY; k=1.3; } else if(mt==8){ layer=L_THATCH; k=1.; sc=1.4; } else if(mt==9){ layer=L_LEATHER; sc=2.; k=.5; } else if(mt==12||mt==13){ layer=L_LEATHER; sc=mt==13?6.:3.; k=mt==13?.25:.9; gk=mt==13?.8:1.1; }
+  Mt m=matG(layer,q*sc,dx*sc,dy*sc); vec4 s=texture(tStroke,vUv*.6); t=s.r; albedo=vCol*mix(vec3(1),m.c,mt==0?.8:mt==13?.35:1.)*(.86+.28*t); gloss=sat((1.-m.r)*gk+.03); ao=mix(1.,m.ao,mt==0?.4:.75); N=bump(N,vW,dx,dy,m.n*k);
+  if(mt==3){ metal=1.; albedo=min(vCol*m.c*1.25,vec3(.98)); gloss=clamp(1.-m.r*.95,.25,.9); }
+  else if(mt==4){ trans=.35; } else if(mt==9){ trans=.6; } else if(mt==8){ trans=.15; }
+  else if(mt==5){ float gl=smoothstep(.15,.55,uNight+uStorm*.5); N=normalize(vN+(s.gba-.5)*.05); albedo=mix(S(20.,28.,34.),S(255.,186.,90.),gl); emis=gl*3.4; gloss=.93; ao=1.; }
   else if(mt==7){ emis=vT.w>.0?0.:4.5; albedo=vCol; }
-  else if(mt==8){ albedo=vCol*(.45+.9*texture(tStroke,uv*vec2(.3,2.2)).r); }
-  else if(mt==9){ trans=.5; }
-  N=normalize(N+(s.gba-.5)*bmp);
-  vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.3*st.z; gloss=max(gloss,st.z*.35*step(.3,N.y)); float sn=max(st.w,texture(tBiome,wuv(vW.xz)).w*.85)*smoothstep(.55,.85,N.y+(s.a-.5)*.4); albedo=mix(albedo,S(232.,240.,252.),sn*step(vMt,6.5));
-  albedo=mix(albedo,S(22.,18.,18.)*(.6+t),smoothstep(0.,.7,vT.y)); float em=smoothstep(.05,.4,vT.y)*smoothstep(1.,.6,vT.y)*smoothstep(.5,.75,vnoise3(vW*3.+uTime)); albedo=mix(albedo,S(255.,96.,20.),em); emis=max(emis,em*6.);
+  vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.3*st.z; gloss=max(gloss,st.z*.35*step(.3,N.y)); float sn=max(st.w,texture(tBiome,wuv(vW.xz)).w*.85)*smoothstep(.55,.85,N.y+(s.a-.5)*.4); albedo=mix(albedo,S(232.,240.,252.),sn*step(vMt,6.5)); metal*=1.-sn;
+  albedo=mix(albedo,S(22.,18.,18.)*(.6+t),smoothstep(0.,.7,vT.y)); metal*=1.-smoothstep(0.,.3,vT.y); float em=smoothstep(.05,.4,vT.y)*smoothstep(1.,.6,vT.y)*smoothstep(.5,.75,vnoise3(vW*3.+uTime)); albedo=mix(albedo,S(255.,96.,20.),em); emis=max(emis,em*6.);
   if(vT.z>.01){ float a=smoothstep(.62,.7,vnoise3(vL*4.+uTime*9.)); albedo=mix(albedo,vec3(.4,.7,1.),a*vT.z); emis=max(emis,a*vT.z*9.); }`;
 
 export function propSurface(R, extra = {}) {
   return R.surface({
-    name: 'prop', attrs: 'in vec3 aCol; in float aMt; in vec4 iA,iB,iC,iT;', vary: 'V vec3 vL; V vec3 vLn; V vec3 vCol; V float vMt; V vec4 vT;', uni: 'uniform float uNight,uStorm;',
-    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT;', frag: PROP_FRAG, ...extra,
+    name: 'prop', attrs: 'in vec3 aCol; in float aMt; in vec2 aUv; in vec4 iA,iB,iC,iT;', vary: 'V vec3 vL; V vec3 vLn; V vec3 vCol; V float vMt; V vec4 vT; V vec2 vUv;', uni: 'uniform float uNight,uStorm;',
+    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT; vUv=aUv;', frag: PROP_FRAG, ...extra,
   });
 }
 

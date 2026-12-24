@@ -19,7 +19,7 @@ export class Mesher {
       for (let s = 0; s <= sides; s++) {
         const an = s / sides * TAU; let r = rad[k]; if (flare) r *= flare(p.y, an);
         n.copy(a).multiplyScalar(Math.cos(an)).addScaledVector(b, Math.sin(an)); q.copy(p).addScaledVector(n, r);
-        ring.push(this.v(q, n, s / sides * Math.max(1, Math.round(rad[0] * 6)), len, typeof d === 'function' ? d(p) : d));
+        ring.push(this.v(q, n, s / sides * (rad[0] > 0.7 ? 2 * Math.round(rad[0] * 3) : Math.max(1, Math.round(rad[0] * 6))), len, typeof d === 'function' ? d(p) : d));
       }
       if (prev) for (let s = 0; s < sides; s++) this.i.push(prev[s], prev[s + 1], ring[s], ring[s], prev[s + 1], ring[s + 1]);
       prev = ring;

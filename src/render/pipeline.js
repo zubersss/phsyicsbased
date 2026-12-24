@@ -3,15 +3,17 @@
 //  shadow cascades -> G-buffer -> ray-traced screen-space GI + AO -> sun, sky and 24 point lights
 //  -> ray-marched clouds -> water with ray-traced reflections -> particles and magic
 //  -> ray-marched volumetric light -> bloom -> lensing and grading
-//  -> temporal super-resolution up to the screen's own pixels -> oil-paint filter -> sharpening
+//  -> eye adaptation and film curve -> temporal super-resolution up to the screen's own pixels -> sharpening
+//  Materials are metal/roughness; the sky itself, drawn into a small HDR map, is what lights and reflects in them.
 import * as THREE from 'three';
-import { COMMON, GROUND, ATMOS, SHADOWS } from './glsl.js';
+import { COMMON, GROUND, ATMOS, SHADOWS, PBR } from './glsl.js';
+import { MATS } from './materials.js';
 import { V3, clamp } from '../core/util.js';
 
 /** `scale` is the share of output pixels traced each frame; `out` caps the output in megapixels. */
 export const QUALITY = {
   low: { scale: 0.5, out: 1.1, shadow: 1024, gi: 0, giSteps: 0, vol: 8, clouds: 12, cloudRes: 0.4, paint: 0, grass: 0.4, bloom: 4, shTaps: 4, cascades: 2, particles: 128, water: 8, ssr: 0, contact: 0 },
-  phone: { scale: 0.6, out: 2.1, shadow: 1536, gi: 1, giSteps: 6, vol: 12, clouds: 16, cloudRes: 0.5, paint: 1, grass: 0.8, bloom: 5, shTaps: 5, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
+  phone: { scale: 0.67, out: 2.4, shadow: 2048, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 1, bloom: 5, shTaps: 7, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
   medium: { scale: 0.67, out: 2.4, shadow: 1536, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 0.8, bloom: 5, shTaps: 6, cascades: 3, particles: 192, water: 14, ssr: 1, contact: 6 },
   high: { scale: 0.8, out: 3.2, shadow: 2048, gi: 2, giSteps: 9, vol: 20, clouds: 26, cloudRes: 0.5, paint: 2, grass: 1.15, bloom: 6, shTaps: 9, cascades: 3, particles: 256, water: 22, ssr: 1, contact: 8 },
   ultra: { scale: 1, out: 4.2, shadow: 3072, gi: 4, giSteps: 12, vol: 32, clouds: 40, cloudRes: 0.66, paint: 3, grass: 1.6, bloom: 6, shTaps: 14, cascades: 3, particles: 384, water: 32, ssr: 1, contact: 12 },
@@ -39,7 +41,7 @@ export class Renderer {
     this.cam = new THREE.PerspectiveCamera(58, 1, NEAR, FAR);
     this.scene = new THREE.Scene(); this.fxScene = new THREE.Scene(); this.shScenes = [0, 1, 2].map(() => new THREE.Scene());
     for (const s of [this.scene, this.fxScene, ...this.shScenes]) s.matrixWorldAutoUpdate = false;
-    this.qname = qualityName; this.q = QUALITY[qualityName]; this.dyn = 1; this.paintAmount = 1;
+    this.qname = qualityName; this.q = QUALITY[qualityName]; this.dyn = 1; this.paintAmount = 0;
     this.frame = 0; this.frustum = new THREE.Frustum(); this.pm = new THREE.Matrix4();
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
@@ -48,7 +50,7 @@ export class Renderer {
       tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
       uLn: { value: 0 }, uLp: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
       uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
-      tScene: { value: null }, tLin: { value: null },
+      tScene: { value: null }, tLin: { value: null }, tEnv: { value: null }, uSH: { value: Array.from({ length: 9 }, () => V3()) },
     });
     this.lights = [];
     this.fsScene = new THREE.Scene(); this.fsCam = new THREE.Camera();
@@ -57,6 +59,7 @@ export class Renderer {
     this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = new THREE.Matrix4(); this.nj = new THREE.Matrix4(); this.actor = { p: V3(0, -999, 0), was: V3(0, -999, 0) };
     this.cascades = [16, 52, 165].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
     this.onShadow = null;
+    this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.buildPasses(); this.buildShadows();
   }
   solid(c) { const t = new THREE.DataTexture(new Uint8Array(c.map(v => v * 255)), 1, 1); t.needsUpdate = true; return t; }
@@ -67,7 +70,7 @@ export class Renderer {
     const u = { ...this.u, ...uniforms };
     const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\nvW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
     const head = `#define V in\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
-    const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=0.,emis=0.,trans=0.,ao=1.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),trans); oB=vec4(octE(normalize(N)),gloss,emis); }` });
+    const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); }` });
     const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alpha}\n oA=vec4(1.); }` });
     return { main, shadow };
   }
@@ -201,7 +204,8 @@ export class Renderer {
       }`, { ...U('tD', 'tHist'), uReset: { value: 0 } }, { CSTEPS: q.clouds });
 
     this.pLight = this.pass('lighting', `${H}${ATMOS}${SHADOWS}
-      uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI; uniform int uLn; uniform vec4 uLp[24],uLc[24]; uniform float uFlood;
+      uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI;
+      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24]; uniform float uFlood;
       layout(location=0) out vec4 o; layout(location=1) out vec4 oz;
       float stars(vec3 d){ vec3 q=d*190.; vec3 i=floor(q); float h=h31(i); vec3 c=fract(q)-.5; float tw=.65+.35*sin(uTime*2.+h*90.); return step(.9925,h)*smoothstep(.42,.0,length(c))*(.35+h*.0+fract(h*917.)*1.4)*tw; }
       vec3 aurora(vec3 d){ vec3 c=vec3(0); if(d.y<.05) return c; for(int i=0;i<7;i++){ float h=.9+float(i)*.12; vec2 p=d.xz/(d.y+.12)*h; float n=vnoise(p*1.1+vec2(uTime*.02,0)); float b=vnoise(vec2(p.x*2.2+n*3.-uTime*.03,p.y*.7+n*2.)); b=smoothstep(.06,.0,abs(b-.5))*vnoise(p*7.+uTime*.1); c+=b*mix(vec3(.05,.9,.55),vec3(.45,.2,.95),float(i)/7.)*(1.-float(i)/8.); } return c*smoothstep(.05,.3,d.y)*.5; }
@@ -228,22 +232,21 @@ export class Renderer {
           c=mix(c,skyGrad(normalize(vec3(rd.x,.03,rd.z))),smoothstep(.05,-.02,rd.y));
           o=vec4(c,1); oz=vec4(${FAR.toFixed(1)}); return;
         }
-        vec4 A=texture(tA,uv0), B=texture(tB,uv0); vec3 al=A.rgb*A.rgb, Nn=octD(B.xy); float tr=A.a, gl=B.z, em=B.w;
+        vec4 A=texture(tA,uv0), B=texture(tB,uv0); vec3 al=A.rgb*A.rgb, Nn=octD(B.xy); float me=sat(A.a*2.-1.), tr=A.a>.5?0.:A.a*2., gl=sat(B.z), em=B.w, ro=clamp(1.-gl,.07,1.);
         float rot=ign(gl_FragCoord.xy+5.588*mod(uFrame,16.))*6.2832;
-        float nl=dot(Nn,uKeyDir), w=mix(nl,nl*.5+.5,tr*.75), li=smoothstep(-.06,.62,w);
+        float nl=dot(Nn,uKeyDir), li=mix(max(nl,0.),sat(nl*.55+.45)*sat(nl*.55+.45)*1.1,tr);
         float sh=li>.001||tr>.0?sunShadow(P+uKeyDir*tr*.12,Nn,rot,SHTAPS):0.; if(sh>.02) sh*=mix(contact(P,Nn,z,fract(rot*.159+.5)),1.,tr*.35); sh*=cloudShade(P);
-        vec3 sun=uKeyCol*sh; float back=pow(max(dot(rd,uKeyDir),0.),3.)*tr;
-        vec3 c=al*sun*li*mix(1.,.86,tr)+al*al*sun*back*1.9*vec3(1.25,1.1,.6);
-        vec4 gi=uGI>.5?texture(tGI,uv0):vec4(0,0,0,.92); float occ=mix(1.,gi.a,.92); occ*=occ*.5+.5;
-        vec3 amb=mix(uAmbGnd,uAmbSky,Nn.y*.5+.5); amb+=uSkyHor*.10*max(0.,dot(Nn,normalize(vec3(uSunDir.x,.15,uSunDir.z))));
-        amb+=uKeyCol*vec3(.075,.062,.04)*(1.-Nn.y*.4)*(1.-uStorm*.5); // light the sunny ground throws back up
-        c+=al*amb*mix(occ,1.,.10)*1.22+al*gi.rgb*1.7;
-        float nv=max(dot(-rd,Nn),0.), rim=pow(1.-nv,4.)*smoothstep(-.3,.6,Nn.y)*smoothstep(90.,8.,z); c+=(uSkyMid*.16*occ+sun*.22*pow(max(dot(rd,uKeyDir)*.5+.5,0.),3.))*rim*(.25+sqrt(al));
+        vec3 sun=uKeyCol*sh, V=-rd; float nv=max(dot(V,Nn),.03); vec3 F0=mix(vec3(.04),al,me), df=al*(1.-me);
+        vec3 c=df*sun*li; float back=pow(max(dot(rd,uKeyDir),0.),4.)*tr; c+=al*(al+.12)*sun*(back*3.4+.30*tr*sat(-nl))*vec3(1.2,1.08,.62); // light through leaves, ears and cloth
+        c+=ggx(Nn,V,uKeyDir,ro,F0)*sun*3.14159;
+        vec4 gi=uGI>.5?texture(tGI,uv0):vec4(0,0,0,.92); float occ=mix(1.,gi.a,.95); vec4 pb=probeAt(P,Nn); float so=sat(pow(nv+occ,exp2(-8.*ro-1.))-1.+occ)*pb.a;
+        vec3 mo=max(vec3(occ),((al*2.04-.33)*occ*occ+(al*-4.8+.64)*occ+(al*2.76+.69))*occ); // pale things bounce light inside their own creases
+        c+=df*(pb.rgb*mo*1.05+gi.rgb*1.5);
+        c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv);
+        c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.7; // fuzz and leaf edges catch the sky
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
-        // wet and polished surfaces mirror the sky
         float wl=landAt(P.xz).g+uFlood;
-        if(gl>.01){ vec3 r=reflect(rd,Nn); float fr=pow(1.-max(dot(-rd,Nn),0.),5.); c+=(skyGrad(normalize(vec3(r.x,abs(r.y),r.z)))*(.05+.75*fr)*occ+sun*pow(max(dot(r,uKeyDir),0.),mix(12.,240.,gl))*(1.5+gl*5.))*gl; }
-        for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=al*uLc[i].rgb*at*(max(dot(Nn,l)*.8+.2,0.)+tr*.4)*mix(1.,occ,.6); }
+        for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
         // light rippling on the river bed
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;
@@ -251,6 +254,8 @@ export class Renderer {
         if(any(isnan(c))||any(isinf(c))) c=vec3(0);
         o=vec4(min(c,vec3(60.)),1); oz=vec4(z);
       }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 } }, { SHTAPS: q.shTaps, CONTACT: q.contact });
+    // The sky as a light source: a small octahedral HDR map, blurred by its own mip chain for rough surfaces.
+    this.pEnv = this.pass('env', `${H}${ATMOS} uniform sampler2D tCloudMap; uniform vec3 uCloud; out vec4 o; void main(){ vec3 d=octD(uv0*2.-1.); vec3 g=uAmbGnd*(.55+uKeyCol*.32*max(uKeyDir.y,0.)); vec3 c=skyGrad(vec3(d.x,max(d.y,.0),d.z)); if(d.y>.03){ vec2 q=uCam.xz+d.xz*min((uCloud.y-uCam.y)/d.y,2400.); float k=texture(tCloudMap,q/uCloud.x+.5).r; float cv=smoothstep(.36,.72,k)*smoothstep(.03,.22,d.y); vec3 lit=uKeyCol*(.20+.34*pow(max(dot(d,uKeyDir),0.),3.))+uAmbSky*.7; c=mix(c,lit*(1.-.45*smoothstep(.6,.95,k)),cv*.85); } c+=uSunCol*pow(max(dot(d,uSunDir),0.),220.)*3.*(1.-uStorm); o=vec4(mix(g,c,smoothstep(-.10,.05,d.y)),1.); }`, {});
 
     // God rays: march the view ray through the shadow cascades and the cloud layer.
     this.pVol = this.pass('volumetrics', `${H}${ATMOS}${SHADOWS}
@@ -267,6 +272,7 @@ export class Renderer {
       }`, { ...U('tLn'), uMist: { value: 0.02 } }, { VSTEPS: q.vol });
     this.pVolBlur = this.pass('vol-blur', `${H} uniform sampler2D tI; uniform vec2 uDir; out vec4 o;
       void main(){ vec4 c=texture(tI,uv0); vec3 s=vec3(0); float w=0.; for(int i=-4;i<=4;i++){ vec4 t=texture(tI,uv0+uDir*float(i)); float k=exp(-float(i*i)*.1)*exp(-abs(t.a-c.a)/(c.a*.12+.3)); s+=t.rgb*k; w+=k; } o=vec4(s/w,c.a); }`, U('tI', 'uDir')); this.pVolBlur.uniforms.uDir.value = new THREE.Vector2();
+    this.pExp = this.pass('exposure', `${H} uniform sampler2D tI,tOld; uniform float uK; out vec4 o; void main(){ float s=0.,w=0.; for(int y=0;y<9;y++)for(int x=0;x<13;x++){ vec2 u=(vec2(x,y)+.5+(h22(vec2(x,y)+mod(uFrame,64.))-.5)*.8)/vec2(13.,9.); float k=1.3-length(u-vec2(.5,.45)); vec3 c=texture(tI,u).rgb; s+=log2(clamp(dot(c,vec3(.25,.65,.10)),.004,12.))*k; w+=k; } float e=s/w; float old=texelFetch(tOld,ivec2(0),0).r; o=vec4(uK>.99||isnan(old)?e:mix(old,e,uK)); }`, { ...U('tI', 'tOld'), uK: { value: 1 } });
     this.pCopy = this.pass('copy', `${H} uniform sampler2D tI; out vec4 o; void main(){ o=texture(tI,uv0); }`, U('tI'));
     this.pDown = this.pass('bloom-down', `${H} uniform sampler2D tI; uniform vec2 uPx; uniform float uFirst; out vec4 o;
       vec3 s(vec2 k){ vec3 c=texture(tI,uv0+k*uPx).rgb; if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.85,2.6,l); c=c/(1.+l*.06);} return c; }
@@ -276,17 +282,19 @@ export class Renderer {
 
     // Everything optical that happens in the lens: gravity bends light here, time drains colour, then the grade.
     this.pComp = this.pass('composite', `${H}${ATMOS}
-      uniform sampler2D tI,tVo,tBl,tLn; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave; out vec4 o;
-      vec3 curve(vec3 x){ vec3 a=x*(x*1.28+.07), b=x*(x*1.24+.66)+.16; return a/b; }
-      vec3 tone(vec3 x){ x*=uExpo; float m=max(x.r,max(x.g,x.b)); vec3 h=x/max(m,1e-4)*curve(vec3(m)).x; return mix(h,curve(x),.42); } // half filmic, half hue-preserving: oranges stay orange
+      uniform sampler2D tI,tVo,tBl,tLn,tEx; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave; out vec4 o;
+      // AgX: bright, saturated light rolls off to white the way film does instead of clipping to a flat hue
+      vec3 agx(vec3 v){ v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*max(v,1e-6); v=clamp((log2(v)+12.47393)/16.5,0.,1.); vec3 x2=v*v,x4=x2*x2; v=15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232; return v; }
+      vec3 agxOut(vec3 v){ v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v; return pow(max(v,0.),vec3(2.2)); }
+      vec3 tone(vec3 x){ float ev=texelFetch(tEx,ivec2(0),0).r; x*=uExpo*exp2(clamp((-2.05-ev)*.62,-1.5,1.35)); vec3 v=agx(x); float l=dot(v,vec3(.2126,.7152,.0722)); v=pow(max(v,0.),vec3(1.28))*1.02; l=dot(v,vec3(.2126,.7152,.0722)); v=l+(v-l)*1.30; return agxOut(v); }
       void main(){
         vec2 uv=uv0; float dark=1.; float ring=0.;
         for(int i=0;i<3;i++) if(uLens[i].z>0.){ vec2 q=(uv0-uLens[i].xy)*vec2(uAsp,1.); float r=length(q), R=uLens[i].z; float zc=texture(tLn,uv0).r; 
           float b=R*R*2.6/max(r,R*.35); vec2 k=q/max(r,1e-4)*b*smoothstep(R*9.,R*2.,r); uv-=k/vec2(uAsp,1.)*uLens[i].w; dark*=mix(1.,smoothstep(R*.94,R*1.06,r),uLens[i].w); ring+=uLens[i].w*(exp(-pow((r-R*1.18)/(R*.09),2.))*1.6+exp(-pow((r-R*1.5)/(R*.4),2.))*.25); }
         if(uWave.z>0.){ vec2 q=(uv0-uWave.xy)*vec2(uAsp,1.); float r=length(q); float w=exp(-pow((r-uWave.z)/.05,2.)); uv-=q/max(r,1e-3)*w*uWave.w/vec2(uAsp,1.); }
-        vec2 cc=uv0-.5; float ca=.0009+.004*uRew+.003*uHurt; vec3 c;
+        vec2 cc=uv0-.5; float ca=.0006+.004*uRew+.003*uHurt; vec3 c;
         c.r=texture(tI,uv+cc*ca).r; c.g=texture(tI,uv).g; c.b=texture(tI,uv-cc*ca).b;
-        c+=texture(tVo,uv).rgb; c+=texture(tBl,uv).rgb*.085;
+        c+=texture(tVo,uv).rgb; c+=texture(tBl,uv).rgb*.075;
         c*=dark; c+=ring*vec3(.75,.55,1.25)*dark;
         vec4 sp=uVP*vec4(uCam+uSunDir*900.,1.); vec2 su=sp.xy/sp.w*.5+.5; // the sun in the lens
         if(sp.w>0.&&uSunDir.y>-.05&&all(lessThan(abs(su-.5),vec2(.75)))){ float vis=0.; for(int i=0;i<6;i++){ vec2 k=clamp(su+vec2(cos(float(i)*1.05),sin(float(i)*1.05))*vec2(.009/uAsp,.009)*float(1+(i&1)),.002,.998); vis+=step(1500.,texture(tLn,k).r)*sat(texture(tI,k).g*.7-.35); } vis=vis/6.*(1.-uStorm)*(1.-uNight)*smoothstep(.75,.4,max(abs(su.x-.5),abs(su.y-.5)));
@@ -296,13 +304,13 @@ export class Renderer {
             c+=fl*vis; } }
         c=tone(c);
         float l=dot(c,vec3(.27,.62,.11));
-        c=mix(vec3(l),c,uGrade.x*(1.-.55*uRew-.5*uStasis)); c=mix(c,c*c*(3.-2.*c),uGrade.y);
+        c=mix(vec3(l),c,uGrade.x*(1.-.55*uRew-.5*uStasis)); c=mix(c,c*c*(3.-2.*c),uGrade.y*.35);
         c=mix(c*uTintS*2.,c,smoothstep(0.,.5,l)); c=mix(c,c*uTintH*1.0,smoothstep(.45,1.,l));
         c=mix(c,vec3(l)*vec3(1.12,.98,.72)+.02,uRew*.55); c+=uHurt*vec3(.25,-.02,-.02)*dot(cc,cc)*2.;
         float vg=1.-dot(cc,cc)*(.62+.5*uRew); c*=vg;
         o=vec4(pow(sat3(c),vec3(1./2.2)),1.);
       }`.replace('void main(){\n        vec2 uv=uv0;', 'vec3 sat3(vec3 c){return clamp(c,0.,1.);}\n      void main(){\n        vec2 uv=uv0;'), {
-      ...U('tI', 'tVo', 'tBl', 'tLn'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() } });
+      ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() } });
     // Oil paint: an edge-following Kuwahara filter. Each quadrant is a candidate brush stroke; the calmest wins.
     const R = [0, 2, 3, 4][q.paint];
     this.pPaint = R ? this.pass('paint', `${H} uniform sampler2D tI,tLn; uniform float uAmt; out vec4 o; float L(vec2 k){return dot(texture(tI,uv0+k/uRes).rgb,vec3(.3,.6,.1));}
@@ -336,7 +344,7 @@ export class Renderer {
       void main(){
         vec3 m=T(ivec2(0)),a=T(ivec2(0,-1)),b=T(ivec2(-1,0)),c=T(ivec2(1,0)),d=T(ivec2(0,1)); vec3 lo=min(m,min(min(a,b),min(c,d))),hi=max(m,max(max(a,b),max(c,d)));
         vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.2,uSharp); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.);
-        vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; col+=(ign(gl_FragCoord.xy)-.5)/255.; o=vec4(col,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.75 } });
+        vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; float gr=fract(ign(gl_FragCoord.xy+mod(uFrame,61.)*3.17)+.5*ign(gl_FragCoord.yx*1.7+mod(uFrame,37.)))-.5; col+=gr*(.016*(1.-dot(col,vec3(.33)))+.004); o=vec4(col,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.75 } });
   }
   fs(mat, target) { this.fsMesh.material = mat; this.gl.setRenderTarget(target); this.gl.render(this.fsScene, this.fsCam); }
 
@@ -394,14 +402,14 @@ export class Renderer {
       const bl = this.pBlur.uniforms; bl.tB.value = v.g.textures[1]; bl.tD.value = v.depth;
       bl.tI.value = a.texture; bl.uDir.value.set(2 / v.w * 1.5, 0); this.fs(this.pBlur, v.giB[0]); bl.tI.value = v.giB[0].texture; bl.uDir.value.set(0, 2 / v.h * 1.5); this.fs(this.pBlur, v.giB[1]); gi = v.giB[1].texture;
     }
-    this.lightingPass(v, gi, cur); this.forwardPass(v, cam, cur);
+    if (this.frame % 4 === 0 || this.reset > 0) this.fs(this.pEnv, this.env); u.tEnv.value = this.env.texture; this.lightingPass(v, gi, cur); this.forwardPass(v, cam, cur);
     const vo = this.pVol.uniforms; vo.tLn.value = cur.textures[1]; this.fs(this.pVol, v.vol[0]);
     const vb = this.pVolBlur.uniforms; vb.tI.value = v.vol[0].texture; vb.uDir.value.set(2 / v.w, 0); this.fs(this.pVolBlur, v.vol[1]); vb.tI.value = v.vol[1].texture; vb.uDir.value.set(0, 2 / v.h); this.fs(this.pVolBlur, v.vol[0]);
     // bloom
     const dn = this.pDown.uniforms, up = this.pUp.uniforms, bl = v.bloom; let src = v.scene.texture;
     bl.forEach(([t], i) => { dn.tI.value = src; dn.uFirst.value = i ? 0 : 1; dn.uPx.value.set(1 / t.width, 1 / t.height); this.fs(this.pDown, t); src = t.texture; });
     for (let i = bl.length - 2; i >= 0; i--) { up.tI.value = src; up.tHi.value = bl[i][0].texture; up.uPx.value.set(1 / bl[i + 1][0].width, 1 / bl[i + 1][0].height); this.fs(this.pUp, bl[i][1]); src = bl[i][1].texture; }
-    const c = this.pComp.uniforms; c.tI.value = v.scene.texture; c.tVo.value = v.vol[0].texture; c.tBl.value = src; c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
+    const c = this.pComp.uniforms; c.tI.value = v.scene.texture; c.tVo.value = v.vol[0].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
     // gather into the full-size picture
     const t = this.pTaa.uniforms, A = this.actor, ho = this.hist[this.frame & 1]; u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tD.value = v.depth; t.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); t.uReset.value = this.reset > 0 ? 1 : 0;
     t.uActorD.value.subVectors(A.p, A.was); t.uActor.value.set(A.p.x, A.p.y + 1, A.p.z, A.p.y + 0.08); A.was.copy(A.p); this.fs(this.pTaa, ho); let last = ho;

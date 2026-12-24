@@ -206,11 +206,25 @@ export class TerrainMesh {
         if(vDug>.5){ vec2 u=vW.xz/WORLD+.5; const float e=1./2048.; vec2 dg=vec2(texture(tDig,u+vec2(e,0)).r-texture(tDig,u-vec2(e,0)).r,texture(tDig,u+vec2(0,e)).r-texture(tDig,u-vec2(0,e)).r)/.78125; n=normalize(vec3(n.x-dg.x*n.y,n.y,n.z-dg.y*n.y)); }
         float dist=distance(vW,uCam), det=smoothstep(180.,15.,dist);
         Ground g=groundAt(vW,n,land,texture(tBiome,wuv(vW.xz)),texture(tState,vW.xz/WORLD+.5),.35+.65*det);
-        vec3 b=texture(tStroke,vW.xz*.21).gba*2.-1.; vec3 b2=texture(tStroke,vec2((vW.x+vW.z)*.035,vW.y*.16)).gba*2.-1.;
-        float cl=smoothstep(.80,.6,n.y);
-        N=normalize(n+vec3(b.x,0,b.y)*.30*det*g.bump*(1.-cl)+(vec3(b2.x,b2.y,-b2.x))*.28*cl);
-        { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*smoothstep(420.,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
-        albedo=g.c; gloss=g.gloss; emis=g.emis; ao=1.;`,
+        vec4 bi=texture(tBiome,wuv(vW.xz)); float cl=smoothstep(.80,.6,n.y); N=n;
+        { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(420.,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
+        // the materials that lie here, each let through where it stands higher than its neighbour
+        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
+        if(g.rock<.98){ vec2 u2=vec2(uv.x*.809+uv.y*.588,uv.y*.809-uv.x*.588)*.62; vec2 ex=vec2(dx.x*.809+dx.y*.588,dx.y*.809-dx.x*.588)*.62, ey=vec2(dy.x*.809+dy.y*.588,dy.y*.809-dy.x*.588)*.62;
+          m=matG(L_TURF,uv,dx,dy); if(bi.y>.4) m.c=mix(vec3(dot(m.c,vec3(.33))),m.c,.4);
+          if(g.m.x>.02) m=over(m,matG(L_LITTER,u2,ex,ey),g.m.x);
+          if(g.m.y>.02) m=over(m,matG(L_SOIL,uv,dx,dy),g.m.y);
+          if(g.m.w>.02) m=over(m,matG(L_SAND,u2*.7,ex*.7,ey*.7),g.m.w);
+          if(g.m.z>.02) m=over(m,matG(L_PEBBLES,uv,dx,dy),g.m.z);
+          if(g.snow>.02) m=over(m,matG(L_SNOW,u2*.8,ex*.8,ey*.8),g.snow);
+          m.n*=1.25*g.bump; vec3 T=normalize(vec3(n.y,-n.x,0.)); N=normalize(N+(T*m.n.x+cross(T,n)*m.n.y)*(1.-g.rock)); }
+        if(g.rock>.02){ float sd=bi.y; vec3 Nr=N; bool st=ign(gl_FragCoord.yx+3.7*mod(uFrame,16.))<smoothstep(.3,.7,sd); Mt k=side3(st?L_SANDSTONE:L_GRANITE,vW+vec3(0.,vnoise(vW.xz*.05)*3.,0.),n,.13,1.35,Nr);
+          if(dist<60.){ Mt q=side3(L_GRANITE,vW,n,.55,.75*smoothstep(60.,25.,dist),Nr); k.c*=mix(vec3(1),q.c,.55*smoothstep(60.,25.,dist)); k.ao*=mix(1.,q.ao,.6*smoothstep(60.,25.,dist)); }
+          if(g.snow>.02){ float ks=smoothstep(.25,.75,g.snow+(.5-k.h)*.5); k.c=mix(k.c,vec3(1),ks); k.r=mix(k.r,.6,ks); k.ao=mix(k.ao,1.,ks); Nr=normalize(mix(Nr,n,ks*.8)); }
+          N=normalize(mix(N,Nr,g.rock)); float t=g.rock; m=Mt(mix(m.c,k.c,t),k.h,k.n,mix(m.r,k.r,t),mix(m.ao,k.ao,t)); }
+        albedo=g.c*m.c; gloss=max((1.-m.r)*.75,g.gloss*(.75+.35*(1.-m.h))); emis=g.emis; ao=m.ao*m.ao*.65+.35;
+        if(g.snow>.5){ float gl=h21(floor(vW.xz*90.)); gloss=max(gloss,step(.985,gl)*smoothstep(26.,4.,dist)*.85); } // frost that glints
+        `,
     });
     this.lods = [32, 16, 8, 128, 64].map(seg => {
       const g = new THREE.InstancedBufferGeometry(), pos = [], idx = [];

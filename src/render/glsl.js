@@ -43,9 +43,9 @@ ${FIELDS_GLSL}
 
 /** What the ground looks like. Grass samples this at its root so blades melt into the painting. */
 export const GROUND = /* glsl */`
-struct Ground{vec3 c;float gloss;float emis;float grass;float bump;float h;};
+struct Ground{vec3 c;float gloss;float emis;float grass;float bump;float h;vec4 m;float rock;float snow;}; // m: litter, soil, pebbles, sand
 Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
-  Ground g; g.gloss=0.; g.emis=0.; g.bump=1.; g.h=0.;
+  Ground g; g.gloss=0.; g.emis=0.; g.bump=1.; g.h=0.; g.m=vec4(0); g.rock=0.; g.snow=0.;
   vec4 s1=texture(tStroke,p.xz*.21), s2=texture(tStroke,p.zx*.043+.3), s3=texture(tStroke,p.xz*.0097);
   float t=mix(.5,s1.r,detail), m=s2.r, M=smoothstep(.3,.7,s3.r*.6+vnoise(p.xz*.021)*.5);
   float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=smoothstep(66.,126.,p.z)*bio.y;
@@ -61,7 +61,8 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   // Moonveil: wind-packed snow
   vec3 fr=mix(S(186.,206.,232.),S(240.,246.,252.),t*.6+M*.4);
   g.c=fo*bio.x+ca*bio.y+bu*bio.z+fr*bio.w;
-  g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12;
+  g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12; g.snow=bio.w;
+  g.m.x=bio.x*max(lit*.9,smoothstep(.40,.62,vnoise(p.xz*.055+3.))*.75*(1.-M*.6))+bio.z*smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
   // cliffs
   float cl=smoothstep(.80,.64,n.y+(t-.5)*.1);
   float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
@@ -77,11 +78,12 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   float gul=smoothstep(.52,.64,vnoise(vec2(cu*.17+p.y*.13,p.y*.06-cu*.03))+(n.y-.45)*.55+.28*(b3-.5));
   vec3 rw=mix(mix(S(60.,72.,102.),S(146.,160.,188.),b3*.6+.4*fold),S(222.,232.,246.),gul);
   // relief, in metres: ledges, slabs and cracks on the faces, turf and grit on the flat
-  g.h=mix((t-.5)*.014+(m-.5)*.012,(face*.55+fold*.22+b3*.10+smoothstep(.36,.62,bed)*.5*bio.y+thin*.16*bio.y)*(1.-.75*gul*bio.w)-crk*.16,cl);
-  g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.55*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl;
+  g.h=mix((t-.5)*.014+(m-.5)*.012,(face*.55+fold*.22+b3*.10+smoothstep(.36,.62,bed)*.5*bio.y+thin*.16*bio.y)*(1.-.75*gul*bio.w)-crk*.03,cl);
+  g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.16*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl; g.rock=cl; g.snow*=mix(1.,gul,cl);
   // paths, with leaf litter drifting across them in the forest
   float pd=land.b+(s1.r-.5)*1.1+(m-.5)*1.4, pa=smoothstep(1.75,.9,pd);
   vec3 pc=mix(S(92.,64.,58.),S(168.,124.,98.),t); pc=mix(pc,mix(S(178.,100.,60.),S(230.,160.,104.),t),bio.y); pc=mix(pc,mix(S(66.,52.,38.),S(132.,104.,70.),t),bio.z); pc=mix(pc,mix(S(168.,182.,206.),S(214.,224.,238.),t),bio.w*.8);
+  g.m.y=mix(g.m.y,1.,pa*(1.-bio.w*.8)); g.m.x*=1.-pa*.55; g.snow*=1.-pa*.55;
   float leaf=step(.56,s1.a)*bio.x; pc=mix(pc,mix(S(170.,62.,30.),S(236.,150.,54.),s1.r),leaf*smoothstep(.2,1.5,pd)*.9);
   g.c=mix(g.c,pc,pa); g.grass*=1.-smoothstep(2.1,1.2,land.b+(m-.5)*1.2);
   // shore
@@ -91,6 +93,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
     float pbk=bio.x*(1.-smoothstep(30.,90.,distance(p,uCam)))*step(0.,land.g); if(pbk>.02){ vec4 q=pebbles(p.xz*2.7), q2=pebbles(p.xz*6.1+9.); vec3 pb=mix(S(92.,84.,84.),S(190.,172.,150.),q.x*.6+q2.x*.4); pb=mix(pb,S(176.,112.,78.),step(.78,q.x)); pb=mix(pb,S(120.,140.,146.),step(q.x,.16)); pb*=mix(.42,1.,min(q.y,.4+.6*q2.y)); mud=mix(mud,pb*(.8+.4*t),pbk*smoothstep(-.8,-.15,wl)); }
     float bch=bio.y*step(land.g,-1.); mud=mix(mud,mix(S(204.,166.,116.),S(244.,214.,164.),t),bch); sh=max(sh,bch*smoothstep(-2.6,-1.2,wl));
     vec3 tr=mix(mix(S(198.,122.,70.),S(232.,170.,106.),t),mix(S(222.,206.,176.),S(252.,244.,222.),t),smoothstep(-.75,-.2,wl+(t-.5)*.4)); tr=mix(tr,S(196.,232.,216.),smoothstep(.0,.35,wl)); mud=mix(mud,tr,spr); sh=max(sh,spr*smoothstep(-1.,-.5,wl)); }
+  { float beach=bio.y*sh, brook=bio.x*sh; g.m=mix(g.m,vec4(0.,1.-max(beach,brook),brook,beach),sh); g.snow*=1.-sh; }
   g.c=mix(g.c,mud,sh); g.grass*=1.-smoothstep(-.35,-.05,wl); g.gloss=max(g.gloss,smoothstep(-.25,.05,wl)*.7);
   // opened ground: turf, subsoil with stones in it, clay, then the rock the country stands on
   { vec2 dg=digAt(p.xz); if(dg.y>.02){ float r1=vnoise(p.xz*2.3), ex=smoothstep(.16,.42,dg.y+(t-.5)*.25+(r1-.5)*.3); vec4 q=pebbles(p.xz*2.1+vec2(p.y*.9,p.y*.7)), q2=pebbles(p.xz*5.3+vec2(p.y*2.1,-p.y*1.7)+7.); float y=max(-dg.x,0.)+(vnoise(p.xz*.8+p.y*.3)-.5)*.55+(t-.5)*.3, st1=vnoise(vec2(p.y*2.6+vnoise(p.xz*.6)*1.4,3.)), k1=smoothstep(.15,.6,y), k2=smoothstep(1.6,3.1,y+st1*.7), k3=smoothstep(4.,6.2,y);
@@ -99,6 +102,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
     vec3 am=mix(mix(S(28.,26.,20.),S(66.,54.,36.),t),mix(S(78.,58.,38.),S(140.,108.,70.),t),k1); am=mix(am,mix(S(112.,96.,74.),S(168.,150.,118.),st1),k2);
     vec3 aw=mix(mix(S(206.,220.,240.),S(246.,250.,255.),t),mix(S(134.,178.,214.),S(196.,226.,244.),st1),k1); aw=mix(aw,mix(S(58.,68.,92.),S(128.,140.,164.),t),k2);
     vec3 e=af*bio.x+ae*bio.y+am*bio.z+aw*bio.w; float stn=step(.62,q.x)*(1.-bio.w*(1.-k2)); vec3 sc=mix(S(104.,96.,92.),S(196.,182.,164.),q.x*3.-1.86); sc=mix(sc,S(206.,140.,96.),bio.y*.7); e=mix(e,sc,stn*smoothstep(.1,.5,q.y)*.85); e*=mix(.72,1.06,min(q.y,.3+.7*q2.y)); e*=1.-.30*smoothstep(.4,3.5,-dg.x)*(1.-bio.w*.6);
+    g.m=mix(g.m,vec4(0.,1.,0.,0.),ex*(1.-k3)); g.rock=max(g.rock*(1.-ex),ex*k3); g.snow=mix(g.snow,bio.w*(1.-k2),ex);
     g.c=mix(g.c,e,ex); g.h=mix(g.h,q.y*.075*(.4+stn)+q2.y*.028,ex); g.grass*=1.-smoothstep(.10,.30,dg.y); g.gloss*=1.-ex; g.bump=mix(g.bump,1.,ex); } }
   // living state: x burnt, y burning, z wet, w fresh snow
   float bn=smoothstep(.12,.55,st.x+(t-.5)*.35);
@@ -106,7 +110,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   float em=st.y*smoothstep(.45,.85,vnoise(p.xz*3.+uTime*.7)); g.emis=em*3.; g.c=mix(g.c,S(255.,110.,30.),em);
   float pud=smoothstep(.55,.95,st.z)*smoothstep(.93,.99,n.y)*smoothstep(.5,.72,vnoise(p.xz*.34)+pa*.18);
   g.c*=1.-.42*st.z*(1.-bio.w); g.gloss=max(g.gloss,max(st.z*.35,pud)); g.bump*=1.-pud;
-  float sn=smoothstep(.1,.5,st.w*(.6+.8*m))*smoothstep(.6,.8,n.y); g.c=mix(g.c,mix(S(196.,214.,238.),S(246.,250.,255.),t),sn); g.grass*=1.-sn*.8;
+  float sn=smoothstep(.1,.5,st.w*(.6+.8*m))*smoothstep(.6,.8,n.y); g.snow=max(g.snow,sn); g.c=mix(g.c,mix(S(196.,214.,238.),S(246.,250.,255.),t),sn); g.grass*=1.-sn*.8;
   return g;
 }
 `;
@@ -161,4 +165,15 @@ float sunShadow(vec3 p,vec3 n,float rot,int taps){
   if(c==2){ vec2 e=abs(q.xy-.5); s=mix(s,1.,smoothstep(.4,.485,max(e.x,e.y))); }
   return s;
 }
+`;
+
+/** Metal/roughness shading, lit by the sun, by the sky's spherical harmonics and by the sky map's reflections. */
+export const PBR = /* glsl */`
+uniform sampler2D tEnv; uniform vec3 uSH[9];
+vec2 envUv(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z); vec2 e=n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.); return e*.5+.5; }
+vec3 envAt(vec3 r,float ro){ return textureLod(tEnv,envUv(normalize(r)),ro*(1.7-.7*ro)*5.).rgb; }
+vec3 skyLight(vec3 n){ return max(uSH[0]+uSH[1]*n.y+uSH[2]*n.z+uSH[3]*n.x+uSH[4]*(n.x*n.y)+uSH[5]*(n.y*n.z)+uSH[6]*(3.*n.z*n.z-1.)+uSH[7]*(n.x*n.z)+uSH[8]*(n.x*n.x-n.y*n.y),0.); }
+vec4 probeAt(vec3 p,vec3 n){ return vec4(skyLight(n),1.); }
+vec3 ggx(vec3 n,vec3 v,vec3 l,float ro,vec3 f0){ float nl=dot(n,l); if(nl<=0.) return vec3(0); vec3 h=normalize(v+l); float a=ro*ro, a2=a*a, nh=sat(dot(n,h)), nv=max(dot(n,v),.03), q=nh*nh*(a2-1.)+1.; float D=a2/(3.14159*q*q), G=.5/mix(2.*nl*nv,nl+nv,a); float x=1.-sat(dot(v,h)); return (f0+(1.-f0)*x*x*x*x*x)*min(D*G,60.)*nl; }
+vec3 envBrdf(vec3 f0,float ro,float nv){ vec4 r=ro*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; vec2 ab=vec2(-1.04,1.04)*a+r.zw; return f0*ab.x+ab.y; }
 `;

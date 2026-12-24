@@ -77,6 +77,17 @@ export class Sky {
     this.flash *= Math.exp(-dt * 7); if (this.flash > 0.12 && this.flash < 0.6 && Math.random() < dt * 5) this.flash *= 1.6;
     this.u.uFlood.value = sim.terrain.flood = damp(sim.terrain.flood || 0, 0.55 * this.rain, 0.05, dt);
   }
+  /** Project the sky, its clouds and the sunlit ground onto nine spherical harmonics: the ambient light of the whole world. */
+  harmonics(R) {
+    if (!this.dirs) { const n = 160; this.dirs = Array.from({ length: n }, (_, i) => { const y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996323; return [Math.cos(a) * r, y, Math.sin(a) * r]; }); this.shA = Array.from({ length: 9 }, () => [0, 0, 0]); }
+    const u = this.u, T = u.uSkyTop.value, M = u.uSkyMid.value, H = u.uSkyHor.value, S = u.uSunCol.value, sd = u.uSunDir.value, K = u.uKeyCol.value, A = u.uAmbSky.value, G = u.uAmbGnd.value, st = this.storm, cov = smooth(0.25, 0.75, this.cover) * 0.55 + st * 0.4, C = this.shA, up = Math.max(0, u.uKeyDir.value.y); for (const c of C) c.fill(0);
+    for (const [x, y, z] of this.dirs) {
+      const h = Math.max(y, 0), a = smooth(0, 0.23, h), b = smooth(0.12, 0.72, h), s = Math.max(0, x * sd.x + h * sd.y + z * sd.z), g = Math.pow(s, 5) * (1 - smooth(0, 0.6, h) * 0.6) * 0.10 * (1 - st * 0.8), k = smooth(-0.1, 0.05, y), cl = cov * smooth(0.03, 0.22, h), B = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y];
+      for (let i = 0; i < 3; i++) { const e = 'xyz'[i]; let q = lerp(lerp(lerp(H[e], M[e], a), T[e], b) + S[e] * g, K[e] * 0.26 + A[e] * 0.7, cl); q = lerp(G[e] * (0.55 + K[e] * 0.62 * up), q, k); for (let j = 0; j < 9; j++) C[j][i] += q * B[j]; }
+    }
+    // cosine-convolved, divided by pi so that a white wall under a white sky reads one
+    const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375]; C.forEach((c, j) => { const w = W[j] / n; u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
+  }
   windBase = V3(2.2, 0, 1.1);
   upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
 
@@ -94,6 +105,7 @@ export class Sky {
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
     u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash; u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
     R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1.0, 1.75, night);
+    this.harmonics(R);
     c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.62); c.uTintH.value.set(1.03, 1, 0.95);
   }
 }

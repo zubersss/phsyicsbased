@@ -1,27 +1,19 @@
-// Every texture is painted at start-up: brush strokes for the ground and bark, and leaf dabs for foliage.
+// Textures made at start-up: uneven tone for large surfaces, a noise table, and foliage.
 import * as THREE from 'three';
 import { rng, TAU, clamp } from '../core/util.js';
 
 const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
 
-/** R tone, GB paint relief normal, A a second independent tone. Tiles seamlessly. */
+/** R uneven tone, GB its slope, A a second independent tone: the irregularity that keeps large surfaces from looking stamped. */
 export function strokeTexture(size = 512) {
-  const r = rng(7), layer = (n, lmin, lmax, wmin, wmax, bias) => {
-    const [c, g] = canvas(size); g.fillStyle = '#808080'; g.fillRect(0, 0, size, size);
-    for (let i = 0; i < n; i++) {
-      const x = r() * size, y = r() * size, a = bias + (r() - 0.5) * 1.5, l = r.range(lmin, lmax), w = r.range(wmin, wmax), v = 128 + (r() + r() - 1) * 118;
-      for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-        const X = x + ox, Y = y + oy; if (X < -l || X > size + l || Y < -l || Y > size + l) continue;
-        g.save(); g.translate(X, Y); g.rotate(a); const gr = g.createLinearGradient(0, -w, 0, w); gr.addColorStop(0, `rgb(${v + 34},${v + 34},${v + 34})`); gr.addColorStop(0.35, `rgb(${v},${v},${v})`); gr.addColorStop(1, `rgb(${v - 40},${v - 40},${v - 40})`);
-        g.fillStyle = gr; g.globalAlpha = 0.86; g.beginPath(); g.moveTo(-l, -w * 0.4); g.quadraticCurveTo(-l * 0.5, -w * 1.1, l * 0.6, -w * 0.8); g.quadraticCurveTo(l * 1.1, 0, l * 0.7, w * 0.8); g.quadraticCurveTo(-l * 0.4, w * 1.1, -l, w * 0.4); g.fill(); g.restore();
-      }
-    }
-    return g.getImageData(0, 0, size, size).data;
+  const r = rng(7), layer = (base, gain) => {
+    const o = new Float32Array(size * size); let sum = 0; for (let f = base, a = 1; f <= size / 2; f *= 2, a *= gain) {
+      const g = Float32Array.from({ length: f * f }, () => r() * 2 - 1), k = f / size; sum += a * a; const S = new Float32Array(size), I = new Int32Array(size); for (let x = 0; x < size; x++) { const t = x * k, i = Math.floor(t), q = t - i; I[x] = i; S[x] = q * q * (3 - 2 * q); }
+      for (let y = 0; y < size; y++) { const y0 = I[y] * f, y1 = ((I[y] + 1) % f) * f, v = S[y]; for (let x = 0; x < size; x++) { const x0 = I[x], x1 = (x0 + 1) % f, u = S[x]; o[y * size + x] += a * ((g[y0 + x0] * (1 - u) + g[y0 + x1] * u) * (1 - v) + (g[y1 + x0] * (1 - u) + g[y1 + x1] * u) * v); } }
+    } const n = 0.42 / Math.sqrt(sum * 0.14); return o.map(v => clamp(0.5 + v * n * 0.42, 0, 1));
   };
-  const a = layer(5200, 7, 20, 2.2, 5.5, 0.25), b = layer(2600, 6, 12, 4, 8, -0.8), out = new Uint8Array(size * size * 4), at = (x, y) => a[(((y + size) % size) * size + ((x + size) % size)) * 4];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = (y * size + x) * 4; out[i] = a[i]; out[i + 1] = clamp(128 + (at(x - 1, y) - at(x + 1, y)) * 0.9, 0, 255); out[i + 2] = clamp(128 + (at(x, y - 1) - at(x, y + 1)) * 0.9, 0, 255); out[i + 3] = b[i];
-  }
+  const a = layer(6, 0.74), b = layer(8, 0.66), out = new Uint8Array(size * size * 4), at = (x, y) => a[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const i = y * size + x, o = i * 4; out[o] = a[i] * 255; out[o + 1] = clamp(128 + (at(x - 1, y) - at(x + 1, y)) * 230, 0, 255); out[o + 2] = clamp(128 + (at(x, y - 1) - at(x, y + 1)) * 230, 0, 255); out[o + 3] = b[i] * 255; }
   const t = new THREE.DataTexture(out, size, size); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }

@@ -56,13 +56,13 @@ export class Vegetation {
       const X = cut ? { attrs, uni: uni + 'uniform sampler2D tCut; uniform mat4 uVP;', vary: vary + CUT_VARY, vert: CUT_VERT } : { attrs, uni, vary, vert: VERT };
       const wood = R.surface({
         name: cut ? 'cut-bark' : 'bark', ...X, uniforms: u, side: cut ? THREE.DoubleSide : THREE.FrontSide, alpha: cut ? CUT_ALPHA : '', frag: /* glsl */`
-          vec2 q=vec2(vUv2.x*.16,vUv2.y*.11); vec4 s=texture(tStroke,q.yx*vec2(1.,1.)), s2=texture(tStroke,vUv2.yx*vec2(.05,.4)); float t=s.r*.65+s2.r*.35;
-          albedo=mix(uBk[0],uBk[1],smoothstep(.2,.8,t));
-          if(uKind>.5&&uKind<1.5){ float m=vnoise(vec2(vUv2.x*3.,vUv2.y*2.6)); float dk=smoothstep(.70,.78,m)*step(.4,vnoise(vec2(vUv2.x*9.,vUv2.y*14.))); dk=max(dk,smoothstep(.16,.02,vD.x)*smoothstep(.35,.6,t)); albedo=mix(albedo,S(38.,30.,30.),dk*.9); }
-          if(uKind>4.5){ vec2 a=vec2(vUv2.x*2.1+vnoise(vUv2.yx*vec2(.9,1.))*.5,vUv2.y*.42); float f=abs(vnoise(a*vec2(1.7,1.))-.5)*2., f2=abs(vnoise(a*vec2(3.9,2.4)+7.)-.5)*2.; float cr=smoothstep(.02,.34,f)*smoothstep(-.1,.4,f2); albedo=mix(uBk[0]*.55,mix(uBk[0],uBk[1],.25+.75*t),cr); vec2 e=vec2(.09,0.); N=normalize(N+cross(N,vec3(0,1,0))*(abs(vnoise((a+e)*vec2(1.7,1.))-.5)-abs(vnoise((a-e)*vec2(1.7,1.))-.5))*2.6); }
-          else if(uKind>3.5){ vec2 a=(vUv2-.5)*11.; vec2 c=fract(a+.5*step(1.,mod(a.y,2.))*vec2(1,0))-.5; albedo=mix(uBk[0],uBk[1],.25+.6*t+.25*(vHue-.5)); albedo=mix(albedo,S(236.,220.,160.),smoothstep(.16,.06,length(c))*.7); albedo*=.7+.5*smoothstep(1.2,.2,length(vUv2-.5)*2.); }
-          vec4 bio=texture(tBiome,wuv(vW.xz)); N=normalize(N+(vec3(s.g,s.b,s2.g)-.5)*.9);
-          float moss=smoothstep(.45,.85,vnoise(vW.xz*.8+vL.y*.5)*.6+N.z*-.25+.42*exp(-max(vL.y,0.)*(uKind>4.5?.24:.35))+(uKind>4.5?.16*max(N.y,0.):0.))*(bio.x+bio.z)*(1.-step(.5,uKind)*step(uKind,4.5)); albedo=mix(albedo,mix(S(66.,78.,24.),S(142.,150.,40.),s2.a),moss*.9);
+          vec4 s=texture(tStroke,vUv2.yx*vec2(.11,.16)), s2=texture(tStroke,vUv2.yx*vec2(.05,.4)); float t=s.r*.65+s2.r*.35; bool big=uKind>4.5; vec2 bu=big?vec2(vUv2.x*.5,vUv2.y*.32):vec2(vUv2.x,vUv2.y*.62);
+          Mt m=matU(uKind>.5&&uKind<1.5?L_ASPEN:big?L_REDWOOD:uKind>3.5?L_LEATHER:L_OAK,bu); albedo=mix(uBk[0],uBk[1],.36+.42*t)*m.c*1.12; gloss=(1.-m.r)*.7; ao=m.ao*.75+.25;
+          if(uKind>.5&&uKind<1.5){ float dk=smoothstep(.16,.02,vD.x)*smoothstep(.35,.6,t); albedo=mix(albedo,S(38.,30.,30.),dk*.8); }
+          else if(uKind>3.5&&!big){ vec2 a=(vUv2-.5)*11.; vec2 c=fract(a+.5*step(1.,mod(a.y,2.))*vec2(1,0))-.5; albedo=mix(uBk[0],uBk[1],.25+.6*t+.25*(vHue-.5)); albedo=mix(albedo,S(236.,220.,160.),smoothstep(.16,.06,length(c))*.7); albedo*=.7+.5*smoothstep(1.2,.2,length(vUv2-.5)*2.); }
+          N=bump(N,vW,dFdx(bu),dFdy(bu),m.n*1.35);
+          vec4 bio=texture(tBiome,wuv(vW.xz));
+          float moss=smoothstep(.45,.85,vnoise(vW.xz*.8+vL.y*.5)*.6+(m.h-.5)*.35+N.z*-.25+.42*exp(-max(vL.y,0.)*(uKind>4.5?.24:.35))+(uKind>4.5?.16*max(N.y,0.):0.))*(bio.x+bio.z)*(1.-step(.5,uKind)*step(uKind,4.5)); albedo=mix(albedo,mix(S(66.,78.,24.),S(142.,150.,40.),s2.a),moss*.9);
           float sn=max(bio.w,texture(tState,vW.xz/WORLD+.5).w)*smoothstep(.35,.75,N.y+s.r*.3-.1); albedo=mix(albedo,S(232.,240.,250.),sn);
           albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;${cut ? CUT_FACE : ''}`,
       });
@@ -186,12 +186,12 @@ export class Vegetation {
 }
 
 export const ROCK_FRAG = /* glsl */`
-  vec3 an=abs(vLn); an=pow(an,vec3(4.)); an/=an.x+an.y+an.z; vec3 q=vL*.24+vT.z*7.;
-  vec4 s=texture(tStroke,q.zy)*an.x+texture(tStroke,q.xz)*an.y+texture(tStroke,q.xy)*an.z; float t=s.r;
+  vec3 rp=vL+vT.z*7.; vec4 s=texture(tStroke,rp.xz*.24+rp.y*.13); float t=s.r; bool rd=ign(gl_FragCoord.yx+2.9*mod(uFrame,16.))<texture(tBiome,wuv(vW.xz)).y;
+  Mt m=side3(rd?L_SANDSTONE:L_GRANITE,rp,vLn,rd?.34:.42,1.2,N);
   vec4 bio=texture(tBiome,wuv(vW.xz)); vec4 st=texture(tState,vW.xz/WORLD+.5);
   albedo=mix(S(82.,78.,90.),S(186.,170.,162.),t)*bio.x+mix(mix(S(186.,98.,58.),S(246.,176.,112.),t),mix(S(112.,78.,62.),S(206.,156.,116.),t),smoothstep(60.,130.,vW.z))*bio.y+mix(S(74.,76.,70.),S(170.,150.,122.),t)*bio.z+mix(S(78.,92.,120.),S(156.,172.,198.),t)*bio.w;
-  N=normalize(N+(s.gba-.5)*.42); { vec3 fk=floor(normalize(vLn)*2.2+.5); float ft=h31(fk+floor(vT.z*50.)); albedo*=vec3(.86,.88,.94)+vec3(.30,.24,.14)*ft; }
-  float up=N.y+(s.a-.5)*.7; float moss=smoothstep(.45,.8,up)*(bio.x+bio.z); if(vT.x>.5){ albedo=mix(S(40.,34.,44.),S(122.,108.,120.),t*.7+.3*fract(vT.z*17.)); albedo=mix(albedo,S(206.,140.,70.),smoothstep(.75,1.05,up)*.55); moss*=.2; } albedo=mix(albedo,mix(S(70.,84.,26.),S(132.,146.,56.),s.a),moss);
+  albedo*=m.c*1.08; ao=m.ao*.7+.3; gloss=(1.-m.r)*.8; { vec3 fk=floor(normalize(vLn)*2.2+.5); float ft=h31(fk+floor(vT.z*50.)); albedo*=vec3(.86,.88,.94)+vec3(.30,.24,.14)*ft; }
+  float up=N.y+(s.a-.5)*.7; float moss=smoothstep(.45,.8,up+(m.h-.5)*.5)*(bio.x+bio.z); if(vT.x>.5){ albedo=mix(S(40.,34.,44.),S(122.,108.,120.),t*.7+.3*fract(vT.z*17.)); albedo=mix(albedo,S(206.,140.,70.),smoothstep(.75,1.05,up)*.55); moss*=.2; } albedo=mix(albedo,mix(S(58.,72.,26.),S(112.,126.,50.),s.a)*matU(L_TURF,vW.xz*.7).c,moss);
   float sn=max(bio.w,st.w)*smoothstep(.35,.6,up); albedo=mix(albedo,S(232.,240.,252.),sn);
-  float wl=landAt(vW.xz).g; float wet=max(st.z*.8,smoothstep(.25,.0,vW.y-wl)*step(-50.,wl)); albedo*=1.-.45*wet; gloss=wet*.6;
+  float wl=landAt(vW.xz).g; float wet=max(st.z*.8,smoothstep(.25,.0,vW.y-wl)*step(-50.,wl)); albedo*=1.-.45*wet; gloss=max(gloss,wet*.75);
   albedo*=.78+.22*smoothstep(-1.,.4,vN.y);`;
