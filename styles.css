@@ -46,6 +46,11 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 #cross { position: absolute; left: 50%; top: 50%; }
 #cross i { position: absolute; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #0007; transition: width .12s, height .12s, margin .12s, background .12s; }
 #cross.on i { width: 22px; height: 22px; margin: -11px; background: #fff0; box-shadow: inset 0 0 0 2.5px var(--pow), 0 0 0 1px #0006; }
+#cross::before, .touch #ta::before { content: ""; position: absolute; border-radius: 50%; background: conic-gradient(var(--pow) calc(var(--ch, 0) * 1turn), #0a231d80 0); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); opacity: 0; transition: opacity .15s; pointer-events: none; }
+#cross::before { inset: -30px; } .touch #ta::before { inset: -9px; }
+.charge #cross::before, .charge.touch #ta::before { opacity: 1; }
+.full-charge #cross::before, .full-charge.touch #ta::before { background: #fff; animation: beat .28s infinite alternate; }
+@keyframes beat { to { scale: 1.12; } }
 #arrive { position: absolute; left: 0; right: 0; top: 19%; text-align: center; font: 600 clamp(44px, 7vw, 84px)/1 var(--title); opacity: 0; transition: opacity 1s; }
 #arrive.on { opacity: 1; }
 #bubbles div { position: absolute; left: 0; top: 0; max-width: 230px; padding: 7px 12px; background: #fbf3df; color: #2a2118; border-radius: 12px 12px 12px 3px; font-size: 16px; line-height: 1.25; text-shadow: none; opacity: 0; transition: opacity .18s; }

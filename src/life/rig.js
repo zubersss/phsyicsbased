@@ -51,23 +51,35 @@ export { lin };
 /** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group. */
 export class Crowd {
   constructor(R, skel, geom, cap) {
-    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 9; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.g = geom; this.n = 0; this.mesh = R.add(geom, Crowd.surface(R, t, skel.n));
+    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.g = geom; this.n = 0; this.mesh = R.add(geom, Crowd.surface(R, t, skel.n));
   }
   static surface(R, tex, nb) {
     return R.surface({
-      name: 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI;', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: THREE.DoubleSide, flip: true,
+      name: 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI; V vec3 vCl;', alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: THREE.DoubleSide, flip: true,
       vert: /* glsl */`
         int gi=gl_InstanceID, b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
         if(aB.z>0.){ x0=mix(x0,texelFetch(tBone,ivec2(b1,gi),0),aB.z); y0=mix(y0,texelFetch(tBone,ivec2(b1+1,gi),0),aB.z); z0=mix(z0,texelFetch(tBone,ivec2(b1+2,gi),0),aB.z); }
         wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); wnor=normalize(vec3(dot(x0.xyz,normal),dot(y0.xyz,normal),dot(z0.xyz,normal)));
         vec4 I=texelFetch(tBone,ivec2(B,gi),0), S=texelFetch(tBone,ivec2(B+1,gi),0); int grp=int(aV.x+.1)/16, id=int(aV.x+.1)%16; float pick=grp==0?S.x:grp==1?S.y:grp==2?S.z:S.w; if(id>0&&int(pick+.5)!=id) wpos=vec3(0.,-500.,0.);
-        int sl=int(aB.w+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb:aCol*(.82+.36*I.x); vM=aV.y; vP=position; vI=I;`,
+        int sl=int(aB.w+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb:aCol*(.82+.36*I.x); vM=aV.y; vP=position; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0), ds=texelFetch(tBone,ivec2(B+10,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y);`,
       frag: /* glsl */`
         vec4 s=texture(tStroke,vP.xy*1.7+vP.zx*1.3+vI.x*7.); albedo=vC*(.74+.5*s.r); N=normalize(N+(s.gba-.5)*.34); trans=.08; if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5){ trans=.55; }
-        float fr=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);`,
+        float fr=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);
+        // a cut body shows no inside, only the dark the blade came from, with a bright edge
+        if(vCl.z>.5){ if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=normalize(uCam-vW); emis=.5+st*5.; gloss=0.; } float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`,
     });
   }
   begin() { this.n = 0; }
+  /** The last two texels: whole, or on one side of a plane, or coming apart into light. */
+  whole(o, di = 0) { const e = o + this.nb * 12 + 36, d = this.d; d[e] = d[e + 1] = d[e + 2] = 0; d[e + 3] = 1; d[e + 4] = di; d[e + 5] = d[e + 6] = d[e + 7] = 0; }
+  /** Turn the instance at o into the two parts of a cut body. */
+  halves(o, cut) {
+    const d = this.d, W = this.w * 4, o2 = this.next(), nb = this.nb * 12, src = this._t ||= new Float32Array(W); src.set(d.subarray(o, o + W)); cut.parts.forEach((P, i) => {
+      const at = i ? o2 : o; if (at < 0) return; if (i) d.set(src, at); const G = P.G; for (let b = 0; b < nb; b += 12) for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[at + b + r * 4 + c] = G[r] * src[b + c] + G[4 + r] * src[b + 4 + c] + G[8 + r] * src[b + 8 + c] + (c === 3 ? G[12 + r] : 0);
+      // the plane travels with its half
+      const n = cut.n, k = P.k, nx = (G[0] * n.x + G[4] * n.y + G[8] * n.z) * k, ny = (G[1] * n.x + G[5] * n.y + G[9] * n.z) * k, nz = (G[2] * n.x + G[6] * n.y + G[10] * n.z) * k, q = cut.o, X = G[0] * q.x + G[4] * q.y + G[8] * q.z + G[12], Y = G[1] * q.x + G[5] * q.y + G[9] * q.z + G[13], Z = G[2] * q.x + G[6] * q.y + G[10] * q.z + G[14], e = at + nb + 36; d[e] = nx; d[e + 1] = ny; d[e + 2] = nz; d[e + 3] = -(nx * X + ny * Y + nz * Z); d[e + 4] = cut.di; d[e + 5] = 1; d[e + 6] = d[e + 7] = 0;
+    });
+  }
   /** Returns the write offset for the next instance, or -1. */
   next() { return this.n < this.cap ? this.n++ * this.w * 4 : -1; }
   end() { this.g.instanceCount = this.n; this.mesh.visible(this.n > 0); if (this.n) this.tex.needsUpdate = true; }

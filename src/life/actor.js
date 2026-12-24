@@ -1,10 +1,11 @@
 // Everything alive shares this: walking on uneven ground, being thrown by the same fields as the props,
 // stasis, water, being carried, and remembering where they have been for the rewind.
+import * as THREE from 'three';
 import { V3, clamp, damp, dampAngle, wrapAngle, rand, TAU } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { Tape } from '../physics/tape.js';
 
-const w = V3(), a = V3(), c = V3(), HZ = 8; let uid = 1;
+const w = V3(), a = V3(), c = V3(), HZ = 8, _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(); let uid = 1;
 export class Actor {
   constructor(sim, p, o = {}) {
     Object.assign(this, { sim, id: uid++, p: p.clone(), v: V3(), want: V3(), yaw: rand() * TAU, size: 1, sturdy: 13, mass: 50, seed: rand(), phase: rand() * TAU, stun: 0, dazed: 0, held: false, tumbling: false, spin: 0, roll: 0, pitch: 0, lt: rand() * 100, ts: 1, h: new Tape(), hT: rand() / HZ, shock: 0, fear: 0, swim: false, floor: null, turn: 5 }, o); this.home = p.clone();
@@ -14,6 +15,20 @@ export class Actor {
   fling(v) { this.v.add(v); this.tumbling = true; this.spin = (rand() - 0.5) * 9; this.stun = Math.max(this.stun, 0.6); this.onHurt?.(); }
   hold(on) { this.held = on; if (on) { this.tumbling = false; this.onGrab?.(); } else { this.tumbling = true; this.stun = 0.5; } }
   zap(power) { this.shock = 1.4; this.stun = Math.max(this.stun, 1.6 + power * 1.8); this.fling(V3((rand() - 0.5) * 3, 3.5, (rand() - 0.5) * 3)); this.onZap?.(); }
+  /** Cut in two along a plane. The parts fall, come apart into light, and some time later the creature is itself again. */
+  sever(n, o, push) {
+    if (this.cut || this.pocket || this.inside || this.gone) return false; const S = this.sim, mid = V3(this.p.x, this.p.y + this.size * 0.5, this.p.z), off = clamp(n.dot(V3().subVectors(o, mid)), -this.size * 0.3, this.size * 0.3), N = n.y < 0 ? n.clone().negate() : n.clone(), O = mid.clone().addScaledVector(n, off), fall = V3(N.x, 0, N.z); if (fall.lengthSq() < 0.01) fall.copy(push || V3(rand() - 0.5, 0, rand() - 0.5)).setY(0); fall.normalize();
+    this.drop?.(); this.held = false; this.tumbling = false; this.halt(); this.cut = { n: N, o: O, t: 0, di: 0, parts: [1, -1].map(k => { const at = O.clone().addScaledVector(N, k * this.size * 0.24), dir = fall.clone().multiplyScalar(k); return { k, c: at, x: V3(), v: dir.clone().multiplyScalar(k > 0 ? 1.5 : 0.3).addScaledVector(push || dir, k > 0 ? 0.25 : 0.05).add(V3(0, k > 0 ? 1.4 : 0, 0)), ax: V3().crossVectors(V3(0, 1, 0), dir).normalize(), an: 0, w: k > 0 ? 0.8 : 0.1, wait: k > 0 ? 0 : 0.7, G: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) }; }) };
+    S.fx.burst(PT.VOID, O, 26, { r: this.size * 0.25, speed: 3, life: 0.9, size: 0.045 }); S.fx.burst(PT.CHRONO, O, 14, { r: this.size * 0.2, speed: 2, up: 1, life: 1.4, size: 0.04 }); S.phys.log(() => { this.cut = null; this.gone = false; if (this.away) { this.away = 0; this.inside = false; } }); return true;
+  }
+  /** Out of the world until a given time. */
+  vanish(until) { this.drop?.(); this.gone = true; this.tumbling = false; this.v.set(0, 0, 0); if (this.d) { this.inside = true; this.away = until; } else this.back = until; this.sim.phys.log(() => { this.gone = false; if (this.d) this.inside = false; this.away = 0; }); }
+  /** The two parts, until they are gone. Returns false when it is over. */
+  parted(dt) {
+    const S = this.sim, K = this.cut, T = S.terrain, F = S.fields; dt = Math.min(dt, 0.05); K.t += dt; K.di = clamp((K.t - 2.7) / 1.7); const m = _m, r = this.size * 0.15;
+    for (const P of K.parts) { P.wait -= dt; if (P.wait > 0) continue; const q = c.copy(P.c).add(P.x), g = F.list.length ? F.accelAt(q, a) : (a.set(0, 0, 0), 1); if (F.list.length) { F.windAt(q, w); if (w.length() > 9) P.v.addScaledVector(w.sub(P.v), dt * 0.9); } P.v.addScaledVector(a, dt); P.v.y -= 9.81 * g * dt; P.x.addScaledVector(P.v, dt); if (Math.abs(P.an) < 1.5) { P.w += dt * (P.k > 0 ? 5 : 4); P.an += P.w * dt; } const low = Math.max(T.height(P.c.x + P.x.x, P.c.z + P.x.z), T.waterLevel(P.c.x + P.x.x, P.c.z + P.x.z) - 0.1), up = P.c.y + P.x.y - r - (1 - Math.min(1, Math.abs(P.an) / 1.5)) * this.size * 0.1; if (up < low) { P.x.y += low - up; if (P.v.y < -4) S.audio?.at('thud', q, 0.15); P.v.y = 0; P.v.x *= Math.exp(-dt * 6); P.v.z *= Math.exp(-dt * 6); } _q.setFromAxisAngle(P.ax, P.an); m.makeRotationFromQuaternion(_q); m.setPosition(P.c.x + P.x.x, P.c.y + P.x.y, P.c.z + P.x.z).multiply(_n.makeTranslation(-P.c.x, -P.c.y, -P.c.z)); P.G.set(m.elements); if (K.di > 0 && rand() < dt * 40) S.fx.emit(rand() < 0.5 ? PT.CHRONO : PT.PETAL, V3(q.x + (rand() - 0.5) * this.size * 0.5, P.c.y + P.x.y, q.z + (rand() - 0.5) * this.size * 0.5), V3((rand() - 0.5) * 0.5, 1.2 + rand(), (rand() - 0.5) * 0.5), 1.8, 0.05); }
+    return K.t < 4.6;
+  }
   scare(p, t) { this.scareP = p.clone(); this.scareT = Math.max(this.scareT || 0, t); }
 
   /** Move by one frame. Steering code sets `want` (horizontal velocity) first. */

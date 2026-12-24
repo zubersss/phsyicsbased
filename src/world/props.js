@@ -88,7 +88,7 @@ export class Props {
   }
   /** A one-off convex body from arbitrary geometry: used for the halves of cut things. */
   shard(geom, p, q, o = {}, surf = this.surf) {
-    const a = geom.attributes.position.array, col = C.convexHull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
+    const a = geom.attributes.position.array, col = C.convexHull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
     const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.mesh.remove(); geom.dispose(); batch.g.dispose(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 150) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
   }
 }

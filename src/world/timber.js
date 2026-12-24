@@ -48,7 +48,7 @@ export class Timber {
   split(x, n, o, push = 1.2) {
     const S = this.sim, { phys, fx, destroy } = S; let src = x, restore, v = V3(), standing = false, t = x.t || x; if (this.nb > 420) return 0;
     if (x.type === 'tree') {
-      if (!t.alive || t.soft || t.elder) return 0; const b = t.felled && t.body, l = t.loose; const q = new THREE.Quaternion(), p = V3(), s = V3(); t.m.decompose(p, q, s); src = this.whole(t, p, q); standing = !t.felled; if (b) v.copy(b.v); if (l) v.copy(l.v);
+      if (!t.alive || t.soft) return 0; const b = t.felled && t.body, l = t.loose; const q = new THREE.Quaternion(), p = V3(), s = V3(); t.m.decompose(p, q, s); src = this.whole(t, p, q); standing = !t.felled; if (b) v.copy(b.v); if (l) v.copy(l.v);
       restore = () => { t.alive = true; t.gone = false; t.pieces = null; if (standing) { t.felled = false; destroy.felled.delete(t); destroy.stand(t); } else if (b && !b.gone) b.setEnabled(true); else if (l) this.loose.push(l); };
     } else { if (x.body) v.copy(x.body.v); const was = this.list.includes(x); if (!was) return 0; restore = () => this.show(x); }
     const iq = src.q.clone().invert(), ln = n.clone().applyQuaternion(iq), lo = V3().subVectors(o, src.p).applyQuaternion(iq), ld = ln.dot(lo), parts = sliceGeometry(src.core, ln, ld, {}); if (!parts) return 0;

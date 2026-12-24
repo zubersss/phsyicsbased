@@ -83,6 +83,11 @@ export class Physics {
     for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const py = b.p.y, was = b.inWater; b.read(); this.keepIn(b); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); void py; } }
     this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
   }
+  /** A thin thing jammed between two heavy ones can be spun up without limit, and one bad number stops the whole solver. */
+  sane(b, v) {
+    const w = b.rb.angvel(), W = Math.hypot(w.x, w.y, w.z), L = Math.hypot(v.x, v.y, v.z); if (W < 32 && L < 130) return; const ok = Number.isFinite(W + L), k = ok ? Math.min(1, 24 / W) : 0, m = ok ? Math.min(1, 95 / L) : 0; if (!ok) { const p = b.rb.translation(); if (!Number.isFinite(p.x + p.y + p.z)) b.rb.setTranslation(b.p, true); const q = b.rb.rotation(); if (!Number.isFinite(q.x + q.y + q.z + q.w)) b.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); }
+    if (k < 1) b.rb.setAngvel(ok ? { x: w.x * k, y: w.y * k, z: w.z * k } : { x: 0, y: 0, z: 0 }, true); if (m < 1) { v.x = ok ? v.x * m : 0; v.y = ok ? v.y * m : 0; v.z = ok ? v.z * m : 0; b.rb.setLinvel(v, true); }
+  }
   /** At a hundred metres a second things can slip through the ground between two steps. */
   keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > 398 || Math.abs(p.z) > 398) { if (p.y < -40) this.remove(b); return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
@@ -92,7 +97,7 @@ export class Physics {
       const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = wind < 7 && g > 0.99 && _acc.lengthSq() < 0.04; if (b.rb.isSleeping() && calm) { if (b.burning) this.burn(b, H, sim); continue; }
-      const lv = b.rb.linvel(); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
+      const lv = b.rb.linvel(); this.sane(b, lv); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
       _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 150 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
       if (wind > 14 && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
       // Archimedes, plus the river's own current

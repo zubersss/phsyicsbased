@@ -59,6 +59,8 @@ export class Earth {
       if (u < 1) put(i, -depth * Math.pow(1 - u * u, 1.35) * (1 + 0.08 * noise2(dx * 0.7, dz * 0.7)), 1); else { const e = u - 1, ray = noise2(a * 5 + sd, 4) * 0.5 + 0.5, c = noise2(dx * 0.9, dz * 0.9) * 0.5 + 0.5; put(i, depth * lip * Math.exp(-e * e * 16) * smooth(0, 0.08, e) * (0.5 + c), clamp((1 - e / (0.35 + rays * ray)) * 1.1 - c * 0.35)); }
     }), 16);
   }
+  /** A ragged mouthful torn out of the ground. */
+  bite(x, z, r, depth) { return this.open(put => this.strip(x - r, z, x + r, z, r, 0, 1, i => { const dx = ((i & (EN - 1)) + 0.5) * EC - HALF - x, dz = ((i >> 11) + 0.5) * EC - HALF - z, u = Math.hypot(dx, dz) / r * (1 + 0.35 * noise2(dx * 1.1 + x, dz * 1.1 + z)); if (u < 1) put(i, -depth * Math.sqrt(1 - u * u), 1); }), 10); }
   /** Bare the ground, and take a little of it away. */
   scour(x, z, r, a, depth = 0) { return this.open(put => this.strip(x - r, z, x + r, z, r, 0, 1, i => { const dx = ((i & (EN - 1)) + 0.5) * EC - HALF - x, dz = ((i >> 11) + 0.5) * EC - HALF - z, u = Math.hypot(dx, dz) / r; if (u >= 1) return; const n = noise2(dx * 0.35 + x, dz * 0.35 + z) * 0.5 + 0.5; put(i, -depth * (1 - u * u) * (0.4 + n * 0.9), clamp(a * (1 - u * u) * 1.4 - n * 0.4)); }), depth > 0.05 ? 8 : 0); }
 

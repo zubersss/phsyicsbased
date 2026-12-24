@@ -90,7 +90,7 @@ export class Fields {
       if (wearer && f.type === F.LIFT && f.param > 1) continue;
       if (f.type === F.WELL) {
         q.copy(f.p).sub(p); const r = q.length(); if (r > f.r) continue;
-        const w = f.s * f.k * smooth(f.r, f.r * 0.5, r) / (0.35 + r * 0.09);
+        const w = f.s * f.k * smooth(f.r, f.r * 0.5, r) / (0.35 + r * 0.09); if (wearer) { out.addScaledVector(q.multiplyScalar(1 / Math.max(r, 0.5)), Math.min(5, w * 0.05)); continue; }
         out.addScaledVector(q.multiplyScalar(1 / Math.max(r, 0.5)), w * smooth(0, 1.2, r));
         g = Math.min(g, 1 - 0.92 * smooth(f.r, f.r * 0.45, r) * f.k);
       } else if (f.type === F.LIFT) {

@@ -61,14 +61,15 @@ export class Particles {
         else if(ty==12){ c=vec4(mix(S(110.,100.,100.),S(214.,140.,90.),hu),out1); }
         else if(ty==13){ s*=(1.-n*.75)*inn; c=vec4(mix(vec3(1.,.62,.14),vec3(1.,.16,.02),n)*4.6*(1.-n*.8),.12*(1.-n)); }
         else if(ty==14){ c=vec4(uKeyCol*vec3(1.,.92,.7)*.75*inn*out1,0.); }
+        if(ty==12){ s*=.75+.5*fract(m.w*17.); float an=n*m.x*(4.+m.w*7.)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); X=normalize(cross(ax,vec3(.31,.2,.9))); Y=cross(ax,X); vec3 X0=X*cos(an)+Y*sin(an), Z0=ax; Y=normalize(Y*cos(an)-X*sin(an)+Z0*.35); X=X0; c.rgb*=.55+.75*sat(dot(normalize(cross(X,Y)),uKeyDir)*sign(dot(cross(X,Y),uCam-a.xyz))*.5+.5); }
         bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; c.rgb*=uAmbSky*.9+uKeyCol*.42*sh+uFlash*.6; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }
         if(st>0.&&sp>.4){ vec3 d=v/sp; Y=d*(1.+sp*st/max(s,.001)); X=normalize(cross(d,a.xyz-uCam)); }
         vec4 f=fogAt(a.xyz); c.rgb=mix(c.rgb,f.rgb*c.a,f.a*step(.01,c.a)); c*=mix(1.,1.-f.a,1.-step(.01,c.a)); vC=c; wpos=a.xyz+X*position.x*s+Y*position.y*s;`,
       frag: /* glsl */`
         float r=length(vQ); vec4 c=vC; float soft=sat((sz-vZ)*(vT==2||vT==4?.9:5.)); float near=smoothstep(.25,.9,vZ);
         if(vT==0||vT==15){ vec2 u=(vec2(${TILE.LEAF % 4}.,${TILE.LEAF >> 2}.)+.5+vQ*.46)/4.; vec4 t=texture(tLeaf,u); if(t.a<.4) discard; o=vec4(c.rgb*(.5+t.r*.7),1.)*c.a*near; }
-        else if(vT==2||vT==4){ float m=smoothstep(1.,.1,r+(vnoise(vQ*2.2+vSd*50.+vA*2.)-.5)*.9); o=vec4(c.rgb,1.)*c.a*m*soft*near; }
-        else if(vT==12){ if(max(abs(vQ.x+vQ.y*.3),abs(vQ.y))>.72) discard; o=vec4(c.rgb,1.)*c.a; }
+        else if(vT==2||vT==4){ float n1=vnoise(vQ*2.2+vSd*50.+vA*2.), n2=vnoise(vQ*5.+vSd*31.-vA*3.); float m=smoothstep(1.,.15,r+(n1-.5)*.9+(n2-.5)*.45); o=vec4(c.rgb*(.74+.42*sat(vQ.y*.6+.5+(n1-.5)*1.1)),1.)*c.a*m*soft*smoothstep(.4,3.,vZ); }
+        else if(vT==12){ float an=atan(vQ.y,vQ.x); if(r>.62+.28*sin(floor(an*1.2+vSd*6.)*2.7+vSd*50.)) discard; float fc=step(0.,vQ.x*sin(vSd*30.)+vQ.y*cos(vSd*30.)+.1); o=vec4(c.rgb*(.72+.5*fc),1.)*c.a*smoothstep(.5,1.6,vZ); }
         else if(vT==13){ float m=smoothstep(1.,.0,r+(vnoise(vQ*1.8+vSd*40.+vec2(0,-uTime*3.))-.5)*.8); o=c*m*m*soft*near; }
         else if(vT==6||vT==5){ float m=smoothstep(1.,.3,r); o=vec4(c.rgb,1.)*c.a*m*near; }
         else { float m=exp(-r*r*4.5)-.011; o=c*max(m,0.)*soft*near; }`,
