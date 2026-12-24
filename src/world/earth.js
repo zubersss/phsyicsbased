@@ -82,7 +82,7 @@ export class Earth {
   unseat(x, z, r) {
     const S = this.sim, D = S.destroy; S.veg.near(x, z, r, o => {
       if (!o.alive || o.felled) return; const dd = this.at(o.x, o.z); if (o.type === 'rock') { if (dd < -0.5) { const b = D.dislodge(o); b?.spin(1.5); } return; }
-      if (o.soft) { if (this.bare(o.x, o.z) > 0.42) { o.alive = false; S.phys.log(() => { o.alive = true; }); D.regrow.push({ soft: o, at: S.clock.t + 300 }); S.fx.burst(PT.LEAF, V3(o.x, o.y + o.H * 0.5, o.z), 5, { r: 0.4, speed: 2.4, up: 2, life: 3, size: 0.12, hue: o.hue }); } return; }
+      if (o.soft) { if (this.bare(o.x, o.z) > 0.42) { o.alive = false; o.touched = true; S.phys.log(() => { o.alive = true; }); D.regrow.push({ soft: o, at: S.clock.t + 300 }); S.fx.burst(PT.LEAF, V3(o.x, o.y + o.H * 0.5, o.z), 5, { r: 0.4, speed: 2.4, up: 2, life: 3, size: 0.12, hue: o.hue }); } return; }
       if (dd < -0.6 && !o.elder) D.fell(o, V3(rand() - 0.5, 0, rand() - 0.5), 1.2, 0);
     });
     S.phys.near(V3(x, S.terrain.height(x, z), z), r + 1, b => { if (b.fixed && b.wall && this.at(b.p.x, b.p.z) < -0.7) { b.release(); b.setVel(V3(0, -0.5, 0)); } });

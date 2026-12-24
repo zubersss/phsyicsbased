@@ -8,12 +8,32 @@ const pw = await import('playwright').catch(() => { try { return createRequire(i
 if (!pw) { console.error('Playwright is not installed. See the top of tools/smoke.mjs.'); process.exit(2); }
 const { chromium } = pw.chromium ? pw : pw.default, port = 5400 + (process.pid % 4000), server = await serve(port), problems = [];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-page.on('pageerror', e => problems.push('page error: ' + e.message)); page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300)); });
-await page.goto(`http://127.0.0.1:${port}/?test&still&q=low`); await page.waitForFunction(() => window.READY || window.FAILED, null, { timeout: 120000 });
-const failed = await page.evaluate(() => window.FAILED || null); if (failed) problems.push('boot: ' + failed);
+/** Open the game, wait until it stands, and put `tests` to it. */
+const run = async tests => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  page.on('pageerror', e => problems.push('page error: ' + e.message)); page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300)); });
+  await page.goto(`http://127.0.0.1:${port}/?test&still&q=low`); await page.waitForFunction(() => window.READY || window.FAILED, null, { timeout: 120000 });
+  const failed = await page.evaluate(() => window.FAILED || null); if (failed) { problems.push('boot: ' + failed); return []; } return page.evaluate(tests);
+};
 
-const results = failed ? [] : await page.evaluate(async () => {
+// the wide land: going far, finding it alive, leaving marks and coming back to them
+const wide = async () => {
+  const g = window.game, P = g.player, T = g.terrain, out = [], check = (name, ok, info = '') => out.push([name, !!ok, String(info)]), step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) g.update(dt); };
+  const { ST } = await import('./src/world/stage.js'), { SITES, EDGE } = await import('./src/world/shape.js'), { paintMap } = await import('./src/map.js'), gl = g.R.gl.getContext(); while (gl.getError()) { /* start clean */ }
+  const go = (x, z) => { P.teleport(P.p.clone().set(x, T.height(x, z) + 0.2, z), 0); g.travel(true); step(12); }; step(20);
+  check('the land is 3.1 km across', EDGE * 2 === 3100 && [[-1500, -1500], [1500, 1500], [-1500, 1500], [1500, -1500]].every(([x, z]) => Number.isFinite(T.height(x, z))), `${(EDGE * 2 / 1000).toFixed(1)} km, ${((EDGE * 2) ** 2 / 640000).toFixed(1)} times the valley`);
+  const pit = (x, z) => { const a = T.height(x, z); g.earth.crater(x, z, 5, 2.4); step(80); return [a, T.height(x, z)]; }, home = [-60, 175], away = [-900, 110];
+  go(-60, 160); const dug = pit(...home); let oak = null; g.veg.near(-90, 200, 80, t => { if (!oak && t.type === 'tree' && t.alive && !t.felled && !t.soft) oak = t; }); const id = oak?.id; if (oak) g.destroy.fell(oak, P.p.clone().set(1, 0, 0), 9); step(40);
+  go(-900, 95); check('the stage comes along', Math.abs(ST.x0 + 400 - P.p.x) < 120 && Math.abs(ST.z0 + 400 - P.p.z) < 120, `middle at ${ST.x0 + 400}, ${ST.z0 + 400}`); let near = 0; g.veg.near(P.p.x, P.p.z, 120, () => { near++; }); check('things grow out there', near > 20, `${near} within 120 m`);
+  const cut = pit(...away); check('far ground can be dug', cut[1] < cut[0] - 0.8, `${(cut[0] - cut[1]).toFixed(1)} m`); step(90); const beasts = g.fauna.list.filter(a => !a.gone && Math.hypot(a.p.x - P.p.x, a.p.z - P.p.z) < 330); check('animals turn up', beasts.length > 3, beasts.length);
+  go(-60, 160); step(30); const now = T.height(...home); check('a pit is still there on coming back', Math.abs(now - dug[1]) < 0.15 && dug[1] < dug[0] - 0.8, `${dug[0].toFixed(2)} dug to ${dug[1].toFixed(2)}, found at ${now.toFixed(2)}`); const again = g.veg.items.find(t => t.id === id); check('so is a felled tree', again && (!again.alive || again.felled || again.gone));
+  let dry = 0, odd = []; for (const s of SITES) { go(s.x, s.z + s.r * 0.6); step(8); if (T.depth(P.p.x, P.p.z) < 0.4) dry++; if (!Number.isFinite(P.p.y) || P.p.y < T.height(P.p.x, P.p.z) - 0.6) odd.push(s.name || s.id); } check('twelve places to find', SITES.length === 12 && !odd.length, `${SITES.length}, ${dry} on dry land ${odd}`);
+  const W = g.village.wilds, D = W.decks; check('the bridges clear the water', D.length > 5 && D.every(d => { const x = d.x + d.ux * d.L / 2, z = d.z + d.uz * d.L / 2; return W.floor(x, z, T.height(x, z)) > T.waterLevel(x, z) + 0.4; }), `${D.length} bridges`);
+  const cv = document.createElement('canvas'); for (const _ of paintMap(cv, T)) { /* row by row */ } const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, tints = new Set(); for (let i = 0; i < px.length; i += 4004) tints.add(px[i] >> 4 << 8 | px[i + 1] >> 4 << 4 | px[i + 2] >> 4); check('the map is painted', cv.width >= 512 && tints.size > 30, `${tints.size} colours`);
+  go(1400, -1400); step(20); for (const [x, z] of [[1700, 0], [0, -1700]]) { P.teleport(P.p.clone().set(x, 60, z), 0); step(20); } check('nobody walks off the edge', Math.abs(P.p.x) <= EDGE && Math.abs(P.p.z) <= EDGE, `${P.p.x.toFixed(0)}, ${P.p.z.toFixed(0)}`); check('all bodies are somewhere', g.phys.list.every(q => Number.isFinite(q.p.x + q.p.y + q.p.z))); g.render(); check('the graphics chip has no complaint', gl.getError() === 0); return out;
+};
+
+const valley = async () => {
   const { DIALS } = await import('./src/player/powers.js'), g = window.game, P = g.player, T = g.terrain, W = g.powers, out = [], check = (name, ok, info = '') => out.push([name, !!ok, String(info)]);
   const step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) g.update(dt); }, V = (x, y, z) => P.p.clone().set(x, y, z), h = (x, z) => T.height(x, z);
   const aim = (x, y, z) => { for (let k = 0; k < 4; k++) { const c = g.R.cam.position, d = V(x - c.x, y - c.y, z - c.z).normalize(); P.cy = Math.atan2(d.x, d.z); P.cp = Math.asin(d.y); g.update(1 / 60); } };
@@ -70,6 +90,7 @@ const results = failed ? [] : await page.evaluate(async () => {
   const t1 = performance.now(), h0 = g.sky.hour; let n = 0, lost = new Set(); const modes = new Set(); while (performance.now() - t1 < 15000) { step(1); if (++n % 30 === 0) for (const a of [...g.folk.list, ...g.fauna.list]) { modes.add(a.mode || a.task); if (!Number.isFinite(a.p.x + a.p.y + a.p.z) || a.p.y < h(a.p.x, a.p.z) - 2) lost.add(a.kind || a.d.id); } }
   check('nobody lost or under the ground', !lost.size, [...lost]); check('animals busy', modes.size > 4, `${n} steps from ${h0.toFixed(1)} h: ${[...modes].filter(Boolean).slice(0, 14).join(', ')}`);
   check('bodies finite', g.phys.list.every(q => Number.isFinite(q.p.x + q.p.y + q.p.z))); check('light and sound on every tool', [0, 1, 2, 3, 4, 5].every(i => { W.select(i); step(10); return W.i === i; })); g.render(); return out;
-});
+};
+const only = process.argv[2], results = (await Promise.all([valley, wide].filter(t => !only || t.name === only).map(run))).flat(); // `npm test -- wide` runs one half
 for (const [name, ok, info] of results) { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? '  (' + info + ')' : ''}`); if (!ok) problems.push(name); }
 await browser.close(); server.close(); if (problems.length) { console.error('\n' + problems.join('\n')); process.exit(1); } console.log('\nAll good.'); process.exit(0);

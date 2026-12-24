@@ -1,6 +1,6 @@
 # Verdigris
 
-A physics sandbox that runs in the browser. You are a magus in a green robe, and the six tools you carry control wind, storm, time, space, gravity and water. The valley around you is full of people with jobs and animals with appetites, and all of it can be blown over, burned, frozen, cut, flooded, dropped or taken back.
+A physics sandbox that runs in the browser. You are a magus in a green robe, and the six tools you carry control wind, storm, time, space, gravity and water. The land around you is full of people with jobs and animals with appetites, and all of it can be blown over, burned, frozen, cut, flooded, dropped or taken back.
 
 ## Play
 
@@ -43,14 +43,16 @@ Phones run at a steady 30 frames a second, and Settings has 60 and no limit as w
 
 They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. A wave can be frozen, walked round and taken back. Every tool also works on the clouds.
 
-## The valley
+## The land
 
-Four countries, 800 metres across:
+Four countries, 3.1 kilometres from edge to edge, with the valley of Hollowford in the middle:
 
 - **Amberwood**: autumn forest, giant trees along a clear brook, and the village of Hollowford
 - **Emberstone**: a red canyon running out to a gold savanna and sea cliffs
 - **Mossmere**: a drowned cypress forest with a boardwalk, and a waterfall in the jungle behind it
 - **Moonveil**: snow peaks, a frozen tarn, and hot springs under a wall of basalt
+
+Trails lead out of the valley to twelve places worth finding, among them a lighthouse on an island, a ring of standing stones, red arches, a snow gate, a field of basalt pillars and a village on reeds. Seven plank bridges carry them over the rivers. Most of these places have someone living there, and herds and packs turn up along the way. The map in the menu zooms, and a tap takes you there.
 
 Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing, fishing, herding, painting, lighting lamps. The carpenter rebuilds what you knock down. Twenty kinds of animal eat, sleep, drink and flee. Nothing scripts a hunt: hunger, daylight, distance and fear decide it. Wolves take deer, lions take antelope, herons wait for frogs, and raccoons empty the bins at night.
 
@@ -59,10 +61,11 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 - `src/physics`: [Rapier](https://rapier.rs) solves contacts. On top of it sit one set of force fields (jet, vortex, well, lift, time and so on) shared by rigid bodies, trees, grass, cloth, water, particles, people and animals. The same formulas exist in JavaScript and in GLSL, so what you see bend is what gets pushed.
 - `src/render`: a custom deferred WebGL 2 renderer on [three.js](https://threejs.org), physically based: GGX materials, light from the real sky, global illumination baked in Blender plus traced bounce light, cascaded soft shadows, volumetric fog and clouds, filmic exposure, and temporal upscaling so that a phone can carry it. The oil-paint filter of the first version is still in the settings.
 - `src/world`: terrain, weather, plants, the village, and everything that breaks. `earth.js` lets the ground be dug and slide, `flood.js` runs shallow water over it.
+- The whole land is held as one height field, and trees beyond a few hundred metres are drawn as pictures of themselves (`far.js`). The costly parts, digging, water, snow, fire, grass and collision, live on a stage of 800 metres that travels with you (`stage.js`). What you change stays changed when you leave and come back.
 - `src/life`: the food web, the villagers' days, and their animation rigs.
 - `src/player`: the magus, the robe (a cloth simulation) and the tools.
 - `src/audio.js`: every sound is synthesised.
-- `assets`: models and textures. All of them are made by the scripts in `tools/blender`, which sculpt, unwrap and bake in [Blender](https://www.blender.org) running as a Python module (`pip install bpy`).
+- `assets`: the land, made by `tools/land` (relief, erosion, rivers, trails, forests), and the models and textures, made by the scripts in `tools/blender`, which sculpt, unwrap and bake in [Blender](https://www.blender.org) running as a Python module (`pip install bpy`).
 
 **About the ray tracing.** Browsers cannot use a graphics card's ray tracing hardware, so the rays here are marched in shaders: bounce light and reflections against the depth buffer, long reflections against the terrain, and clouds and light shafts through volumes. What is off screen is approximated from the terrain and sky. High and Ultra march more finely, draw with more pixels and paint fuller grass, clouds and leaves; Ultra is built to hold 30 frames a second on a flagship phone. Auto lowers resolution first, then quality, to stay smooth.
 
@@ -73,7 +76,7 @@ npm i --no-save playwright && npx playwright install chromium
 npm test
 ```
 
-This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life.
+This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. `npm test -- valley` or `npm test -- wide` runs one of them.
 
 ## Credits
 
