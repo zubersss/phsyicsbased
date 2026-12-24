@@ -1,5 +1,5 @@
 // Rigid bodies. Rapier solves contacts; this layer adds what the powers need: per-object time scale,
-// wind drag and gravity fields, buoyancy, slicing, breaking, portals and a rewindable history.
+// wind drag and gravity fields, buoyancy, slicing, breaking and a rewindable history.
 import * as THREE from 'three';
 import RAPIER from '../../vendor/rapier.js';
 import { V3, clamp, rand } from '../core/util.js';
@@ -48,7 +48,7 @@ export class Body {
 
 export class Physics {
   async init(terrain, clock, fields) {
-    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0; this.portals = null;
+    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
     const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
     const h = new Float32Array(N * N); for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) h[x * N + z] = terrain.h[z * N + x];
     this.ground = w.createCollider(RAPIER.ColliderDesc.heightfield(N - 1, N - 1, h, { x: WORLD, y: 1, z: WORLD }).setFriction(0.95));
@@ -87,7 +87,7 @@ export class Physics {
       const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length())); } }
       // a breeze must not keep a resting crate awake for ever
       if (!calm || b.inWater || b.v.lengthSq() > 0.03) b.rb.applyImpulse({ x: _f.x * H, y: _f.y * H, z: _f.z * H }, !calm || b.inWater); if (b.burning) this.burn(b, H, sim);
-      if (this.portals) this.portals.passBody(b); b.think?.(b, H);
+      b.think?.(b, H);
     }
   }
   burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }

@@ -1,4 +1,4 @@
-// Spell effects: lightning, shells, glyph discs, tornado funnels, portal surfaces and the lens around a
+// Spell effects: lightning, shells, glyph discs, tornado funnels and the lens around a
 // black hole. Everything is instanced and lives in the forward pass, on top of the lit world.
 import * as THREE from 'three';
 import { V3, TAU, clamp, lerp, smooth, rand } from '../core/util.js';
@@ -6,11 +6,10 @@ import { V3, TAU, clamp, lerp, smooth, rand } from '../core/util.js';
 export const SHELL = { STASIS: 0, ZEROG: 1, HOLE: 2, AURA: 3 };
 export const DISC = { CLOCK: 0, SHOCK: 1, RIM: 2, ACCRETION: 3, CRESCENT: 4, TARGET: 5, SEAL: 6 };
 const dyn = (g, n, cap, s) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * s), s).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
-const FLIP = new THREE.Matrix4().makeRotationY(Math.PI);
 
 export class Magic {
   constructor(sim) {
-    this.sim = sim; const R = this.R = sim.R; this.bolts = []; this.discs = []; this.shells = []; this.funnels = []; this.portals = [null, null]; this.shake = 0; this.wave = null; this.lens = [];
+    this.sim = sim; const R = this.R = sim.R; this.bolts = []; this.discs = []; this.shells = []; this.funnels = []; this.shake = 0; this.wave = null; this.lens = [];
     // --- ribbons: lightning, tethers, slash trails
     { const cap = this.capR = 1500, g = this.gR = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.rA = dyn(g, 'iA', cap, 4); this.rB = dyn(g, 'iB', cap, 4); this.rC = dyn(g, 'iC', cap, 4); g.instanceCount = 0;
       const m = R.fx({ name: 'ribbon', blend: 'add', attrs: 'in vec4 iA,iB,iC;', vary: 'V vec2 vQ; V vec4 vC;', vert: 'vec3 a=iA.xyz,b=iB.xyz,p=mix(a,b,position.x),d=normalize(b-a+1e-5),s=normalize(cross(d,p-uCam)); float w=mix(iA.w,iB.w,position.x); w=max(w,distance(p,uCam)*.0011*step(.0001,w)); wpos=p+s*position.y*w*3.5+d*(position.x-.5)*w*.6; vQ=position.xy; vC=iC;', frag: 'float r=abs(vQ.y); float core=smoothstep(.30,.14,r), hal=exp(-r*r*5.)-.0067; o=vec4((core*vec3(1.,1.,1.)*3.4+vC.rgb*hal*1.6)*vC.a,0.);' }); this.meshR = R.addFx(g, m, { order: 30 }); }
@@ -19,7 +18,7 @@ export class Magic {
       const m = R.fx({
         name: 'shell', soft: false, attrs: 'in vec4 iA,iB;', vary: 'V vec3 vN; V vec3 vL; V vec4 vT; V float vR;', vert: 'wpos=iA.xyz+position*iA.w; vN=position; vL=position; vT=iB; vR=iA.w;',
         frag: /* glsl */`
-          if(dot(vec4(vW,1.),uClip)<0.) discard; int ty=int(vT.x+.5); float k=vT.y, ag=vT.z; vec3 n=normalize(vN), v=normalize(uCam-vW); float inside=step(distance(uCam,vW-n*vR),vR); float f=abs(dot(n,v)), rim=pow(1.-f,3.); bool hid=vZ>sz; float touch=smoothstep(.55,0.,abs(sz-vZ))*step(vZ-.6,sz);
+          int ty=int(vT.x+.5); float k=vT.y, ag=vT.z; vec3 n=normalize(vN), v=normalize(uCam-vW); float inside=step(distance(uCam,vW-n*vR),vR); float f=abs(dot(n,v)), rim=pow(1.-f,3.); bool hid=vZ>sz; float touch=smoothstep(.55,0.,abs(sz-vZ))*step(vZ-.6,sz);
           if(ty==2){ if(hid) discard; o=vec4(vec3(.5,.35,1.)*pow(1.-f,6.)*3.*k,1.)*smoothstep(0.,.15,k); return; }
           if(hid&&touch<.01) discard; float lat=vL.y, lon=atan(vL.z,vL.x);
           if(ty==0){ // stasis: a brass clockwork cage of light
@@ -50,8 +49,6 @@ export class Magic {
         name: 'funnel', attrs: 'in vec4 iA,iB,iC;', vary: 'V vec2 vQ; V float vK; V vec3 vC; V float vF; V float vG;', vert: 'float h=position.y+.5, H=iB.x, r=iA.w*(.16+.84*pow(h,1.25))*(1.+.07*sin(h*9.-uTime*4.)); float ph=uTime*1.1+h*3.; vec3 c=iA.xyz+vec3(sin(ph),0.,cos(ph*.83))*h*iA.w*.35+vec3(iB.z,0.,iB.w)*h*h*3.; wpos=c+vec3(position.x*r,h*H,position.z*r); vQ=vec2(uv.x,h); vK=iB.y; vC=iC.rgb; vG=iC.a; vec3 n=normalize(vec3(position.x,-.3,position.z)); vF=abs(dot(n,normalize(uCam-wpos)));',
         frag: 'float a=vQ.x*6.2832; float n=vnoise(vec2(vQ.x*8.+uTime*2.6-vQ.y*3.,vQ.y*7.-uTime*1.1))*.6+vnoise(vec2(vQ.x*24.+uTime*4.4-vQ.y*7.,vQ.y*15.-uTime*1.7))*.4; n=mix(n,vnoise(vec2((1.-vQ.x)*8.+uTime*2.6-vQ.y*3.,vQ.y*7.)),smoothstep(.93,1.,vQ.x)); float d=smoothstep(.20,.60,n)*smoothstep(0.,.04,vQ.y)*smoothstep(1.,.66,vQ.y)*vK*mix(.5,1.,smoothstep(0.,.5,vF))*sat((sz-vZ)*.6); vec3 lit=vC*mix(.42,1.,n*n*1.4)*(uAmbSky*1.0+uKeyCol*.22*(.35+.65*n)+uFlash); vec3 c=mix(lit,vC*(1.2+2.6*n*n),vG); vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a*(1.-vG)); float al=min(.94,d*.86)*(1.-f.a*.45); o=vec4(c*al,al*(1.-vG*.8));',
       }); this.meshF = R.addFx(g, m, { order: 22 }); }
-    // --- portal surfaces
-    this.pMeshes = [0, 1].map(i => { const g = new THREE.CircleGeometry(1, 48), mat = new THREE.Matrix4(), m = R.fx({ name: 'portal', blend: 'premul', uniforms: { tP: { value: null }, uK: { value: 0 }, uSeen: { value: 0 }, uHue: { value: i ? V3(1, 0.62, 0.22) : V3(0.6, 0.3, 1) } }, uni: 'uniform sampler2D tP; uniform float uK,uSeen; uniform vec3 uHue;', vary: 'V vec2 vQ;', vert: 'wpos=(modelMatrix*vec4(position,1.)).xyz; vQ=position.xy;', frag: 'float r=length(vQ), a=atan(vQ.y,vQ.x); float w=vnoise(vec2(a*2.+uTime,r*5.-uTime*.8)); vec2 s=suv+normalize(vQ+1e-4)*smoothstep(.72,1.,r)*(.012+.02*w); vec3 c=mix(uHue*.05*(.4+w)+uHue*uHue*pow(r,4.)*.6,texture(tP,s).rgb,uSeen); c+=uHue*smoothstep(.78,1.,r)*(.35+w)*.9; o=vec4(c,1.)*smoothstep(1.,.985,r)*step(.02,uK);' }); const mesh = R.addFx(g, m, { order: 25, matrix: mat }); mesh.visible = false; return { mesh, mat, m }; }); this.vcam = [0, 1].map(() => new THREE.PerspectiveCamera(58, 1, 0.12, 2600));
   }
   /** A clean straight ray that fades: the Riftblade's reach. */
   ribbonShot(a, b, col, w = 0.12) { this.bolt(a, b, { w, col, life: 0.32, branches: 0, jag: 0.004, flick: false }); }
@@ -69,25 +66,6 @@ export class Magic {
   /** A ripple across the whole picture, centred on a point in the world. */
   ripple(p, k = 0.03, sp = 1.6) { this.wave = { p: p.clone(), r: 0.02, k, sp }; }
 
-  // --- portals --------------------------------------------------------------------------------------
-  setPortal(i, p, n, up) {
-    const x = V3().crossVectors(up, n).normalize(), y = V3().crossVectors(n, x).normalize(), M = new THREE.Matrix4().makeBasis(x, y, n).setPosition(p); const P = this.portals[i] = { p: p.clone(), n: n.clone(), up: y, M, inv: M.clone().invert(), k: 0, R: 1.45, born: this.sim.time }; this.link(); return P;
-  }
-  link() { const [a, b] = this.portals, u = this.sim.fx.portalU; if (a && b) { a.to = new THREE.Matrix4().copy(b.M).multiply(FLIP).multiply(a.inv); b.to = new THREE.Matrix4().copy(a.M).multiply(FLIP).multiply(b.inv); a.out = b; b.out = a; u.uPn.value = 2;[a, b].forEach((P, i) => { u.uPa.value[i].set(P.p.x, P.p.y, P.p.z, P.R); u.uPm.value[i].copy(P.to); u.uPnm.value[i].copy(P.n); }); this.sim.phys.portals = this; } else { u.uPn.value = 0; this.sim.phys.portals = null; if (a) a.out = null; if (b) b.out = null; } }
-  closePortals() { this.portals = [null, null]; this.link(); }
-  /** If something at p moving with v is entering a portal, return that portal. */
-  entering(p, v, size = 0.3) { if (!this.portals[0]?.out) return null; for (const P of this.portals) { const d = V3().subVectors(p, P.p), s = d.dot(P.n); if (s > 0.12 + size || s < -1.2) continue; if (v.dot(P.n) > -0.05) continue; if (d.addScaledVector(P.n, -s).length() < P.R * 0.92) return P; } return null; }
-  through(P, p, v, q) { const o = P.out, np = p.clone().applyMatrix4(P.to), s = V3().subVectors(np, o.p).dot(o.n); if (s < 0.45) np.addScaledVector(o.n, 0.45 - s); const nv = v.clone().transformDirection(P.to).multiplyScalar(v.length()); if (nv.dot(o.n) < 1.5) nv.addScaledVector(o.n, 1.5 - nv.dot(o.n)); return { p: np, v: nv, q: q && q.clone().premultiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(P.to))) }; }
-  passBody(b) { if (b.fixed || b.held || (b.pcd || 0) > this.sim.time) return; const P = this.entering(b.p, b.v, Math.min(0.9, Math.cbrt(b.vol) * 0.6 + 0.1)); if (!P) return; const t = this.through(P, b.p, b.v, b.q); b.teleport(t.p, t.q, t.v); b.pcd = this.sim.time + 0.35; this.zip(P); this.sim.note('courier'); }
-  zip(P) { for (const s of [P, P.out]) this.sim.fx.burst(9, s.p, 16, { r: 0.9, speed: 2.5, life: 0.7, size: 0.045 }); this.sim.audio?.at('portal', P.p, 0.7); }
-  portalViews() {
-    const R = this.R; this.pMeshes.forEach((m, i) => { m.mesh.visible = false; m.m.uniforms.uSeen.value = 0; }); const [a, b] = this.portals; const views = [];
-    this.portals.forEach((P, i) => { if (!P) return; P.k = Math.min(1, P.k + 0.08); const m = this.pMeshes[i], s = smooth(0, 1, P.k) * P.R; m.mat.copy(P.M).scale(V3(s, s * 1.08, 1)); m.m.uniforms.uK.value = P.k; });
-    if (a?.out) this.portals.forEach((P, i) => { const e = R.cam.position, d = V3().subVectors(e, P.p), front = d.dot(P.n); if (front < 0.02 || d.length() > 90) return; const f = V3().subVectors(P.p, e).normalize(); if (f.dot(R.cam.getWorldDirection(V3())) < 0.35 && d.length() > 4) return; views.push([i, P]); });
-    if (R.qname === 'low' && views.length > 1) views.splice(R.frame & 1, 1);
-    for (const [i, P] of views) { const c = this.vcam[i]; c.matrixWorldAutoUpdate = false; c.matrixAutoUpdate = false; c.matrixWorld.multiplyMatrices(P.to, R.cam.matrixWorld); c.matrixWorldInverse.copy(c.matrixWorld).invert(); c.position.setFromMatrixPosition(c.matrixWorld); const o = P.out, clip = new THREE.Vector4(o.n.x, o.n.y, o.n.z, -o.n.dot(o.p) - 0.02), hold = this.meshS.visible; this.pMeshes[i].tex = R.renderPortal(i, c, clip); this.meshS.visible = hold; }
-    for (const [i, P] of [[0, a], [1, b]]) if (P) { const m = this.pMeshes[i]; m.mesh.visible = true; if (m.tex && P.out) { m.m.uniforms.tP.value = m.tex; m.m.uniforms.uSeen.value = P.k; } }
-  }
   // --- per frame ------------------------------------------------------------------------------------
   update(dt) {
     const S = this.sim, R = this.R, cam = R.cam; let n = 0; const A = this.rA.array, B = this.rB.array, C = this.rC.array;
@@ -97,7 +75,7 @@ export class Magic {
     const x = V3(), y = V3(), put = (a, i, X, Y, Z, W) => { const o = i * 4; a.array[o] = X; a.array[o + 1] = Y; a.array[o + 2] = Z; a.array[o + 3] = W; }; let d = 0;
     const drawDisc = (D, k, ag) => { if (d >= this.capD) return; const nr = D.n; x.copy(D.up || (Math.abs(nr.y) > 0.9 ? V3(0, 0, 1) : V3(0, 1, 0))); x.cross(nr).normalize(); y.crossVectors(nr, x); const c = Math.cos(D.roll), s = Math.sin(D.roll), X = x.clone().multiplyScalar(c).addScaledVector(y, s), Y = y.clone().multiplyScalar(c).addScaledVector(x, -s); put(this.diA, d, D.p.x, D.p.y, D.p.z, D.size); put(this.diB, d, X.x, X.y, X.z, D.type); put(this.diC, d, Y.x, Y.y, Y.z, k); put(this.diD, d, D.col.x, D.col.y, D.col.z, ag); d++; };
     for (const D of this.discs) { D.age += dt; D.roll += D.spin * dt; D.size += D.grow * dt; if (D.v) D.p.addScaledVector(D.v, dt); D.onStep?.(D, dt); if (D.age > D.life) D.dead = true; const k = D.k * clamp(D.age / 0.08) * (D.life === Infinity ? 1 : clamp((D.life - D.age) / D.fade)); drawDisc(D, k, D.type === DISC.SHOCK ? D.age / D.life : D.turn ?? D.age); } this.discs = this.discs.filter(D => !D.dead);
-    this.portals.forEach((P, i) => { if (P) { drawDisc({ type: DISC.RIM, p: P.p.clone().addScaledVector(P.n, 0.02), n: P.n, up: P.up, size: P.R * 1.28 * smooth(0, 1, P.k), col: i ? V3(1, 0.6, 0.2) : V3(0.6, 0.3, 1), roll: 0 }, 1, S.time + i * 9); R.light(P.p.clone().addScaledVector(P.n, 0.7), 7, ...(i ? [3.4, 1.9, 0.6] : [1.7, 0.8, 3.6])); } }); this.gD.instanceCount = d; for (const a of [this.diA, this.diB, this.diC, this.diD]) a.needsUpdate = true; this.meshD.visible = d > 0;
+    this.gD.instanceCount = d; for (const a of [this.diA, this.diB, this.diC, this.diD]) a.needsUpdate = true; this.meshD.visible = d > 0;
     // shells and lenses
     let s = 0, l = 0; const pv = V3(); const lens = this.R.u.uLens.value; for (const q of lens) q.set(0, 0, 0, 0); cam.updateMatrixWorld(true); const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorld.clone().invert());
     for (const q of this.shells) { q.age += dt; if (q.field) { q.p.copy(q.field.p); q.k = q.field.k; if (q.field.dead) q.dead = true; } if (q.age > q.life) q.dead = true; if (q.dead || s >= this.capS) continue; const r = q.r * (q.pop ? smooth(0, q.pop, q.age) : 1); put(this.sA, s, q.p.x, q.p.y, q.p.z, r); put(this.sB, s, q.type, q.k, q.age, 0); s++; if (q.type === SHELL.HOLE && l < 3) { pv.copy(q.p); const dist = pv.distanceTo(cam.position); pv.applyMatrix4(vp); if (pv.z < 1 && Math.abs(pv.x) < 1.6 && Math.abs(pv.y) < 1.6) lens[l++].set(pv.x * 0.5 + 0.5, pv.y * 0.5 + 0.5, r * q.k / (dist * Math.tan(cam.fov * Math.PI / 360) * 2), q.k); } } this.shells = this.shells.filter(q => !q.dead); this.gS.instanceCount = s; this.sA.needsUpdate = this.sB.needsUpdate = true; this.meshS.visible = s > 0;

@@ -207,7 +207,8 @@ export class TerrainMesh {
         Ground g=groundAt(vW,n,land,texture(tBiome,wuv(vW.xz)),texture(tState,vW.xz/WORLD+.5),.35+.65*det);
         vec3 b=texture(tStroke,vW.xz*.21).gba*2.-1.; vec3 b2=texture(tStroke,vec2((vW.x+vW.z)*.035,vW.y*.16)).gba*2.-1.;
         float cl=smoothstep(.80,.6,n.y);
-        N=normalize(n+vec3(b.x,0,b.y)*.34*det*g.bump*(1.-cl)+(vec3(b2.x,b2.y,-b2.x))*.5*cl);
+        N=normalize(n+vec3(b.x,0,b.y)*.30*det*g.bump*(1.-cl)+(vec3(b2.x,b2.y,-b2.x))*.28*cl);
+        { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*smoothstep(420.,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         albedo=g.c; gloss=g.gloss; emis=g.emis; ao=1.;`,
     });
     this.lods = [32, 16, 8].map(seg => {

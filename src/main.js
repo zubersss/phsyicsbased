@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { V3, clamp, lerp, damp, rand, smooth, nextTask, TAU } from './core/util.js';
 import { Fields, F } from './physics/fields.js';
 import { Renderer, QUALITY } from './render/pipeline.js';
-import { strokeTexture, leafAtlas } from './render/textures.js';
+import { strokeTexture, leafAtlas, noiseTable } from './render/textures.js';
 import { Particles, Rain, PT } from './render/particles.js';
 import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
 import { Vegetation } from './world/vegetation.js';
@@ -40,7 +40,7 @@ class Game {
     this.terrain.isIce = (x, z) => Math.hypot(x - TARN.x, z - TARN.z) < TARN.r + 12 && this.terrain.waterLevel(x, z) > -50;
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
-    let atlas; await step(0.36, 'Mixing paint', () => { shared.uniforms.tStroke = { value: strokeTexture() }; atlas = leafAtlas(); });
+    let atlas; await step(0.36, 'Mixing paint', () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; atlas = leafAtlas(); });
     await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('paint', 1); });
     const R = this.R;
     await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
@@ -59,7 +59,7 @@ class Game {
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
-  resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.5)); }
+  resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, devicePixelRatio || 1); }
   setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; this.dirty = 3; }
 
   loop(t) {
@@ -84,7 +84,7 @@ class Game {
     this.fx.tick(dt * clock.rate); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
   }
-  render() { this.R.render(() => this.magic.portalViews()); this.R.lights.length = 0; }
+  render() { this.R.actor.p.copy(this.player.p); this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
   pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0); } }
   lamps() { const R = this.R; for (const b of this.phys.list) if (b.lamp && b.enabled) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); if (b.p.distanceToSquared(this.focus) < 4900) R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }

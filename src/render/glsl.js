@@ -7,11 +7,10 @@ float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
-float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
-float vnoise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+// value noise, read from a table: one filtered fetch instead of four hashes, which phones feel most
+uniform sampler2D tNoise;
+float vnoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(tNoise,(i+f+.5)/256.,0.).r;}
+float vnoise3(vec3 p){vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);vec2 q=textureLod(tNoise,(i.xy+vec2(37.,17.)*i.z+f.xy+.5)/256.,0.).rg;return mix(q.x,q.y,f.z);}
 float fbm2(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vnoise(p);p=p*2.03+17.;a*=.5;}return s/.9375;}
 // rounded stones packed edge to edge: x tone per stone, y height, zw slope
 vec4 pebbles(vec2 p){ vec2 i=floor(p),f=fract(p); float a=9.,b=9.; vec2 id=i,to=vec2(0); for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ vec2 g=vec2(x,y),o=h22(i+g)*.7+.15; vec2 d=g+o-f; float q=dot(d,d); if(q<a){b=a;a=q;id=i+g;to=d;}else if(q<b)b=q; } float e=sqrt(b)-sqrt(a); return vec4(h21(id),smoothstep(0.,.42,e),-to*smoothstep(.5,.0,e)); }
@@ -41,9 +40,9 @@ ${FIELDS_GLSL}
 
 /** What the ground looks like. Grass samples this at its root so blades melt into the painting. */
 export const GROUND = /* glsl */`
-struct Ground{vec3 c;float gloss;float emis;float grass;float bump;};
+struct Ground{vec3 c;float gloss;float emis;float grass;float bump;float h;};
 Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
-  Ground g; g.gloss=0.; g.emis=0.; g.bump=1.;
+  Ground g; g.gloss=0.; g.emis=0.; g.bump=1.; g.h=0.;
   vec4 s1=texture(tStroke,p.xz*.21), s2=texture(tStroke,p.zx*.043+.3), s3=texture(tStroke,p.xz*.0097);
   float t=mix(.5,s1.r,detail), m=s2.r, M=smoothstep(.3,.7,s3.r*.6+vnoise(p.xz*.021)*.5);
   float spr=smoothstep(SPR.z+4.,SPR.z-10.,distance(p.xz,SPR.xy)), plain=smoothstep(66.,126.,p.z)*bio.y;
@@ -68,12 +67,14 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   float crk=smoothstep(.05,.0,abs(vnoise(vec2(cu*.34+p.y*.03,sy*.06))-.5))+.7*smoothstep(.045,.0,abs(face-.5))*step(.35,fold)+.5*smoothstep(.09,.0,abs(fract(sy*.42)-.5))*smoothstep(.45,.7,fold);
   float shade=.78+.42*smoothstep(.36,.64,face)*(.55+.45*fold);
   vec3 rf=mix(S(80.,74.,80.),S(168.,156.,150.),b3*.7+.3*fold);
-  vec3 rc=mix(mix(S(160.,72.,44.),S(228.,138.,80.),b2),mix(S(214.,122.,74.),S(242.,188.,130.),b2),smoothstep(.40,.62,bed+(fold-.5)*.22)); rc=mix(rc,mix(S(112.,58.,58.),S(170.,94.,78.),b2),smoothstep(.42,.28,bed)*.85); rc*=1.-.30*smoothstep(.62,.80,vnoise(vec2(sy*1.15,9.5+cu*.012)));
+  vec3 rc=mix(mix(S(150.,78.,54.),S(214.,142.,98.),b2),mix(S(202.,132.,92.),S(238.,200.,156.),b2),smoothstep(.40,.62,bed+(fold-.5)*.22)); rc=mix(rc,mix(S(112.,58.,58.),S(170.,94.,78.),b2),smoothstep(.42,.28,bed)*.85); rc*=1.-.30*smoothstep(.62,.80,vnoise(vec2(sy*1.15,9.5+cu*.012)));
   rc=mix(rc,mix(S(104.,82.,72.),S(206.,170.,130.),b3*.7+.3*fold),smoothstep(225.,285.,p.x)*plain*.85);
   float ms=smoothstep(.40,.60,vnoise(p.xz*.13+p.y*.045)*.55+.45*vnoise(vec2(cu*.7,p.y*.13))+.35*(b3-.5));
   vec3 rb=mix(mix(S(70.,64.,58.),S(170.,148.,120.),b3*.65+.35*fold),mix(S(34.,58.,30.),S(104.,126.,54.),b3*.6+.4*fold),ms*.9);
   float gul=smoothstep(.52,.64,vnoise(vec2(cu*.17+p.y*.13,p.y*.06-cu*.03))+(n.y-.45)*.55+.28*(b3-.5));
   vec3 rw=mix(mix(S(60.,72.,102.),S(146.,160.,188.),b3*.6+.4*fold),S(222.,232.,246.),gul);
+  // relief, in metres: ledges, slabs and cracks on the faces, turf and grit on the flat
+  g.h=mix((t-.5)*.014+(m-.5)*.012,(face*.55+fold*.22+b3*.10+smoothstep(.36,.62,bed)*.5*bio.y+thin*.16*bio.y)*(1.-.75*gul*bio.w)-crk*.16,cl);
   g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.55*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl;
   // paths, with leaf litter drifting across them in the forest
   float pd=land.b+(s1.r-.5)*1.1+(m-.5)*1.4, pa=smoothstep(1.75,.9,pd);

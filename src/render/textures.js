@@ -85,3 +85,9 @@ export function volumeNoise(n = 40) {
   const t = new THREE.Data3DTexture(d, n, n, n); t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
   return t;
 }
+
+/** 256 x 256 random lattice for value noise. G is R shifted by one slice, so the same table does 3D. */
+export function noiseTable() {
+  const n = 256, r = rng(1337), v = Float32Array.from({ length: n * n }, () => r()), d = new Uint16Array(n * n * 2); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = (y * n + x) * 2; d[i] = THREE.DataUtils.toHalfFloat(v[y * n + x]); d[i + 1] = THREE.DataUtils.toHalfFloat(v[((y + 17) % n) * n + (x + 37) % n]); }
+  const t = new THREE.DataTexture(d, n, n, THREE.RGFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}

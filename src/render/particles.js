@@ -1,5 +1,5 @@
 // GPU particles. Positions and velocities live in float textures and are integrated in a shader that reads
-// the same force fields as everything else, collides with the terrain and water, and passes through portals.
+// the same force fields as everything else and collides with the terrain and water.
 import * as THREE from 'three';
 import { COMMON } from './glsl.js';
 import { rand, V3, TAU } from '../core/util.js';
@@ -12,13 +12,13 @@ export class Particles {
   constructor(R, atlas) {
     this.R = R; this.atlas = atlas; this.head = 0; this.n = 0; this.alloc();
     const e = this.eg = new THREE.BufferGeometry(), at = (n, s) => { const a = new THREE.BufferAttribute(new Float32Array(MAXE * s), s).setUsage(THREE.DynamicDrawUsage); e.setAttribute(n, a); return a.array; }; this.aI = at('aI', 1); this.aP = at('aP', 4); this.aV = at('aV', 4); this.aM = at('aM', 4); e.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXE * 3), 3)); e.setDrawRange(0, 0);
-    this.uS = { value: this.S }; this.portalU = { uPn: { value: 0 }, uPa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uPm: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uPnm: { value: [V3(), V3()] } };
+    this.uS = { value: this.S };
     this.emitMat = new THREE.ShaderMaterial({ name: 'emit', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { uS: this.uS }, vertexShader: 'in float aI; in vec4 aP,aV,aM; uniform float uS; out vec4 a,b,c; void main(){ a=aP;b=aV;c=aM; vec2 q=vec2(mod(aI,uS),floor(aI/uS))+.5; gl_Position=vec4(q/uS*2.-1.,0,1); gl_PointSize=1.; }', fragmentShader: 'precision highp float; in vec4 a,b,c; layout(location=0) out vec4 x; layout(location=1) out vec4 y; layout(location=2) out vec4 z; void main(){x=a;y=b;z=c;}' });
     this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; this.es.add(pts); this.cam = new THREE.Camera();
     // gravity, wind coupling, drag, bounce
     const K = [[1.5, 1.7, 1.7, 0], [-1.6, 2.4, 1.6, 0], [-0.9, 1.4, 1.2, 0], [9.8, 0.15, 0.3, 0.45], [0.25, 1.8, 1.8, 0], [9.8, 0.35, 0.3, 0], [1.1, 2.2, 1.9, 0], [0, 5, 4.2, 0], [0, 0.5, 1.4, 0], [0, 0.35, 1.2, 0], [0, 0.6, 0.9, 0], [0, 0.5, 1.6, 0], [9.8, 0.1, 0.2, 0.35], [-4.2, 1.5, 1.7, 0], [0.02, 1.4, 1.5, 0], [0.9, 2.1, 1.9, 0]];
     this.simMat = R.pass('particle-sim', `${COMMON}
-      uniform sampler2D t0,t1,t2; uniform float uDt,uFlood; uniform int uPn; uniform vec4 uPa[2]; uniform mat4 uPm[2]; uniform vec3 uPnm[2]; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
+      uniform sampler2D t0,t1,t2; uniform float uDt,uFlood; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
       const vec4 K[16]=vec4[16](${K.map(k => `vec4(${k.map(x => x.toFixed(3)).join(',')})`).join(',')});
       void main(){ ivec2 i=ivec2(gl_FragCoord.xy); vec4 a=texelFetch(t0,i,0); vec4 m=texelFetch(t2,i,0); o2=m; if(a.w<=0.){o0=vec4(0,-999,0,0);o1=vec4(0);return;} vec4 b=texelFetch(t1,i,0); vec3 p=a.xyz,v=b.xyz; int ty=int(b.w+.5); vec4 k=K[ty];
         float dt=uDt*timeRateAt(p), ad=abs(dt); vec4 ac=accelAt(p); vec3 w=windAt(p); float sd=m.w;
@@ -28,11 +28,9 @@ export class Particles {
         vec4 l=landAt(p.xz); float wy=l.g>-50.?l.g+uFlood:-99.; bool rest=false;
         if((ty==0||ty==15)&&p.y<l.r+.05&&p.y>l.r-.6){ rest=length(w.xz)<4.5&&w.y<2.&&ac.w>.5; if(rest){ v=vec3(0); p.y=l.r+.03; } }
         if((ty==0||ty==15)&&p.y<wy+.05){ p.y=wy+.03; if(length(w)<6.&&ac.w>.5){ rest=true; p.xz+=(vec2(texture(tNormal,wuv(p.xz)).a-.5)*4.)*vec2(1,0)*dt*.6+uWind.xz*.05*dt; } }
-        if(!rest){ v+=(vec3(0,-k.x*ac.w,0)+ac.xyz)*dt; v+=(w-v)*(1.-exp(-ad*k.y*k.z*.5)); v*=exp(-ad*k.z*.12*(ac.w<.5?2.5:1.)); vec3 q=p+v*dt;
-          for(int j=0;j<uPn;j++){ vec3 n=uPnm[j]; float d0=dot(p-uPa[j].xyz,n),d1=dot(q-uPa[j].xyz,n); if(d0*d1<0.&&length(mix(p,q,d0/(d0-d1))-uPa[j].xyz)<uPa[j].w){ q=(uPm[j]*vec4(q,1.)).xyz; v=mat3(uPm[j])*v; q+=normalize(v+1e-4)*.15; break; } }
-          p=q; float h=landAt(p.xz).r; if(p.y<h){ if(k.w>0.){ p.y=h+.02; v=reflect(v,normalize(texture(tNormal,wuv(p.xz)).xyz*2.-1.))*k.w; } else if(ty==5||ty==6){ a.w=0.; } else p.y=h+.03; }
+        if(!rest){ v+=(vec3(0,-k.x*ac.w,0)+ac.xyz)*dt; v+=(w-v)*(1.-exp(-ad*k.y*k.z*.5)); v*=exp(-ad*k.z*.12*(ac.w<.5?2.5:1.)); p+=v*dt; float h=landAt(p.xz).r; if(p.y<h){ if(k.w>0.){ p.y=h+.02; v=reflect(v,normalize(texture(tNormal,wuv(p.xz)).xyz*2.-1.))*k.w; } else if(ty==5||ty==6){ a.w=0.; } else p.y=h+.03; }
           if(p.y<wy&&(ty==3||ty==5||ty==1||ty==12||ty==13)) a.w=0.; }
-        float lf=a.w-dt*(rest?.45:1.); if(lf>m.x) lf=0.; o0=vec4(p,lf); o1=vec4(v,b.w); }`, { t0: { value: null }, t1: { value: null }, t2: { value: null }, uDt: { value: 0 }, ...this.portalU });
+        float lf=a.w-dt*(rest?.45:1.); if(lf>m.x) lf=0.; o0=vec4(p,lf); o1=vec4(v,b.w); }`, { t0: { value: null }, t1: { value: null }, t2: { value: null }, uDt: { value: 0 } });
     this.buildDraw();
   }
   alloc() {
