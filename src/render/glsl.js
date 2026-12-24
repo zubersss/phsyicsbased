@@ -59,15 +59,16 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   // Mossmere: black peat, moss and fern light
   vec3 bu=mix(S(38.,44.,28.),S(82.,82.,44.),t); bu=mix(bu,mix(S(48.,84.,34.),S(116.,146.,58.),t),smoothstep(.28,.62,M)*.9); bu=mix(bu,mix(S(92.,66.,40.),S(150.,112.,66.),t),smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.55);
   // Moonveil: wind-packed snow
-  vec3 fr=mix(S(186.,206.,232.),S(240.,246.,252.),t*.6+M*.4);
+  float dr=vnoise(vec2(p.x*.045+p.z*.11,p.z*.02-p.x*.012)+vnoise(p.xz*.03)*1.6), rib=vnoise(vec2(p.x*.16+p.z*.42,p.z*.07-p.x*.05)+dr*2.);
+  vec3 fr=mix(S(150.,176.,214.),S(232.,239.,247.),sat(t*.35+M*.25+smoothstep(.25,.7,dr)*.35+smoothstep(.3,.7,rib)*.25));
   g.c=fo*bio.x+ca*bio.y+bu*bio.z+fr*bio.w;
   g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12; g.snow=bio.w;
   g.m.x=bio.x*max(lit*.9,smoothstep(.40,.62,vnoise(p.xz*.055+3.))*.75*(1.-M*.6))+bio.z*smoothstep(.62,.8,vnoise(p.xz*.09+9.))*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
   // cliffs
-  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1);
+  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+bio.w*(vnoise(p.xz*.10+p.y*.05)*.6+vnoise(p.xz*.31)*.4-.52)*.42);
   float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
   // broken faces: slanted planes that catch or lose the light, never level courses of brick
-  float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, face=vnoise(vec2(cu*.13+p.y*.07,p.y*.075-cu*.035)+vnoise(p.xz*.05)*2.), fold=vnoise(vec2(cu*.31-p.y*.05,p.y*.12+cu*.05));
+  float b3=texture(tStroke,vec2(cu*.05+p.y*.034,p.y*.052-cu*.021)).r, wrp=vnoise(p.xz*.05)*2., face=vnoise3(vec3(p.x*.13+p.y*.05+wrp,p.y*.075,p.z*.13-p.y*.05+wrp)), fold=vnoise3(vec3(p.x*.31-p.y*.04,p.y*.12,p.z*.31+p.y*.03+5.));
   float crk=smoothstep(.05,.0,abs(vnoise(vec2(cu*.34+p.y*.03,sy*.06))-.5))+.7*smoothstep(.045,.0,abs(face-.5))*step(.35,fold)+.5*smoothstep(.09,.0,abs(fract(sy*.42)-.5))*smoothstep(.45,.7,fold);
   float shade=.78+.42*smoothstep(.36,.64,face)*(.55+.45*fold);
   vec3 rf=mix(S(80.,74.,80.),S(168.,156.,150.),b3*.7+.3*fold);
@@ -75,8 +76,8 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   rc=mix(rc,mix(S(104.,82.,72.),S(206.,170.,130.),b3*.7+.3*fold),smoothstep(225.,285.,p.x)*plain*.85);
   float ms=smoothstep(.40,.60,vnoise(p.xz*.13+p.y*.045)*.55+.45*vnoise(vec2(cu*.7,p.y*.13))+.35*(b3-.5));
   vec3 rb=mix(mix(S(70.,64.,58.),S(170.,148.,120.),b3*.65+.35*fold),mix(S(34.,58.,30.),S(104.,126.,54.),b3*.6+.4*fold),ms*.9);
-  float gul=smoothstep(.52,.64,vnoise(vec2(cu*.17+p.y*.13,p.y*.06-cu*.03))+(n.y-.45)*.55+.28*(b3-.5));
-  vec3 rw=mix(mix(S(60.,72.,102.),S(146.,160.,188.),b3*.6+.4*fold),S(222.,232.,246.),gul);
+  float gul=smoothstep(.52,.64,vnoise3(vec3(p.x*.15+p.y*.10,p.y*.055,p.z*.15-p.y*.06))+(n.y-.45)*.55+.28*(t-.5));
+  vec3 rw=mix(mix(S(60.,72.,102.),S(146.,160.,188.),b3*.6+.4*fold),mix(S(168.,190.,222.),S(230.,237.,247.),sat(dr*.8+rib*.5-.15)),gul);
   // relief, in metres: ledges, slabs and cracks on the faces, turf and grit on the flat
   g.h=mix((t-.5)*.014+(m-.5)*.012,(face*.55+fold*.22+b3*.10+smoothstep(.36,.62,bed)*.5*bio.y+thin*.16*bio.y)*(1.-.75*gul*bio.w)-crk*.03,cl);
   g.c=mix(g.c,(rf*bio.x+rc*bio.y+rb*bio.z+rw*bio.w)*(1.-.16*sat(crk)*detail*(1.-gul*bio.w))*mix(shade,1.,bio.w*gul),cl); g.grass*=1.-cl; g.rock=cl; g.snow*=mix(1.,gul,cl);

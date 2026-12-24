@@ -249,7 +249,7 @@ export class TerrainMesh {
     const n = [0, 0, 0, 0, 0], half = this.size / 2;
     for (const t of this.tiles) {
       if (!frustum.intersectsBox(t.box)) continue;
-      const d = Math.max(Math.abs(cam.x - t.x - half), Math.abs(cam.z - t.z - half)) - half, l = t.dug ? d < 34 ? 3 : d < 130 ? 4 : d < 260 ? 0 : 1 : d < 45 ? 0 : d < 190 ? 1 : 2;
+      const d = Math.max(Math.abs(cam.x - t.x - half), Math.abs(cam.z - t.z - half)) - half, l = t.dug ? d < 34 ? 3 : d < 130 ? 4 : d < 260 ? 0 : 1 : d < (t.hi - t.lo > 14 ? 210 : 70) ? 0 : d < 420 ? 1 : 2;
       this.lods[l].attributes.aTile.array.set([t.x, t.z, t.dug], n[l]++ * 3);
     }
     this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
