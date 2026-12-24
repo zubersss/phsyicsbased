@@ -98,10 +98,17 @@ export class TerrainMesh {
         if(vDug>.5&&inBox(vW.xz)){ vec2 u=vW.xz/WORLD+.5; const float e=1./2048.; vec2 dg=vec2(texture(tDig,u+vec2(e,0)).r-texture(tDig,u-vec2(e,0)).r,texture(tDig,u+vec2(0,e)).r-texture(tDig,u-vec2(0,e)).r)/.78125; n=normalize(vec3(n.x-dg.x*n.y,n.y,n.z-dg.y*n.y)); }
         float dist=distance(vW,uCam), det=smoothstep(uFar2,15.,dist);
         Ground g=groundAt(vW,n,land,bi,stateAt(vW.xz),.35+.65*det);
+        // from afar a meadow is its flowers: the same drifts that stand there in full close by; and the wind runs over the grass in bands of light
+        { float fk=smoothstep(34.,75.,dist)*g.grass; if(fk>.01&&g.snow<.5){ vec2 q=vW.xz; float k=vnoise(q*.10+20.), f2=vnoise(q*.16+50.), f3=vnoise(q*.021+7.), sp=texture(tStroke,q*.34).r*.6+texture(tStroke,q.yx*.09+.4).r*.4;
+          vec3 fc=mix(f2<.5?S(255.,206.,54.):S(250.,244.,226.),f3<.5?S(226.,58.,46.):S(136.,104.,214.),smoothstep(.10,.16,abs(f3-.5))); fc=mix(fc,mix(S(255.,196.,72.),S(248.,122.,62.),f2),bi.y); fc=mix(fc,f2<.42?S(255.,214.,90.):f2<.58?S(250.,240.,250.):S(170.,120.,224.),bi.z*.8);
+          float on=smoothstep(.47,.66,k+.35*(sp-.5))*smoothstep(.40,.60,sp)*(.45+.55*smoothstep(.35,.7,vnoise(q*.03+3.)))*mix(1.,.55,bi.y); g.c=mix(g.c,fc*(.8+.4*sp),on*fk*.62);
+          g.c=mix(g.c,g.c*vec3(.60,.86,.62)+S(30.,44.,16.),bi.y*smoothstep(.46,.70,vnoise(q*.013+11.)+.3*(sp-.5))*.62*fk); // green hollows in the gold
+          float gu=vnoise(q*.035-uWindOff*.05)*.65+vnoise(q*.11-uWindOff*.12)*.35; g.c*=1.+(gu-.5)*.34*fk; } }
         float cl=smoothstep(.80,.6,n.y); N=n;
         { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(uFar2*2.3,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         // the materials that lie here, each let through where it stands higher than its neighbour
-        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
+        // from the air the eye would find the repeat of the tiles, so they are read from further off
+        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); { float hi=1.+5.*smoothstep(110.,250.,dist)*smoothstep(.2,.55,(uCam.y-vW.y)/dist); dx*=hi; dy*=hi; } float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
         if(g.rock<.98){ vec2 u2=vec2(uv.x*.809+uv.y*.588,uv.y*.809-uv.x*.588)*.62; vec2 ex=vec2(dx.x*.809+dx.y*.588,dx.y*.809-dx.x*.588)*.62, ey=vec2(dy.x*.809+dy.y*.588,dy.y*.809-dy.x*.588)*.62;
           m=matG(L_TURF,uv,dx,dy); if(bi.y>.4) m.c=mix(vec3(dot(m.c,vec3(.33))),m.c,.4);
           if(g.m.x>.02) m=over(m,matG(L_LITTER,u2*1.5,ex*1.5,ey*1.5),g.m.x);
@@ -150,7 +157,7 @@ export class TerrainMesh {
     this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
   }
   updateShadow(c, R) {
-    const fine = this.sh[c + 3], a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile, q = R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = c ? 6 : 3; let n = 0, m = 0;
+    const fine = this.sh[c + 3], a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile, q = R.lift ? R.cascades[c].at : R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = R.lift ? 9 : c ? 6 : 3; let n = 0, m = 0;
     for (let z = Math.max(0, z0 - D); z <= Math.min(TW - 1, z0 + D); z++) for (let x = Math.max(0, x0 - D); x <= Math.min(TW - 1, x0 + D); x++) { const k = z * TW + x, t = this.open.get(k), X = x * BASE - EDGE, Z = z * BASE - EDGE, B = this.b; B.min.set(X, this.lo[k] + (t ? t[0] : 0), Z); B.max.set(X + BASE, this.hi[k] + (t ? t[1] : 0), Z + BASE); if (!R.castsBox(B)) continue; if (t && fine) b.array.set([X, Z, 1, BASE], m++ * 4); else a.array.set([X, Z, t ? 1 : 0, BASE], n++ * 4); }
     this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
   }

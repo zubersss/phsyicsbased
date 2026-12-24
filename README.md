@@ -16,11 +16,13 @@ There is no build step and nothing to install. It needs a browser with WebGL 2. 
 | Look | Mouse | Drag on the right |
 | Jump, glide | `Space`, hold in the air to glide on the robe | Jump |
 | Fly, land | `T`, then `Space` to climb, `B` to sink, `Shift` for speed | Fly, then Rise |
-| Choose a tool | `1` to `6`, or `Q` and `R` | Hold the round tool button, slide to one of the six, let go |
-| Use it | Left click, right click, `F`, `G` | The four round buttons |
-| Bubble size, strength | `Z` `X` and `C` `V` | Slide up or down on the two gauges |
+| Choose a tool | `1` to `6`, or `Q` and `R` | Tap one of the six on the left |
+| Use it | Left click, right click, `F`, `G` | Tap the world where you want it, or use the buttons on the right |
+| Reach further | Hold the button | Hold the button: the longer, the wider, up to 300 metres. Soft light on the ground shows how far |
 | Talk | `E` | Tap the prompt |
 | Map, powers, hide interface, pause | `M`, `J`, `H`, `Esc` | Menu button |
+
+Each tool has its own controls on a touch screen. Wind is flicked the way it should blow. A space cut follows your swipe. Time is an hourglass on a rail, back to the left and ahead to the right. Gravity is a lever from floating to a thousand times the weight. Storm fills up as a bolt charges, and Water shows how much is in the gourd.
 
 The game takes the whole screen on the first touch, click or key, and takes it back after you leave it. Settings can turn that off. Tap a place on the map to travel there.
 
@@ -34,9 +36,9 @@ Phones run at a steady 30 frames a second, and Settings has 60 and no limit as w
 
 | Tool | On the back or belt | What it does |
 |---|---|---|
-| **Wind** | A folding war fan | Gusts that charge up until they flatten a forest, a tornado up to 300 metres across, an updraft to ride, a dome of storm wind |
-| **Storm** | A forked rod | Lightning, a charged superbolt with fifteen times the damage, clouds seeded until they rain, a dome of lightning, a calmed sky |
-| **Time** | An hourglass | A bubble up to 300 metres wide where nothing moves, rewind without a limit, the sun turned by hand, time up to 300 times faster |
+| **Wind** | A folding war fan | Gusts that charge up until they flatten a forest, a tornado up to 300 metres across, an updraft to ride, a gale that turns round you |
+| **Storm** | A forked rod | Lightning, a charged superbolt with fifteen times the damage, clouds seeded until they rain, a storm of bolts all round, a calmed sky |
+| **Time** | An hourglass | A stretch of land up to 300 metres wide where nothing moves, rewind without a limit, the sun turned by hand, time up to 300 times faster |
 | **Space** | A crescent blade | A cut through anything, the ground included, a pocket that folds up a piece of the valley, a blink of up to 500 metres, a thousand cuts at once |
 | **Gravity** | A lodestar in brass rings | Lift and throw almost anything, a short and very hungry black hole, a field up to 300 metres wide with its own weight from none to a thousand times, a meteor |
 | **Water** | A gourd | A whip, a jet that breaks walls, water drawn from rivers, floods, snow and clouds, a mass of it that follows your aim, a wave that crosses the valley |

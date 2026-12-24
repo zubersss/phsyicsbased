@@ -73,7 +73,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   vec3 fo=vec3(0),ca=vec3(0),bu=vec3(0),fr=vec3(0); float lit=0.,dr=0.,rib=0.,bus=0.;
   if(bio.x>.003){ // Amberwood: moss, meadow light and fallen leaves
     fo=mix(S(40.,60.,30.),S(84.,102.,42.),t); fo=mix(fo,mix(S(92.,102.,40.),S(150.,148.,58.),t),M*.7);
-    lit=smoothstep(.62,.8,vnoise(p.xz*.13)+.25*(t-.5)); fo=mix(fo,mix(S(140.,70.,34.),S(214.,124.,48.),t),lit*.6);
+    lit=smoothstep(.62,.8,vnoise(p.xz*.13)+.30*(s1.r-.5)+.34*(s2.r-.5)); fo=mix(fo,mix(S(140.,70.,34.),S(214.,124.,48.),t),lit*.6);
     float dell=smoothstep(17.,5.,land.a)*bio.x; fo=mix(fo,mix(mix(S(58.,74.,26.),S(138.,146.,50.),t),mix(S(78.,54.,38.),S(140.,102.,70.),t),smoothstep(.55,.75,m)*.7),dell*.7); }
   if(bio.y>.003){ // Emberstone: rust soil under golden grass, all gold on the plains
     ca=mix(S(150.,78.,42.),S(206.,122.,66.),t); ca=mix(ca,mix(S(158.,128.,66.),S(214.,182.,112.),t),smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M)*.85);
@@ -85,7 +85,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
     fr=mix(S(150.,176.,214.),S(232.,239.,247.),sat(t*.35+M*.25+smoothstep(.25,.7,dr)*.35+smoothstep(.3,.7,rib)*.25)); }
   g.c=fo*bio.x+ca*bio.y+bu*bio.z+fr*bio.w;
   g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12; g.snow=bio.w;
-  g.m.x=(bio.x>.003?bio.x*max(lit*.9,smoothstep(.40,.62,vnoise(p.xz*.055+3.))*.75*(1.-M*.6)):0.)+bio.z*bus*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
+  g.m.x=(bio.x>.003?bio.x*max(lit*.9,smoothstep(.42,.60,vnoise(p.xz*.055+3.)+.34*(s1.r-.5)+.42*(s2.r-.5))*.75*(1.-M*.6)):0.)+bio.z*bus*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
   // cliffs
   float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+(bio.w>.003?bio.w*(vnoise(p.xz*.10+p.y*.05)*.6+vnoise(p.xz*.31)*.4-.52)*.42:0.));
   g.h=(t-.5)*.014+(m-.5)*.012;
@@ -158,7 +158,7 @@ vec4 fogAt(vec3 p){
   vec3 v=p-uCam; float d=length(v); vec3 dir=v/max(d,.001);
   // the air is thick near the ground and thin above it: what counts is how much of it lies between
   float a=max(uCam.y-uFogP.y,0.)*uFogP.z, b=max(p.y-uFogP.y,0.)*uFogP.z, m=abs(b-a)<.01?exp(-a):(exp(-a)-exp(-b))/(b-a);
-  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m)*1.06,1.38)))*uFogP.w; // clear for the first two hundred metres, thick beyond the first thousand
+  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m)*1.06,1.38)))*uFogP.w*(1.-.62*smoothstep(50.,220.,uCam.y-p.y)*smoothstep(-.02,-.42,dir.y)); // clear for the first two hundred metres, thick beyond the first thousand
   float s=pow(max(dot(dir,uSunDir),0.),5.);
   vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.06),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);

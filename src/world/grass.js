@@ -13,7 +13,7 @@ const ROOT = /* glsl */`
   float c=iTile.w>1.5?-1.:1., s=mod(iTile.w,2.)>.5?-1.:1.; vec2 r=(aB.xy-.5)*vec2(c,s); if(iTile.w>3.5) r=r.yx; vec2 xz=iTile.xy+(r+.5)*iTile.z;
   float dist=distance(xz,uCam.xz); vec4 land=landAt(xz); vec3 gn=norAt(xz); vec4 bio=bioAt(xz), st=stateAt(xz), gm=textureLod(tGround,xz/WORLD+.5,0.);
   Gd g; g.c=gm.rgb*gm.rgb; g.grass=gm.a; float brn=smoothstep(.12,.55,st.x); g.c=mix(g.c,S(44.,38.,37.),brn*.94)*(1.-.42*st.z*(1.-bio.w)); g.grass*=1.-brn*.97; g.c=mix(g.c,S(232.,240.,250.),smoothstep(.2,.6,st.w)); g.grass*=1.-st.w*.7; g.grass*=1.-smoothstep(.10,.34,digAt(xz).y);
-  vec3 root=vec3(xz.x,land.r-.03,xz.y); float ring=smoothstep(uRing.y,uRing.y*.8,dist)*smoothstep(max(uRing.x,.01)*.72,max(uRing.x,.01),dist+.01);`;
+  vec3 root=vec3(xz.x,land.r-.03,xz.y); float ring=smoothstep(uRing.y,uRing.y*.8,dist)*smoothstep(max(uRing.x,.01)*.72,max(uRing.x,.01),dist+.01)*smoothstep(uRing.y*.62+12.,uRing.y*.4+6.,uCam.y-land.r);`;
 const BAKE = 2048, MAP = 1024, OFF = 18; // OFF: where the first square of the land falls on the canvas: (−1550+400)/25 = −46, and −46 mod 32 = 18
 /** How much of a tile is drawn: tiles are sorted into these, so that no blade is worked out only to be thrown away. */
 const PARTS = [1, 0.72, 0.5, 0.34, 0.22, 0.12, 0.05];
@@ -161,8 +161,9 @@ export class Grass {
   }
   update(cam, frustum, T) {
     const box = this._b ||= new THREE.Box3();
+    const up = cam.y - T.height(cam.x, cam.z);
     for (const r of this.rings) {
-      for (const l of r.sets) for (const p of l) p.n = 0; const s = r.size, c0x = Math.floor(cam.x / s), c0z = Math.floor(cam.z / s), R = Math.ceil(r.far / s);
+      for (const l of r.sets) for (const p of l) p.n = 0; if (up > r.far * 0.62 + 40) { for (const l of r.sets) for (const p of l) p.m.visible(false); continue; } const s = r.size, c0x = Math.floor(cam.x / s), c0z = Math.floor(cam.z / s), R = Math.ceil(r.far / s);
       for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
         const x = (c0x + i) * s, z = (c0z + j) * s, dx = Math.max(x - cam.x, 0, cam.x - x - s), dz = Math.max(z - cam.z, 0, cam.z - z - s), dd = dx * dx + dz * dz; if (dd > r.far * r.far) continue;
         const fx = Math.max(Math.abs(x - cam.x), Math.abs(x + s - cam.x)), fz = Math.max(Math.abs(z - cam.z), Math.abs(z + s - cam.z)); if (r.near && fx * fx + fz * fz < r.near * r.near * 0.5) continue;

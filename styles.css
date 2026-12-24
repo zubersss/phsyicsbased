@@ -92,7 +92,7 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #peek i { position: absolute; left: 44px; right: 44px; top: 7px; height: 3px; border-radius: 2px; background: #fff; box-shadow: 0 1px 2px #0008; opacity: .5; transition: opacity .3s; } .info #peek i { opacity: 0; }
 .touch #menu { right: 6px; top: 4px; opacity: .7; }
 .touch #read { bottom: auto; top: 50px; font-size: 16px; } .touch #read b { font-size: 32px; }
-.touch #toasts { top: auto; bottom: 14px; right: auto; left: 43%; translate: -50%; width: min(290px, 32vw); }
+.touch #toasts { top: auto; bottom: 14px; right: auto; left: 39.5%; translate: -50%; width: min(290px, 32vw); }
 .touch #talk { top: auto; bottom: 74px; }
 .touch #bubbles div { max-width: 200px; font-size: 15px; line-height: 1.2; padding: 5px 10px; }
 .touch #belt { left: 6px; bottom: auto; top: 50%; translate: 0 -50%; zoom: var(--k, 1); }

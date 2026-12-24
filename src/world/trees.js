@@ -95,13 +95,13 @@ function skeleton(kind, seed) {
 }
 
 function leafyLod(sk, lod, seed, tiles, per) {
-  const r = rng(seed + 5), m = new Mesher(), step = [1, 2, 4][lod], grow = [1, 1.32, 1.8][lod], c = V3(0, sk.H * 0.68, 0);
+  const r = rng(seed + 5), m = new Mesher(), step = [1, 2, 2][lod], grow = [1, 1.32, 1.26][lod], c = V3(0, sk.H * 0.68, 0);
   // how much of the crown lies between a leaf and the open sky: carried as the length of its normal
   const open = (q, n) => { const u = n.clone().add(V3(0, 0.7, 0)).normalize(); let w = 0; for (const t of sk.tufts) { const x = t.p.x - q.x, y = t.p.y - q.y, z = t.p.z - q.z, d = Math.hypot(x, y, z); if (d > 0.3 && d < 9) w += Math.max(0, (x * u.x + y * u.y + z * u.z) / d - 0.1) * Math.exp(-d / 2.4) * t.s; } return 0.22 + 0.78 * Math.exp(-w * 0.55); };
   for (let i = 0; i < sk.tufts.length; i += step) {
     const t = sk.tufts[i]; for (let k = 0; k < Math.max(1, per - lod); k++) {
       const o = rdir(r).multiplyScalar(t.s * 0.72); if (t.flat) o.y *= t.flat; const q = t.p.clone().add(o), n = q.clone().sub(c).multiplyScalar(V3(1, 0.8, 1).x).normalize().addScaledVector(rdir(r), 0.35).add(V3(0, 0.25, 0)).normalize();
-      const x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(), s = t.s * r.range(0.52, 0.8) * grow; m.card(q, x.multiplyScalar(s), y.multiplyScalar(s), r.pick(tiles), n.multiplyScalar(open(q, n)), [q.y / sk.H, r() * 6.28, r(), 1], r() < 0.5);
+      const x = rdir(r), y = V3().crossVectors(x, rdir(r)).normalize(), s = t.s * r.range(0.52, 0.8) * grow; m.card(q, x.multiplyScalar(s), y.multiplyScalar(s), lod > 1 ? TILE.BUSH : r.pick(tiles), n.multiplyScalar(open(q, n)), [q.y / sk.H, r() * 6.28, r(), 1], r() < 0.5);
     }
   }
   // moss and creepers: long cards that hang straight down and swing
@@ -153,7 +153,7 @@ function buildCactus(seed) {
 function buildFern(seed) {
   const r = rng(seed), H = r.range(3.2, 5), R = 0.13, F = []; const top = V3(r.range(-0.4, 0.4), H, r.range(-0.4, 0.4)); for (let i = 0; i < 24; i++) F.push({ a: i * 2.4 + r.range(-0.2, 0.2), up: lerp(1.25, -0.55, i / 23), L: r.range(2.3, 3.3) * (i < 4 ? 0.7 : 1), h: i > 19 ? 1 : r() * 0.8 });
   const stem = l => { const m = new Mesher(); m.tube([V3(0, -0.3, 0), V3(0, 0, 0), V3(top.x * 0.4, H * 0.5, top.z * 0.4), top], [R * 1.7, R * 1.4, R, R * 1.1], [8, 5, 4][l], p => [clamp(p.y / H), 0, 0.5, 0]); return m.geom(); };
-  const leaf = l => { const m = new Mesher(), u0 = (TILE.FROND % 4) / 4, v0 = (TILE.FROND >> 2) / 4, S = [6, 4, 2][l]; for (let i = 0; i < F.length; i += l === 2 ? 2 : 1) { const f = F[i], c = Math.cos(f.a), s = Math.sin(f.a), side = V3(-s, 0, c), W = f.L * 0.2 * [1, 1.1, 1.7][l], q = []; for (let k = 0; k <= S; k++) { const t = k / S, y = f.up * f.L * 0.62 * t - f.L * 0.72 * t * t, o = f.L * (t * 0.92 - 0.12 * t * t * f.up), P = V3(top.x + c * o, top.y + y, top.z + s * o), n = V3(-c * (f.up * 0.5 - t) * 0.8, 1, -s * (f.up * 0.5 - t) * 0.8).normalize(); q.push([-1, 0, 1].map(e => m.v(P.clone().addScaledVector(side, W * e).add(V3(0, -Math.abs(e) * W * 0.35, 0)), n.clone().addScaledVector(side, e * 0.4).normalize(), u0 + 0.004 + t * 0.242, v0 + 0.125 + e * 0.121, [clamp(0.6 + t * 0.4), f.a, f.h, 1]))); } for (let k = 0; k < S; k++) for (let j = 0; j < 2; j++) m.i.push(q[k][j], q[k + 1][j], q[k][j + 1], q[k][j + 1], q[k + 1][j], q[k + 1][j + 1]); } return m.geom(); };
+  const leaf = l => { const m = new Mesher(), u0 = (TILE.FROND % 4) / 4, v0 = (TILE.FROND >> 2) / 4, S = [6, 4, 2][l]; for (let i = 0; i < F.length; i++) { if (l === 2 && i % 4 === 3) continue; const f = F[i], c = Math.cos(f.a), s = Math.sin(f.a), side = V3(-s, 0, c), W = f.L * 0.2 * [1, 1.1, 1.15][l], q = []; for (let k = 0; k <= S; k++) { const t = k / S, y = f.up * f.L * 0.62 * t - f.L * 0.72 * t * t, o = f.L * (t * 0.92 - 0.12 * t * t * f.up), P = V3(top.x + c * o, top.y + y, top.z + s * o), n = V3(-c * (f.up * 0.5 - t) * 0.8, 1, -s * (f.up * 0.5 - t) * 0.8).normalize(); q.push([-1, 0, 1].map(e => m.v(P.clone().addScaledVector(side, W * e).add(V3(0, -Math.abs(e) * W * 0.35, 0)), n.clone().addScaledVector(side, e * 0.4).normalize(), u0 + 0.004 + t * 0.242, v0 + 0.125 + e * 0.121, [clamp(0.6 + t * 0.4), f.a, f.h, 1]))); } for (let k = 0; k < S; k++) for (let j = 0; j < 2; j++) m.i.push(q[k][j], q[k + 1][j], q[k][j + 1], q[k][j + 1], q[k + 1][j], q[k + 1][j + 1]); } return m.geom(); };
   return { kind: 'treefern', H, R, wood: [0, 1, 2].map(stem), leaves: [0, 1, 2].map(leaf), spread: 2.7 };
 }
 /** Clumps drawn as crossed cards: cattails in the mere, bromeliads under the jungle. */

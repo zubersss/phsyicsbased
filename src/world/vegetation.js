@@ -92,7 +92,7 @@ export class Vegetation {
       const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, high: g.H > 4.5, lods: [], sh: [], n: [0, 0, 0] }; // the shade of a high crown is soft: the finest shadow map does without it
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };
       const pair = (l, opts, cap2, w = l) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap2 * 16), 16).setUsage(THREE.DynamicDrawUsage), gs = [inst(g.wood[w] || g.wood[2], buf)], ms = [R.add(gs[0], sf.wood, opts)]; if (g.leaves && !(opts.cascades?.[0] === 0 && sp.high)) { gs.push(inst(g.leaves[l], buf)); ms.push(R.add(gs[1], sf.leaf, opts)); } const mv = opts.main === false ? null : drifting(gs[0], cap2); if (mv && gs[1]) for (const n of ['iM', 'iW']) gs[1].setAttribute(n, gs[0].attributes[n]); return { buf, gs, ms, cap: cap2, mv, at: [], hot: 0 }; };
-      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false, order: l * 2 }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(Math.max(1, c), { main: false, cascades: [c] }, 500, c + 1)); // a shadow needs far less of the tree than the eye does
+      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false, order: l * 2 }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(Math.max(1, c), { main: false, cascades: [c] }, c ? 1200 : 500, c + 1)); // a shadow needs far less of the tree than the eye does
       return sp;
     });
     this.rockSurf = R.surface({
@@ -153,10 +153,10 @@ export class Vegetation {
     const P = this.planes ||= new Float64Array(24); frustum.planes.forEach((p, i) => { P[i * 4] = p.normal.x; P[i * 4 + 1] = p.normal.y; P[i * 4 + 2] = p.normal.z; P[i * 4 + 3] = p.constant; });
     if (this.turn-- <= 0) { this.turn = 12; for (const b of this.order) b.d = Math.hypot(b.x - cam.x, b.z - cam.z) - b.r; this.order.sort((a, b) => a.d - b.d); } // near ones first, so that what they hide need not be painted
     for (const p of this.views) { p.n = p.hot = 0; if (p.at.length) { for (const k of p.at) p.mv.array.fill(0, k, k + 8); p.at.length = 0; } }
-    const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, fallen = this.fallen;
+    const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, fallen = this.fallen, up = Math.max(0, cam.y - (this.T || this.terrain).height(cam.x, cam.z) - 25);
     const show = (t, part) => {
       const dx = t.cx - cam.x, dz = t.cz - cam.z, d = Math.sqrt(dx * dx + dz * dz); if (t.type === 'rock') { if (d > (60 + t.s * 260) * this.keen || d > this.reach || part && !side(t.cx, t.cy, t.cz, t.cr)) return; this.push(this.rockTypes[t.ty].lods[d < 14 + t.s * 16 ? 0 : 1], t); return; }
-      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr)) return; const D = d * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
+      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
     };
     for (const b of this.order) { const k = side(b.x, b.y, b.z, b.r); if (k) for (const t of b.list) if (t.alive && !(t.felled && fallen.has(t))) show(t, k < 2); }
     for (const S of [fallen, away]) for (const t of S) if (t.alive) { this.fit(t); show(t, true); } this.send(this.views);

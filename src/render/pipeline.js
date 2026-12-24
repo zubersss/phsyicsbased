@@ -35,6 +35,7 @@ float linZ(float d){return ${(NEAR * FAR).toFixed(5)}/(${FAR.toFixed(1)}-d*${(FA
 vec3 worldAt(vec2 uv,float d){vec4 p=uIVP*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz/p.w;}
 `;
 
+const WIDE = [[16, 54, 190], [16, 110, 300], [16, 170, 440]]; // half the width of the three shadow maps: on the ground, over the treetops, high up
 export class Renderer {
   constructor(canvas, shared, qualityName) {
     THREE.ColorManagement.enabled = false;
@@ -59,7 +60,7 @@ export class Renderer {
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.fsMesh = new THREE.Mesh(tri); this.fsMesh.frustumCulled = false; this.fsScene.add(this.fsMesh);
     this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = this.u.uPNJ.value; this.nj = new THREE.Matrix4();
-    this.cascades = [16, 54, 190].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
+    this.cascades = WIDE[0].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
     this.onShadow = null; this.casters = new Set(); this._cs = { L: V3(), u: [], r: 0, lean: 0 };
     this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.buildPasses(); this.buildShadows();
@@ -409,11 +410,15 @@ export class Renderer {
     if (this.leeAt > 0) { const n = 1024 / this.leeN; this.lee.scissor.set(0, --this.leeAt * n, 1024, n); this.pLee.uniforms.uKeyDir.value = this.leeDir; this.fs(this.pLee, this.lee); }
     const up = Math.abs(L.y) > 0.98 ? V3(1, 0, 0) : V3(0, 1, 0), fwd = this.cam.getWorldDirection(V3()); fwd.y *= 0.4;
     const S = this.q.shadow, bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    // From high up nothing is near: the finest map rests, and the two wide ones are laid out over the land that is looked at.
+    const eye = this.cam.position, gy = this.ground?.(eye.x, eye.z) ?? eye.y, H = eye.y - gy, was = this.lift || 0, lift = this.lift = H > (was > 1 ? 105 : 125) ? 2 : H > (was > 0 ? 38 : 48) ? 1 : 0;
+    if (lift !== was) this.cascades.forEach((c, i) => { c.r = WIDE[lift][i]; const k = c.cam; k.left = k.bottom = -c.r; k.right = k.top = c.r; c.dirty = true; });
     this.cascades.forEach((c, i) => {
+      if (lift && !i) { this.u.uShM.value[0].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
       if (i >= this.q.cascades) { this.u.uShM.value[i].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
       if (!force && !c.dirty && (this.frame + [0, 3, 5][i]) % [1, 4, 8][i]) return; // the two wide maps take turns, never in the same frame
       c.dirty = false;
-      const lc = c.cam, centre = this.focus.clone().addScaledVector(fwd, c.r * 0.55);
+      const lc = c.cam, centre = this.focus.clone(); if (lift) { const f = this.cam.getWorldDirection(V3()), l = Math.hypot(f.x, f.z) || 1, D = Math.min(H * l / Math.max(-f.y, 0.1), H * 1.1 + c.r * 0.35); centre.set(eye.x + f.x / l * D, gy, eye.z + f.z / l * D); centre.y = this.ground(centre.x, centre.z); } else centre.addScaledVector(fwd, c.r * 0.55);
       lc.matrixWorldAutoUpdate = true; // three leaves the world matrix alone while this is off
       lc.position.copy(centre).addScaledVector(L, 330); lc.up.copy(up); lc.lookAt(centre); lc.updateMatrixWorld();
       // snap to whole texels so shadows do not crawl
@@ -422,14 +427,14 @@ export class Renderer {
       const o = V3(0, 0, 0).applyMatrix4(inv); const sx = o.x - Math.round(o.x / tx) * tx, sy = o.y - Math.round(o.y / tx) * tx;
       lc.position.addScaledVector(r, sx).addScaledVector(u, sy); lc.updateMatrixWorld(); lc.matrixWorldInverse.copy(lc.matrixWorld).invert(); lc.updateProjectionMatrix();
       this.u.uShM.value[i].copy(bias).multiply(lc.projectionMatrix).multiply(lc.matrixWorldInverse); this.u.uShR.value.setComponent(i, tx);
-      this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.22, 0.36][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
+      (c.at ||= V3()).copy(centre); this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.22, 0.36][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
       this.gl.setRenderTarget(c.rt); this.gl.clear(true, true, false); lc.matrixWorldAutoUpdate = false; this.gl.render(this.shScenes[i], lc); this.forget();
     });
   }
   /** Could a ball at this place throw a shadow, into the cascade being drawn, that the eye would see? The ball is swept
    *  along the light and tested against the view, which is widened a little for cascades that are not redrawn every frame. */
   casts(x, y, z, r, crown = false) {
-    const q = this._cs, m = q.m; if (q.c && !(crown && q.c === 1)) { const p = this.cascades[q.c - 1], k = p.cam.matrixWorldInverse.elements, e = p.r * 0.83 - (q.c > 1 ? 17 : 3) - r; if (Math.abs(k[0] * x + k[4] * y + k[8] * z + k[12]) < e && Math.abs(k[1] * x + k[5] * y + k[9] * z + k[13]) < e) return false; } // the finer map has it, shadow and all
+    const q = this._cs, m = q.m; if (q.c && !(crown && q.c === 1) && !(this.lift && q.c === 1)) { const p = this.cascades[q.c - 1], k = p.cam.matrixWorldInverse.elements, e = p.r * 0.83 - (q.c > 1 ? 17 : 3) - r; if (Math.abs(k[0] * x + k[4] * y + k[8] * z + k[12]) < e && Math.abs(k[1] * x + k[5] * y + k[9] * z + k[13]) < e) return false; } // the finer map has it, shadow and all
     const u = m[0] * x + m[4] * y + m[8] * z + m[12]; if (u > q.r + r || u < -q.r - r || r < q.tx * 3) return false; const v = m[1] * x + m[5] * y + m[9] * z + m[13]; if (v > q.r + r || v < -q.r - r) return false;
     if (this.reset > 0) return true; const c = this.cam.position, w = r + 3 + q.lean * Math.hypot(x - c.x, y - c.y, z - c.z), P = this.frustum.planes, L = q.L, S = 240;
     for (let i = 0; i < 4; i++) { const n = P[i].normal, d = n.x * x + n.y * y + n.z * z + P[i].constant; if (d < -w && d - (n.x * L.x + n.y * L.y + n.z * L.z) * S < -w) return false; }
