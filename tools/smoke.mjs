@@ -50,6 +50,9 @@ const valley = async () => {
   step(30);
   const seen = new Set(); for (let x = -390; x < 390; x += 10) for (let z = -390; z < 390; z += 10) seen.add(T.biomeId(x, z)); check('four biomes', seen.size === 4, [...seen]);
 
+  // a body without a place would stop the physics for good
+  { const lost = g.phys.list.filter(q => q.enabled && !q.fixed && !q.gone).slice(0, 24); lost.forEach((q, i) => q.rb.setTranslation({ x: i % 2 ? NaN : 1e30, y: 0, z: 0 }, true)); lost[0]?.impulse(V(0, 0, 0).setY(NaN)); step(40); check('what loses its place finds it again', lost.length > 4 && lost.every(q => q.gone || Math.abs(q.rb.translation().x) < 2e3), lost.length); const far = lost.find(q => !q.gone && !q.wall && !q.keep && q.enabled); far?.rb.setTranslation({ x: 2600, y: 90, z: 0 }, true); far?.rb.setLinvel({ x: 40, y: 5, z: 0 }, true); step(6); check('what is flung off the world is let go', far && (far.gone || !far.enabled)); }
+
   // wind
   place(12, 196, 12, 12, 172); pick(0, 40, 60); press('a'); check('gust', types().includes(2), types()); clear();
   P.cp = -0.4; step(2); { const n = g.fields.list.length, c = g.R.cam, seen = V(0, 0, 0); W.tap(0.72, 0.6); step(1); seen.copy(W.aim.p).project(c); check('a touch lands where it was put', Math.abs(seen.x - 0.44) < 0.06 && Math.abs(seen.y + 0.2) < 0.06 && g.fields.list.length > n, `${seen.x.toFixed(2)}, ${seen.y.toFixed(2)}`); step(8); check('and ends by itself', !W.ray && !W.on.a); W.flick(0, -1); step(4); const up = g.fields.list.find(f => f.type === 2 && f.d.y > 0.9); check('a flick lifts', up); clear(); }

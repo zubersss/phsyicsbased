@@ -72,10 +72,15 @@ export class Body {
     if (this.batch) this.slot = this.batch.slot(); const t = this.rb.translation(), r = this.rb.rotation(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.anchor = { p: this.p.clone(), q: this.q.clone() }; this.draw();
   }
   get mass() { return this.rb.mass() || 1; }
-  read() { const t = this.rb.translation(), r = this.rb.rotation(), v = this.rb.linvel(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
+  /** Is it anywhere at all? One body without a place, or out past the stars, stops the solver for good, so it goes back to where it last was. */
+  lost(t) {
+    if (Math.abs(t.x) + Math.abs(t.y) + Math.abs(t.z) < 2e4) return false; const p = this.p, q = this.q, k = this.ok; if (!(Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) < 2e4)) p.set(...(k || [0, 60, 0])); if (!(q.lengthSq() > 0.5)) q.identity();
+    this.rb.setTranslation(p, true); this.rb.setRotation(q, true); this.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); this.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); this.v.set(0, 0, 0); return true;
+  }
+  read() { const t = this.rb.translation(); if (this.lost(t)) return; const r = this.rb.rotation(), v = this.rb.linvel(), k = this.ok ||= [0, 0, 0]; k[0] = t.x; k[1] = t.y; k[2] = t.z; this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
   draw() { this.m.compose(this.p, this.q, this.scale); if (this.G) this.m.premultiply(this.G); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
-  setVel(v) { if (this.gone) return; this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  impulse(v) { if (this.gone) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  setVel(v) { if (this.gone || !(v.lengthSq() < 1e9)) return; this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  impulse(v) { if (this.gone || !(v.lengthSq() < 1e18)) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
   spin(k) { if (this.gone) return; this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
   teleport(p, q, v) { if (this.gone) return; this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
@@ -132,9 +137,9 @@ export class Physics {
     // With a whole village in the air two small steps a frame cost more than a phone has. One wider step does, and in that much dust nobody can tell.
     // The same goes for a valley where everything lies still.
     this.wide = dt > 1 / 45 && dt < 0.06 && (!this.lively || this.load > (this.wide ? 6 : 10)); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.world.timestep = H; this.world.numSolverIterations = this.wide && this.load > 5 ? 2 : 4; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
-    while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
+    while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; for (const b of this.list) if (b.enabled && !b.fixed && !b.rb.isSleeping()) b.lost(b.rb.translation()); this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
     if (n) this.load = (this.load || 0) * 0.9 + (performance.now() - t0) * (this.wide ? 2 : 1) * 0.1;
-    this.lively = 0; for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const was = b.inWater; b.read(); if (b.held || b.v.lengthSq() > 1) this.lively++; this.keepIn(b); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); } }
+    this.lively = 0; for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const was = b.inWater; b.read(); if (b.held || b.v.lengthSq() > 1) this.lively++; this.keepIn(b); if (b.gone) continue; b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); } }
     this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
   }
   /** A thin thing jammed between two heavy ones can be spun up without limit, and one bad number stops the whole solver. */
@@ -153,7 +158,7 @@ export class Physics {
     if (!near) { m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; b.lay = 0; if (roll < 1.2) return false; } b.lay = (b.lay || 0) + H; if (roll >= 1.2) b.lay = 1; if (b.lay < 0.8) return false; b.rb.sleep(); return true;
   }
   /** At a hundred metres a second things can slip through the ground between two steps. */
-  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > EDGE - 2 || Math.abs(p.z) > EDGE - 2) { if (p.y < -40) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } const off = Math.max(Math.abs(p.x), Math.abs(p.z)); if (off > EDGE - 2 || p.y > 2500) { if (p.y < -40 || off > EDGE + 300 || p.y > 2500) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {

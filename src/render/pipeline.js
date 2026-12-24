@@ -285,7 +285,7 @@ export class Renderer {
         float wl=landLow(P.xz).g+uFlood;
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
         // where a power reaches, its light lies on whatever is there, brightest towards the rim and drifting like light under water
-        for(int i=0;i<4;i++){ vec4 q=uPoolP[i]; if(q.w<=0.) break; float r=distance(P,q.xyz)/q.w; if(r>=1.) continue; float m=1.-abs(vnoise(P.xz*.16+uTime*.23)-vnoise(P.zx*.16+9.-uTime*.19))*2.6; c+=(al+.035)*uPoolC[i].rgb*smoothstep(1.,.93,r)*(.18+1.15*pow(r,7.))*(.45+1.3*sat(m)*sat(m))*(dot(uKeyCol,vec3(.36))+uAmbSky.g+.12); }
+        for(int i=0;i<4;i++){ vec4 q=uPoolP[i]; if(q.w<=0.) break; float r=distance(P,q.xyz)/q.w; if(r>=1.) continue; float m=1.-abs(vnoise(P.xz*.16+uTime*.23)-vnoise(P.zx*.16+9.-uTime*.19))*2.6; float hi=smoothstep(40.,260.,distance(P,uCam)); r+=.10*hi*(vnoise(P.xz*.045+uTime*.12)+.5*vnoise(P.xz*.13-uTime*.2)-.75); c+=(al*mix(1.,1.25,hi)+.035+.03*hi)*uPoolC[i].rgb*smoothstep(1.,mix(.93,.80,hi),r)*(.26+mix(1.15,2.8,hi)*pow(max(r,0.),mix(7.,6.,hi)))*(.45+1.3*sat(m)*sat(m))*(dot(uKeyCol,vec3(.36))+uAmbSky.g+.12); }
         // light rippling on the river bed
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;
