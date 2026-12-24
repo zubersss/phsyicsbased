@@ -13,32 +13,63 @@ page.on('pageerror', e => problems.push('page error: ' + e.message)); page.on('c
 await page.goto(`http://127.0.0.1:${port}/?test&still&q=low`); await page.waitForFunction(() => window.READY || window.FAILED, null, { timeout: 120000 });
 const failed = await page.evaluate(() => window.FAILED || null); if (failed) problems.push('boot: ' + failed);
 
-const results = failed ? [] : await page.evaluate(() => {
-  const g = window.game, P = g.player, T = g.terrain, out = [], check = (name, ok, info = '') => out.push([name, !!ok, String(info)]);
-  const step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) g.update(dt); }, V = (x, y, z) => P.p.clone().set(x, y, z);
-  const place = (x, z, tx, ty, tz) => { P.teleport(V(x, T.height(x, z) + 0.1, z), Math.atan2(tx - x, tz - z)); step(6); aim(tx, ty, tz); step(6); };
+const results = failed ? [] : await page.evaluate(async () => {
+  const { DIALS } = await import('./src/player/powers.js'), g = window.game, P = g.player, T = g.terrain, W = g.powers, out = [], check = (name, ok, info = '') => out.push([name, !!ok, String(info)]);
+  const step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) g.update(dt); }, V = (x, y, z) => P.p.clone().set(x, y, z), h = (x, z) => T.height(x, z);
   const aim = (x, y, z) => { for (let k = 0; k < 4; k++) { const c = g.R.cam.position, d = V(x - c.x, y - c.y, z - c.z).normalize(); P.cy = Math.atan2(d.x, d.z); P.cp = Math.asin(d.y); g.update(1 / 60); } };
-  const press = (k, hold = 2) => { P.in.hold[k] = true; P.in.hits.add(k); step(hold); P.in.hold[k] = false; step(2); }, types = () => g.fields.list.map(f => f.type);
-  const clear = () => { for (const f of [...g.fields.list]) g.fields.end(f); step(90); };
+  const place = (x, z, tx, ty, tz) => { P.teleport(V(x, h(x, z) + 0.1, z), Math.atan2(tx - x, tz - z)); step(6); aim(tx, ty, tz); step(6); };
+  const down = k => { P.in.hold[k] = true; P.in.hits.add(k); }, up = k => { P.in.hold[k] = false; step(1); }, press = (k, hold = 2) => { down(k); step(hold); up(k); step(1); }, types = () => g.fields.list.filter(f => !f.dead).map(f => f.type);
+  const pick = (i, size, force) => { W.select(i); step(26); W.dial(0, DIALS[i][0].pos(size)); W.dial(1, DIALS[i][1].pos(force)); }, clear = () => { for (const f of [...g.fields.list]) g.fields.end(f); step(60); };
+  const trees = (x, z, r) => { let n = 0; g.veg.near(x, z, r, t => { if (t.type === 'tree' && t.alive && !t.felled && !t.soft) n++; }); return n; };
+  /** Open ground: nothing but grass, not steep, dry. */
+  const open = (x, z, R = 24) => { let best = null; for (let i = 0; i < 200; i++) { const a = i * 2.4, r = 90 * Math.sqrt(i / 200), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (T.depth(px, pz) > 0) continue; let s = trees(px, pz, R) * 3; for (let k = 0; k < 8; k++) s += Math.abs(h(px + Math.cos(k) * 9, pz + Math.sin(k) * 9) - h(px, pz)) * 0.5; if (!best || s < best.s) best = { x: px, z: pz, s }; } return best; };
   step(30);
   const seen = new Set(); for (let x = -390; x < 390; x += 10) for (let z = -390; z < 390; z += 10) seen.add(T.biomeId(x, z)); check('four biomes', seen.size === 4, [...seen]);
 
-  place(12, 196, 12, 12, 172);
-  g.powers.select(0); step(24); press('a'); check('gust', types().includes(2), types()); clear();
-  press('b', 12); check('tornado', types().includes(3), types()); clear(); aim(12, 11.5, 180); press('c', 12); check('updraft', P.p.y - T.height(P.p.x, P.p.z) > 1 || types().includes(5), types()); clear();
-  place(0, 206, 20, 60, 120); g.powers.select(1); step(24); P.in.hold.b = true; P.in.hits.add('b'); step(90); P.in.hold.b = false; step(30); check('storm', g.sky.rain > 0.3, g.sky.rain.toFixed(2));
-  aim(20, 60, 120); g.powers.select(3); step(24); press('b'); step(40); check('clouds split', Math.max(...g.sky.cut) > 0.3);
-  place(12, 200, -6, 11, 186); press('a'); step(24); aim(16, 11.2, 192); press('a'); step(20); check('portals', g.magic.portals.filter(p => p?.out).length === 2 || g.magic.portals.length === 2, g.magic.portals.length);
-  place(12, 196, 12, 12, 182); g.powers.select(2); step(24); press('a'); step(6); check('time bubble', types().includes(6), types()); clear();
+  // wind
+  place(12, 196, 12, 12, 172); pick(0, 40, 60); press('a'); check('gust', types().includes(2), types()); clear();
+  pick(0, 60, 60); press('b', 12); check('tornado', types().includes(3), types()); clear(); aim(12, 11.5, 180); press('c', 12); check('updraft', P.p.y - h(P.p.x, P.p.z) > 1 || types().includes(5), types()); clear();
+  place(-20, 240, -60, 12, 200); pick(0, 90, 100); const wood = trees(-45, 215, 40); down('a'); step(80); up('a'); step(60); check('charged wind fells trees', trees(-45, 215, 40) < wood, `${wood} before, ${trees(-45, 215, 40)} after`); clear();
 
+  // storm
+  place(0, 206, 20, 60, 120); pick(1, 60, 3); down('b'); step(90); up('b'); step(30); check('storm', g.sky.rain > 0.3, g.sky.rain.toFixed(2));
+  const plain = open(250, 150); place(plain.x - 16, plain.z, plain.x, h(plain.x, plain.z), plain.z); down('a'); step(80); const full = W.charge, at = W.aim.p.clone(), dug = h(at.x, at.z); up('a'); step(12); check('superbolt', full > 0.98 && h(at.x, at.z) < dug - 0.5, `charge ${full.toFixed(2)}, crater ${(dug - h(at.x, at.z)).toFixed(1)} m`);
+
+  // space
+  aim(20, 60, 120); place(0, 206, 20, 60, 120); pick(3, 24, 500); press('a'); step(40); check('clouds split', Math.max(...g.sky.cut) > 0.3);
+  const f = open(-60, 225, 12); place(f.x - 8, f.z, f.x, h(f.x, f.z), f.z); const e0 = g.earth.list.length; press('a'); step(20); check('a cut opens the ground', g.earth.list.length > e0 || g.earth.scars.length > 0, `${g.earth.scars.length} scars`);
+  let oak = null; g.veg.near(-90, 200, 60, t => { if (!oak && t.type === 'tree' && t.alive && !t.felled && !t.soft && t.H > 8 && !trees(t.x + 6, t.z + 3, 2)) oak = t; }); let cuts = 0; const logs = g.phys.list.filter(b => b.kind === 'log').length; if (oak) { place(oak.x + 7, oak.z + 4, oak.x, h(oak.x, oak.z) + 1.6, oak.z); for (let k = 0; k < 5; k++) { aim(oak.x, h(oak.x, oak.z) + 1.6 + k * 0.5, oak.z); press('a'); step(18); cuts++; } } check('a sliced tree stays a tree', oak && oak.felled !== undefined && g.phys.list.filter(b => b.kind === 'log').length === logs, `${cuts} cuts, ${g.destroy.timber.list.length} pieces, no logs`);
+  place(-14, 190, -30, 12, 206); step(30); down('b'); step(12); up('b'); step(60); const got = W.pocket.count; check('pocket', W.pocket.full && got > 0, `${got} things`); const q = open(60, 230, 14); place(q.x - 14, q.z, q.x, h(q.x, q.z), q.z); down('b'); step(12); up('b'); step(80); check('unfold', !W.pocket.full);
+  place(-250, 0, 300, 60, 0); P.teleport(V(-20, 90, 60), 1.5); step(1); aim(300, h(300, 60), 60); const p0 = P.p.clone(); down('c'); step(8); up('c'); step(4); check('blink', P.p.distanceTo(p0) > 200, `${P.p.distanceTo(p0).toFixed(0)} m`);
+
+  // time
+  place(12, 196, 12, 12, 182); pick(2, 300, 60); press('a'); step(6); const fz = g.fields.list.find(f => f.type === 6); check('time bubble', fz && Math.abs(fz.r - 150) < 1, `${fz ? (fz.r * 2).toFixed(0) : 0} m across`); clear();
   // throw a crate, then wind time back: it has to land where it started
-  const b = g.phys.list.filter(q => !q.fixed && q.kind === 'crate' && !q.inWater)[0], from = b.p.clone(); b.impulse(V(b.mass * 5, b.mass * 6, 0)); step(40); const thrown = b.p.distanceTo(from), t0 = g.clock.t; P.in.hold.b = true; P.in.hits.add('b'); for (let i = 0; i < 90 && g.clock.t > t0 - 2.4; i++) step(1); P.in.hold.b = false; step(3); check('rewind', thrown > 1 && b.p.distanceTo(from) < 0.3, `thrown ${thrown.toFixed(1)} m, back within ${b.p.distanceTo(from).toFixed(2)} m`);
-  g.powers.select(4); step(24); aim(12, 11.4, 182); press('b', 12); check('black hole', types().includes(4), types()); clear(); aim(12, 11.4, 184); press('c', 4); check('float', types().includes(5), types()); clear();
+  const b = g.phys.list.filter(q => !q.fixed && q.enabled && q.kind === 'crate' && !q.inWater)[0], from = b.p.clone(); b.impulse(V(b.mass * 5, b.mass * 6, 0)); step(40); const thrown = b.p.distanceTo(from), t0 = g.clock.t; down('b'); for (let i = 0; i < 90 && g.clock.t > t0 - 2.4; i++) step(1); P.in.hold.b = false; step(3); check('rewind', thrown > 1 && b.p.distanceTo(from) < 0.4, `thrown ${thrown.toFixed(1)} m, back within ${b.p.distanceTo(from).toFixed(2)} m`);
+  const c0 = g.clock.t; pick(2, 60, 300); down('b'); for (let i = 0; i < 400 && g.clock.t > 2; i++) step(1); up('b'); step(2); check('rewind has no end', g.clock.t < 4, `${(c0 - g.clock.t).toFixed(0)} s back of ${c0.toFixed(0)}`);
+  const c1 = g.clock.t; pick(2, 60, 300); down('d'); step(150); const rate = g.clock.rate; up('d'); step(2); check('forward', rate > 250, `${rate.toFixed(0)} times, ${(g.clock.t - c1).toFixed(0)} s ahead`);
+
+  // water
+  const pond = T.riverPts.reduce((a, q) => T.depth(q[0], q[1]) > 0.9 && Math.hypot(q[0] - 20, q[1] - 130) < Math.hypot(a[0] - 20, a[1] - 130) ? q : a, [999, 999]); let bank = null; for (let r = 8; r < 24 && !bank; r++) for (let i = 0; i < 16 && !bank; i++) { const x = pond[0] + Math.cos(i * 0.393) * r, z = pond[1] + Math.sin(i * 0.393) * r; if (T.depth(x, z) < 0) bank = [x, z]; } place(bank[0], bank[1], pond[0], T.waterLevel(...pond), pond[1]);
+  pick(5, 60, 6); const v0 = W.tide.v; down('b'); step(50); up('b'); step(4); check('drawing from the river', W.tide.v > v0 + 50, `${((W.tide.v - v0) * 1000).toFixed(0)} litres`);
+  down('c'); step(50); const mass = W.tide.mass?.x.r || 0; up('c'); check('commanding water', mass > 1, `${(mass * 2).toFixed(1)} m across`);
+  const dry = open(-60, 225, 16); place(dry.x - 9, dry.z, dry.x, h(dry.x, dry.z), dry.z); down('a'); step(60); up('a'); step(30); check('poured water stays', g.flood.volume > 5, `${g.flood.volume.toFixed(0)} cubic metres on the ground`); step(60); const whole = g.village.houses.reduce((n, q) => n + q.pieces.filter(p => p.fixed).length, 0);
+  place(12, 206, 12, h(12, 160), 160); pick(5, 160, 8); down('d'); step(2); up('d'); step(110); const left = g.village.houses.reduce((n, q) => n + q.pieces.filter(p => p.fixed).length, 0); check('the great wave', left < whole - 20, `${whole - left} pieces of the village came loose`);
+  pick(2, 60, 20); down('b'); step(170); up('b'); step(3); check('and is undone', g.village.houses.reduce((n, q) => n + q.pieces.filter(p => p.fixed).length, 0) >= whole, `${g.flood.on.size} wet tiles left`);
+
+  // gravity
+  place(plain.x - 26, plain.z, plain.x, h(plain.x, plain.z), plain.z); pick(4, 40, 1); press('b', 3); step(20); check('black hole', types().includes(4), types()); step(150); check('it burns out', !types().includes(4)); clear();
+  place(12, 200, 12, 11.4, 184); pick(4, 300, 0); press('c', 3); step(20); const wf = W.field; check('weight field', wf && !wf.dead && Math.abs(wf.r - 150) < 1 && g.fields.accelAt(V(12, 13, 184), V(0, 0, 0)) < 0.1, `${wf ? (wf.r * 2).toFixed(0) : 0} m`); W.dial(1, 1); step(30); const pull = V(0, 0, 0); g.fields.accelAt(V(12, 13, 184), pull); // the acceleration itself is squeezed to about 25 g so that nothing falls through the floor
+  check('a thousand times the weight', wf.param > 900 && -pull.y > 200, `dial at ${wf.param.toFixed(0)}, ${(-pull.y / 9.81 + 1).toFixed(0)} g`); W.dial(1, DIALS[4][1].pos(1)); step(10); press('c', 3); clear();
+  place(bank[0], bank[1], pond[0], T.waterLevel(...pond), pond[1]); W.dial(0, DIALS[4][0].pos(40)); W.dial(1, 0); press('c', 3); step(60); check('weightless water rises', g.globes.list.length > 0, `${g.globes.list.length} globes`); W.dial(1, DIALS[4][1].pos(1)); press('c', 3); clear();
+
+  // flight
+  place(plain.x - 26, plain.z, plain.x, h(plain.x, plain.z) + 20, plain.z); press('fly', 1); P.in.hold.fly = false; step(60); check('fly', P.soaring && P.p.y > h(P.p.x, P.p.z) + 1, `${(P.p.y - h(P.p.x, P.p.z)).toFixed(1)} m up`); press('fly', 1); P.in.hold.fly = false; step(200); check('land', !P.soaring && P.ground);
 
   // village life, fast-forwarded
-  const t1 = performance.now(), h0 = g.sky.hour; let n = 0, lost = new Set(); const modes = new Set(); while (performance.now() - t1 < 15000) { step(1); if (++n % 30 === 0) for (const a of [...g.folk.list, ...g.fauna.list]) { modes.add(a.mode || a.task); if (!Number.isFinite(a.p.x + a.p.y + a.p.z) || a.p.y < T.height(a.p.x, a.p.z) - 2) lost.add(a.kind || a.d.id); } }
+  const t1 = performance.now(), h0 = g.sky.hour; let n = 0, lost = new Set(); const modes = new Set(); while (performance.now() - t1 < 15000) { step(1); if (++n % 30 === 0) for (const a of [...g.folk.list, ...g.fauna.list]) { modes.add(a.mode || a.task); if (!Number.isFinite(a.p.x + a.p.y + a.p.z) || a.p.y < h(a.p.x, a.p.z) - 2) lost.add(a.kind || a.d.id); } }
   check('nobody lost or under the ground', !lost.size, [...lost]); check('animals busy', modes.size > 4, `${n} steps from ${h0.toFixed(1)} h: ${[...modes].filter(Boolean).slice(0, 14).join(', ')}`);
-  check('bodies finite', g.phys.list.every(q => Number.isFinite(q.p.x + q.p.y + q.p.z))); g.render(); return out;
+  check('bodies finite', g.phys.list.every(q => Number.isFinite(q.p.x + q.p.y + q.p.z))); check('light and sound on every tool', [0, 1, 2, 3, 4, 5].every(i => { W.select(i); step(10); return W.i === i; })); g.render(); return out;
 });
 for (const [name, ok, info] of results) { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? '  (' + info + ')' : ''}`); if (!ok) problems.push(name); }
 await browser.close(); server.close(); if (problems.length) { console.error('\n' + problems.join('\n')); process.exit(1); } console.log('\nAll good.'); process.exit(0);

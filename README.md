@@ -1,6 +1,6 @@
 # Verdigris
 
-A physics sandbox that runs in the browser. You are a magus in a green robe, and the five tools you carry control wind, storm, time, space and gravity. The valley around you is painted in oils, full of people with jobs and animals with appetites, and all of it can be blown over, burned, frozen, cut, dropped or taken back.
+A physics sandbox that runs in the browser. You are a magus in a green robe, and the six tools you carry control wind, storm, time, space, gravity and water. The valley around you is full of people with jobs and animals with appetites, and all of it can be blown over, burned, frozen, cut, flooded, dropped or taken back.
 
 ## Play
 
@@ -15,8 +15,10 @@ There is no build step and nothing to install. It needs a browser with WebGL 2. 
 | Move | `W` `A` `S` `D`, `Shift` to run | Drag on the left |
 | Look | Mouse | Drag on the right |
 | Jump, glide | `Space`, hold in the air to glide on the robe | Jump |
-| Choose a tool | `1` to `5`, or `Q` and `R` | Tap a tool |
-| Use it | Left click, right click, `F` | The three round buttons |
+| Fly, land | `T`, then `Space` to climb, `B` to sink, `Shift` for speed | Fly, then Rise |
+| Choose a tool | `1` to `6`, or `Q` and `R` | Tap a tool |
+| Use it | Left click, right click, `F`, `G` | The four round buttons |
+| Bubble size, strength | `Z` `X` and `C` `V` | The two dials |
 | Talk | `E` | Tap the prompt |
 | Field notes, hide interface, pause | `J`, `H`, `Esc` | Menu button |
 
@@ -24,13 +26,14 @@ There is no build step and nothing to install. It needs a browser with WebGL 2. 
 
 | Tool | On the back or belt | What it does |
 |---|---|---|
-| **Wind** | A folding war fan | Gusts and gales, a tornado that feeds on whatever it crosses, an updraft to ride |
-| **Storm** | A forked rod | Lightning that arcs between metal, clouds seeded until they rain, a sky sent home |
-| **Time** | An hourglass | A bubble where nothing moves, 14 seconds of rewind, the sun turned by hand |
-| **Space** | A crescent blade | Two linked portals, a cut through wood, stone or cloud, a short blink |
-| **Gravity** | A lodestar in brass rings | Lift and throw almost anything, a black hole, a dome without weight |
+| **Wind** | A folding war fan | Gusts that charge up until they flatten a forest, a tornado up to 300 metres across, an updraft to ride, a dome of storm wind |
+| **Storm** | A forked rod | Lightning, a charged superbolt with fifteen times the damage, clouds seeded until they rain, a dome of lightning, a calmed sky |
+| **Time** | An hourglass | A bubble up to 300 metres wide where nothing moves, rewind without a limit, the sun turned by hand, time up to 300 times faster |
+| **Space** | A crescent blade | A cut through anything, the ground included, a pocket that folds up a piece of the valley, a blink of up to 500 metres, a thousand cuts at once |
+| **Gravity** | A lodestar in brass rings | Lift and throw almost anything, a short and very hungry black hole, a field up to 300 metres wide with its own weight from none to a thousand times, a meteor |
+| **Water** | A gourd | A whip, a jet that breaks walls, water drawn from rivers, floods, snow and clouds, a mass of it that follows your aim, a wave that crosses the valley |
 
-They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain puts fires out. Portals pass wind, bolts, crates and villagers. Every tool also works on the clouds.
+They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. A wave can be frozen, walked round and taken back. Every tool also works on the clouds.
 
 ## The valley
 
@@ -46,11 +49,12 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 ## How it works
 
 - `src/physics`: [Rapier](https://rapier.rs) solves contacts. On top of it sit one set of force fields (jet, vortex, well, lift, time and so on) shared by rigid bodies, trees, grass, cloth, water, particles, people and animals. The same formulas exist in JavaScript and in GLSL, so what you see bend is what gets pushed.
-- `src/render`: a custom deferred WebGL 2 renderer on [three.js](https://threejs.org), with cascaded shadows, traced light, volumetric clouds and shafts, and an oil-paint pass that follows the edges of the picture.
-- `src/world`: terrain, water, weather, plants, the village, and everything that breaks.
+- `src/render`: a custom deferred WebGL 2 renderer on [three.js](https://threejs.org), physically based: GGX materials, light from the real sky, global illumination baked in Blender plus traced bounce light, cascaded soft shadows, volumetric fog and clouds, filmic exposure, and temporal upscaling so that a phone can carry it. The oil-paint filter of the first version is still in the settings.
+- `src/world`: terrain, weather, plants, the village, and everything that breaks. `earth.js` lets the ground be dug and slide, `flood.js` runs shallow water over it.
 - `src/life`: the food web, the villagers' days, and their animation rigs.
 - `src/player`: the magus, the robe (a cloth simulation) and the tools.
-- `src/audio.js`: every sound is synthesised. There are no audio files, images or models in this repository.
+- `src/audio.js`: every sound is synthesised.
+- `assets`: models and textures. All of them are made by the scripts in `tools/blender`, which sculpt, unwrap and bake in [Blender](https://www.blender.org) running as a Python module (`pip install bpy`).
 
 **About the ray tracing.** Browsers cannot use a graphics card's ray tracing hardware, so the rays here are marched in shaders: bounce light and reflections against the depth buffer, long reflections against the terrain, and clouds and light shafts through volumes. What is off screen is approximated from the terrain and sky. High and Ultra trace more rays and need a strong graphics card. Auto lowers resolution first, then quality, to stay smooth.
 
@@ -61,7 +65,7 @@ npm i --no-save playwright && npx playwright install chromium
 npm test
 ```
 
-This boots the real game in a headless browser, uses every tool, checks that a rewind puts a thrown crate back where it was, and fast-forwards village life.
+This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life.
 
 ## Credits
 

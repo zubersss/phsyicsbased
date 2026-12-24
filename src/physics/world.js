@@ -36,14 +36,14 @@ export class Body {
   get mass() { return this.rb.mass() || 1; }
   read() { const t = this.rb.translation(), r = this.rb.rotation(), v = this.rb.linvel(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
   draw() { this.m.compose(this.p, this.q, this.scale); if (this.G) this.m.premultiply(this.G); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
-  setVel(v) { this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  impulse(v) { if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  spin(k) { this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
-  teleport(p, q, v) { this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
+  setVel(v) { if (this.gone) return; this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  impulse(v) { if (this.gone) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  spin(k) { if (this.gone) return; this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
+  teleport(p, q, v) { if (this.gone) return; this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
-  release() { if (!this.fixed) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
-  refix() { this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
-  setEnabled(v) { this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  release() { if (!this.fixed || this.gone) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
+  refix() { if (this.gone) return; this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
+  setEnabled(v) { if (this.gone) return; this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
   heat(a) { if (!this.flammable || this.burning || this.burn > 0.5) return; this.warm = (this.warm || 0) + a; if (this.warm > 0.6 && !this.inWater) this.burning = true; }
 }
 
@@ -89,7 +89,7 @@ export class Physics {
     if (k < 1) b.rb.setAngvel(ok ? { x: w.x * k, y: w.y * k, z: w.z * k } : { x: 0, y: 0, z: 0 }, true); if (m < 1) { v.x = ok ? v.x * m : 0; v.y = ok ? v.y * m : 0; v.z = ok ? v.z * m : 0; b.rb.setLinvel(v, true); }
   }
   /** At a hundred metres a second things can slip through the ground between two steps. */
-  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > 398 || Math.abs(p.z) > 398) { if (p.y < -40) this.remove(b); return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > 398 || Math.abs(p.z) > 398) { if (p.y < -40) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {

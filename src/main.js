@@ -33,6 +33,8 @@ import { UI } from './ui.js';
 const params = new URLSearchParams(location.search), TEST = params.has('test');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('verdigris:' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('verdigris:' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const mobile = matchMedia('(pointer: coarse)').matches;
+/** Is this one of the fast phone chips (a Galaxy S23 Ultra has an Adreno 740)? If the browser will not say, start low; the governor climbs from there. */
+function strong() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno[^0-9]*(7[3-9]\d|8[2-9]\d)|Immortalis|Mali-G7(1[05]|2\d)|Xclipse 9|Apple/i.test(n); } catch { return false; } }
 
 class Game {
   constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
@@ -40,7 +42,7 @@ class Game {
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
     const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST }; this.shared = shared;
-    this.quality = params.get('q') || store.get('quality', null) || (mobile ? 'low' : 'medium');
+    this.quality = params.get('q') || store.get('quality', null) || (mobile ? strong() ? 'phone' : 'low' : 'medium');
     if (!QUALITY[this.quality]) this.quality = 'medium';
     this.fields = new Fields(this.clock); Object.assign(shared.uniforms, this.fields.uniforms);
     this.terrain = new Terrain(); await this.terrain.build(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
@@ -81,6 +83,7 @@ class Game {
     if (raw > 0.5) return; const s = this.stats; s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; this.adT = (this.adT || 0) + raw; if (this.adT < 1.2) return; this.adT = 0; const R = this.R, tgt = mobile ? 30 : 48; let d = R.dyn;
     if (s.fps < tgt * 0.86) d -= 0.09; else if (s.fps > tgt * 1.16) d += 0.05; d = clamp(d, 0.5, 1);
     if (d <= 0.52 && s.fps < tgt * 0.6) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && !store.get('quality', null)) { const o = Object.keys(QUALITY), i = o.indexOf(this.quality); if (i > 0) { this.quality = o[i - 1]; R.setQuality(this.quality); this.water.setQuality(); this.fx.setQuality(); this.slow = 0; return; } } } else this.slow = 0;
+    if (mobile && this.quality === 'low' && !this.rose && d >= 1 && s.fps > tgt * 1.6 && !store.get('quality', null)) { if ((this.spare = (this.spare || 0) + 1) > 7) { this.rose = true; this.quality = 'phone'; R.setQuality('phone'); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; return; } } else this.spare = 0;
     if (Math.abs(d - R.dyn) > 0.04) { R.dyn = d; this.resize(); }
   }
 
