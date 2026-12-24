@@ -113,5 +113,5 @@ export class Rain {
     });
     this.mesh = R.addFx(g, m, { order: 15 });
   }
-  tick(dt, rate, sky, cold, q) { this.u.uFall.value += dt * rate; const c = this.u.uCold; c.value += (cold - c.value) * Math.min(1, dt); this.mesh.visible = sky.rain > 0.01 || sky.storm > 0.05; this.g.instanceCount = Math.round(this.max * Math.min(1, q)); }
+  tick(dt, rate, sky, cold, q) { this.u.uFall.value = sky.clock.v; const c = this.u.uCold; c.value += (cold - c.value) * Math.min(1, dt); this.mesh.visible = sky.rain > 0.01 || sky.storm > 0.05; this.g.instanceCount = Math.round(this.max * Math.min(1, q)); }
 }

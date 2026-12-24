@@ -60,7 +60,7 @@ export class Sky {
     const cdt = dt * this.clock.rate; this.hour = (this.hour + cdt * 24 / this.dayLen + this.scrub * dt + 48) % 24; this.u.uCloudT.value += cdt * (1 + Math.abs(this.scrub) * 90);
     // --- cloud map: advect, relax toward the weather, decay charge
     this.acc = (this.acc || 0) + dt; if (this.acc > 0.045) {
-      const h = this.acc * Math.sign(this.clock.rate || 1) * (this.clock.rate === 0 ? 0 : 1) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
+      const h = this.acc * clamp(this.clock.rate, -30, 30) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
       this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H);
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const i = y * N + x; let vx = gx, vz = gz;
@@ -72,7 +72,7 @@ export class Sky {
     }
     // --- storm behaviour near the player
     const pl = sim.focus; this.storm = damp(this.storm, smooth(0.2, 0.75, this.ch[this.ci(pl.x, pl.z)]), 0.7, dt); this.rain = damp(this.rain, this.rainAt(pl.x, pl.z), 1, dt);
-    this.fields.windTarget.set(this.windBase.x, 0, this.windBase.z).multiplyScalar(1 + this.storm * 2.6); this.strikeT -= dt * this.clock.rate;
+    this.fields.windTarget.set(this.windBase.x, 0, this.windBase.z).multiplyScalar(1 + this.storm * 2.6); this.strikeT -= dt * Math.min(6, this.clock.rate);
     if (this.strikeT < 0) { this.strikeT = 1.2 + Math.random() * 5; for (let k = 0; k < 14; k++) { const a = Math.random() * TAU, r = 30 + Math.random() * 190, x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r; if (this.ch[this.ci(x, z)] > 0.62 && Math.random() < 0.55) { sim.lightningFromSky(x, z); break; } } }
     this.flash *= Math.exp(-dt * 7); if (this.flash > 0.12 && this.flash < 0.6 && Math.random() < dt * 5) this.flash *= 1.6;
     this.u.uFlood.value = sim.terrain.flood = damp(sim.terrain.flood || 0, 0.55 * this.rain, 0.05, dt);

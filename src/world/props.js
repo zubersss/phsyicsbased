@@ -81,7 +81,7 @@ export const CATALOG = {
 export class Props {
   constructor(R, phys) { this.R = R; this.ph = phys; this.surf = propSurface(R); this.b = {}; for (const [k, d] of Object.entries(CATALOG)) { const s = new Shape(k.length); d.make(s); d.geom = s.geom(); this.b[k] = new PropBatch(R, d.geom, this.surf, d.cap); } this.shards = []; }
   spawn(kind, p, o = {}) {
-    const d = CATALOG[kind], B = this.b[kind]; if (!B.free.length) { const old = this.ph.list.find(b => b.kind === kind && !b.held && !b.keep); if (!old) return null; this.ph.remove(old); }
+    const d = CATALOG[kind], B = this.b[kind]; if (!B.free.length && !this.ph.forget(b => b.kind === kind && !b.keep)) { const old = this.ph.list.find(b => b.kind === kind && !b.held && !b.keep); if (!old) return null; this.ph.remove(old); }
     const e = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0)), rb = RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(o.q || e).setCanSleep(true).setLinearDamping(0.05).setAngularDamping(0.25).setCcdEnabled(!!o.ccd); if (o.v) rb.setLinvel(o.v.x, o.v.y, o.v.z);
     const cols = d.col(); for (const c of Array.isArray(cols) ? cols : [cols]) c.setFriction(0.75).setRestitution(d.bounce || 0.12);
     return this.ph.add(rb, cols, { name: kind, kind, batch: B, area: d.area, vol: d.vol, flammable: !!d.flammable, metal: !!d.metal, hp: d.hp || Infinity, shards: d.shards, sliceable: d.sliceable !== false, drag: d.drag || 1.1, float: d.float || 1, lamp: d.lamp, geom: d.geom, ...o.props });
@@ -89,6 +89,6 @@ export class Props {
   /** A one-off convex body from arbitrary geometry: used for the halves of cut things. */
   shard(geom, p, q, o = {}, surf = this.surf) {
     const a = geom.attributes.position.array, col = C.convexHull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
-    const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.mesh.remove(); geom.dispose(); batch.g.dispose(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 64) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
+    const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.mesh.remove(); geom.dispose(); batch.g.dispose(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 150) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
   }
 }

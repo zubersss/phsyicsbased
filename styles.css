@@ -26,7 +26,7 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 #opts { background: #0a231db0; border-radius: 14px 4px 14px 4px; }
 #title.bad .bar { display: none; }
 
-#hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; text-shadow: 0 1px 3px #0009, 0 0 12px #0006; }
+#hud { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); z-index: 3; pointer-events: none; text-shadow: 0 1px 3px #0009, 0 0 12px #0006; }
 #hud button { pointer-events: auto; }
 #hud.off > :not(#pad):not(#stick) { opacity: 0; }
 #clock { position: absolute; left: 18px; top: 14px; display: flex; gap: 12px; align-items: center; line-height: 1.15; }
@@ -34,7 +34,11 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 #orb { fill: #ffd76a; stroke: none; }
 #clock b { display: block; font: 600 23px/1 var(--title); }
 #menu { position: absolute; right: 14px; top: 10px; width: 48px; height: 48px; }
-#menu svg { width: 28px; filter: drop-shadow(0 1px 2px #000a); }
+#menu svg, #full svg { width: 28px; filter: drop-shadow(0 1px 2px #000a); }
+#full { position: absolute; right: 64px; top: 10px; width: 48px; height: 48px; }
+#full .c, .full #full .o { display: none; } .full #full .c { display: inline; }
+#read { position: absolute; left: 0; right: 0; bottom: 27%; text-align: center; font-size: 19px; opacity: 0; transition: opacity .2s; }
+#read.on { opacity: 1; } #read b { display: block; font: 600 clamp(34px, 5vw, 54px)/1 var(--title); }
 #compass { position: absolute; left: 50%; top: 12px; width: min(400px, 36vw); height: 42px; transform: translateX(-50%); overflow: hidden; -webkit-mask: linear-gradient(90deg, #0000, #000 22%, #000 78%, #0000); mask: linear-gradient(90deg, #0000, #000 22%, #000 78%, #0000); }
 #compass::before { content: ""; position: absolute; left: 50%; top: 0; border: 5px solid #0000; border-top-color: var(--thread); translate: -50%; }
 #marks span { position: absolute; top: 10px; left: 50%; white-space: nowrap; font-size: 15px; font-weight: 500; }
@@ -59,8 +63,17 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #tools svg { width: 31px; height: 31px; }
 #tools button[aria-pressed=true] { background: var(--c); color: #0a1a16; translate: 0 -8px; box-shadow: 0 0 0 3px #0a231d, 0 0 0 5px var(--c); }
 #tools small { position: absolute; bottom: -4px; right: -2px; min-width: 20px; font: 700 13px/20px var(--face); background: #fbf3df; color: #2a2118; border-radius: 10px; text-shadow: none; }
-#tape { position: absolute; inset: -6px; width: 70px; height: 70px; rotate: -90deg; stroke: #ffd98a; stroke-width: 3; }
 #acts { display: flex; gap: 20px; font-size: 16px; white-space: nowrap; }
+#dials { position: absolute; left: 22px; top: 50%; translate: 0 -50%; display: flex; gap: 14px; }
+.dial { pointer-events: auto; touch-action: none; cursor: ns-resize; width: 74px; display: grid; justify-items: center; gap: 5px; line-height: 1.1; }
+.dial b { font-size: 16px; white-space: nowrap; }
+.dial .name { font-size: 14px; white-space: nowrap; }
+.dial small { font-size: 13px; } .dial kbd { margin: 0 2px; }
+.track { position: relative; width: 30px; height: 188px; border-radius: 15px; background: #0a231dc4; }
+.track .fill { position: absolute; left: 5px; right: 5px; bottom: 5px; height: calc((100% - 30px) * var(--u, 0) + 20px); border-radius: 10px; background: var(--pow); opacity: .75; }
+.track .knob { position: absolute; left: 0; bottom: calc((100% - 30px) * var(--u, 0)); width: 30px; height: 30px; border-radius: 50%; background: #fbf3df; box-shadow: 0 1px 4px #0009; transition: scale .12s; }
+.dial.on .knob { scale: 1.25; }
+.ticks i { position: absolute; left: 36px; bottom: calc((100% - 30px) * var(--v) + 7px); font: 500 13px/16px var(--face); }
 #pad, #stick { display: none; }
 
 #panel { position: fixed; inset: 0; z-index: 6; background: #0a231df2; display: grid; grid-template-columns: 230px minmax(0, 1fr); }
@@ -89,34 +102,38 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--thread); marg
 .places button:hover, .set button:hover { border-color: var(--thread); }
 .places b { display: block; font: 600 24px/1.1 var(--title); color: var(--thread); }
 
-.touch #pad { display: block; position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: 16px; width: 206px; height: 206px; }
-.touch #pad button { position: absolute; width: 68px; height: 68px; border-radius: 50%; background: #0a231db8; font-size: 13px; line-height: 1.05; font-weight: 700; padding: 5px; touch-action: none; display: grid; place-items: center; place-content: center; }
-.touch #pad button.on { background: var(--pow); color: #0a1a16; text-shadow: none; }
-.touch #pad svg { width: 24px; height: 20px; }
-.touch #ta { right: 0; bottom: 72px; width: 84px !important; height: 84px !important; font-size: 15px !important; box-shadow: 0 0 0 2px var(--pow); }
-.touch #tb { right: 90px; bottom: 100px; }
-.touch #tc { right: 34px; bottom: 164px; }
-.touch #tj { right: 72px; bottom: 6px; }
+.touch #pad { display: block; position: absolute; right: 16px; bottom: 14px; width: 186px; height: 236px; }
+.touch #pad button { position: absolute; width: 68px; height: 68px; border-radius: 50%; background: #0a231db0; box-shadow: inset 0 0 0 1.5px #ffffff2e; font-size: 13px; line-height: 1; font-weight: 700; touch-action: none; display: grid; justify-items: center; align-content: center; gap: 2px; transition: scale .1s; }
+.touch #pad button.on { background: var(--pow); color: #0a1a16; text-shadow: none; scale: 1.08; }
+.touch #pad button.live { box-shadow: inset 0 0 0 2.5px var(--pow); }
+.touch #pad svg { width: 27px; height: 27px; }
+.touch #ta { right: 0; bottom: 56px; width: 96px !important; height: 96px !important; font-size: 15px !important; box-shadow: inset 0 0 0 3px var(--pow) !important; }
+.touch #ta svg { width: 38px !important; height: 38px !important; }
+.touch #tb { right: 112px; bottom: 70px; }
+.touch #tc { right: 82px; bottom: 140px; }
+.touch #td { right: 11px; bottom: 168px; }
+.touch #tj { right: 82px; bottom: 0; }
 .touch #stick { display: block; position: absolute; width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid #fff7; }
 .touch #stick i { position: absolute; inset: 32px; border-radius: 50%; background: #fffb; }
-.touch #acts, .touch #tools small { display: none; }
-.touch #belt { left: 14px; bottom: auto; top: 66px; translate: none; }
-.touch #tools { gap: 6px; }
-.touch #tools button { width: 48px; height: 48px; }
-.touch #tools svg { width: 26px; height: 26px; }
-.touch #tools button[aria-pressed=true] { translate: none; }
-.touch #tape { width: 60px; height: 60px; }
+.touch #acts, .touch #tools small, .touch .dial small { display: none; }
+.touch #belt { bottom: 12px; }
+.touch #tools { gap: 7px; }
+.touch #tools button { width: 50px; height: 50px; }
+.touch #tools svg { width: 27px; height: 27px; }
+.touch #dials { left: 10px; top: 70px; translate: none; gap: 6px; }
+.touch .dial { width: 80px; padding: 2px 0 6px; gap: 6px; } .touch .track { width: 38px; height: 146px; border-radius: 19px; } .touch .knob { width: 38px; height: 38px; }
+.touch .track .fill { height: calc((100% - 38px) * var(--u, 0) + 28px); border-radius: 14px; } .touch .knob { bottom: calc((100% - 38px) * var(--u, 0)); } .touch .ticks i { left: 43px; bottom: calc((100% - 38px) * var(--v) + 11px); }
 .touch #compass { width: 34vw; }
-.touch #toasts { top: 128px; width: min(270px, 60vw); right: 12px; }
+.touch #toasts { top: 64px; width: min(270px, 60vw); right: 12px; }
 
 @media (max-width: 720px) {
   #panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   #panel nav { display: flex; flex-wrap: wrap; padding: 12px 14px 6px; gap: 2px 4px; border-right: 0; border-bottom: 1px dashed var(--thread); }
   #panel nav button { font-size: 17px; padding: 0 9px; min-height: 44px; } #panel nav .main { margin: 0; width: 100%; text-align: center; }
   #page { padding-top: 22px; } #page h2 { font-size: 36px; }
-  #compass { top: 60px; width: 60vw; } .touch #compass { display: none; }
+  #compass { top: 60px; width: 60vw; } .touch #compass { display: none; } .touch #belt { left: 50%; bottom: 262px; } .touch #dials { top: auto; bottom: 330px; }
   #title::after { background: linear-gradient(0deg, #0a231df0, #0a231d99 38%, #0a231d00 66%); }
   #acts { gap: 12px; font-size: 14px; } .keys { grid-template-columns: minmax(0, 1fr); gap: 2px; } .keys dd { margin-bottom: 10px; }
 }
-@media (max-height: 430px) { .card { bottom: 18px; } .card h1 { font-size: 56px; margin-bottom: 8px; } .card p { font-size: 17px; margin-bottom: 14px; } .touch #belt { top: 60px; } #arrive { top: 26%; } }
+@media (max-height: 430px) { .card { bottom: 18px; } .card h1 { font-size: 56px; margin-bottom: 8px; } .card p { font-size: 17px; margin-bottom: 14px; } #arrive { top: 26%; } .touch #dials { top: 62px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }

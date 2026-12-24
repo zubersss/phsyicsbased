@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import RAPIER from '../../vendor/rapier.js';
 import { V3, clamp, rand } from '../core/util.js';
 import { N, WORLD } from '../world/terrain.js';
+import { Tape } from './tape.js';
 
 export { RAPIER };
 const _a = V3(), _b = V3(), _w = V3(), _acc = V3(), _f = V3(), _q = new THREE.Quaternion(), ONE = V3(1, 1, 1);
-export const HZ = 15, HIST = 14 * HZ;
+export const HZ = 15;
 
 /** Instanced drawing for one prop shape. */
 export class PropBatch {
@@ -29,12 +30,12 @@ export class PropBatch {
 export class Body {
   constructor(ph, o) {
     Object.assign(this, { ph, name: 'thing', area: 0.6, drag: 1.1, vol: 0.3, tint: rand(), burn: 0, burning: false, flammable: false, metal: false, strength: 0, fixed: false, hp: Infinity, batch: null, slot: -1, scale: ONE, sync: null, sliceable: true, float: 1, enabled: true }, o);
-    this.p = V3(); this.q = new THREE.Quaternion(); this.v = V3(); this.m = new THREE.Matrix4(); this.ts = 1; this.h = []; this.born = ph.clock.t; this.held = false; this.inWater = false; this.cool = 0;
+    this.p = V3(); this.q = new THREE.Quaternion(); this.v = V3(); this.m = new THREE.Matrix4(); this.ts = 1; this.h = new Tape(); this.born = ph.clock.t; this.held = false; this.inWater = false; this.cool = 0;
     if (this.batch) this.slot = this.batch.slot(); const t = this.rb.translation(), r = this.rb.rotation(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.anchor = { p: this.p.clone(), q: this.q.clone() }; this.draw();
   }
   get mass() { return this.rb.mass() || 1; }
   read() { const t = this.rb.translation(), r = this.rb.rotation(), v = this.rb.linvel(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
-  draw() { this.m.compose(this.p, this.q, this.scale); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
+  draw() { this.m.compose(this.p, this.q, this.scale); if (this.G) this.m.premultiply(this.G); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
   setVel(v) { this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
   impulse(v) { if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
   spin(k) { this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
@@ -42,13 +43,13 @@ export class Body {
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
   release() { if (!this.fixed) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
   refix() { this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
-  setEnabled(v) { this.enabled = v; this.rb.setEnabled(v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  setEnabled(v) { this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
   heat(a) { if (!this.flammable || this.burning || this.burn > 0.5) return; this.warm = (this.warm || 0) + a; if (this.warm > 0.6 && !this.inWater) this.burning = true; }
 }
 
 export class Physics {
   async init(terrain, clock, fields) {
-    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
+    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.shelf = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
     const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
     const h = new Float32Array(N * N); for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) h[x * N + z] = terrain.h[z * N + x];
     this.ground = w.createCollider(RAPIER.ColliderDesc.heightfield(N - 1, N - 1, h, { x: WORLD, y: 1, z: WORLD }).setFriction(0.95));
@@ -57,9 +58,13 @@ export class Physics {
   add(desc, cols, o = {}) {
     const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;
   }
-  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); const i = this.list.indexOf(b); if (i >= 0) this.list.splice(i, 1); }
+  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
+  /** Broken things leave the simulation but are kept, so any amount of rewinding can bring them back. */
+  shelve(b, off) { const A = off ? this.list : this.shelf, B = off ? this.shelf : this.list, i = A.indexOf(b); if (i >= 0) A.splice(i, 1); if (!B.includes(b)) B.push(b); b.shelved = this.clock.t; if (this.shelf.length > 900) this.forget(x => !x.wall && !x.keep); }
+  /** Let go of the oldest broken thing that fits, and of the history that needed it. */
+  forget(ok) { const old = this.shelf.find(ok); if (!old) return false; this.events = this.events.filter(e => e.t > old.shelved); this.remove(old); return true; }
   /** Something irreversible happened: remember how to take it back. */
-  log(undo) { if (this.clock.rate > 0) this.events.push({ t: this.clock.t, undo }); if (this.events.length > 400) this.events.splice(0, 100); }
+  log(undo) { if (this.clock.rate > 0) this.events.push({ t: this.clock.t, undo }); if (this.events.length > 8000) this.events.splice(0, 1000); }
   near(p, r, fn) { for (const b of [...this.list]) if (b.enabled && b.p.distanceToSquared(p) < r * r) fn(b, b.p.distanceTo(p)); }
   ray(o, d, max, filter) {
     const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, undefined, filter); if (!hit) return null;
@@ -67,12 +72,14 @@ export class Physics {
   }
   blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
 
-  step(dt, sim) {
-    this.acc = Math.min(this.acc + dt, 0.05); const H = 1 / 60; let n = 0;
-    while (this.acc >= H - 1e-6 && n++ < 3) { this.acc -= H; this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
-    for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const py = b.p.y, was = b.inWater; b.read(); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); if (b.p.y < -60) this.remove(b); void py; } }
-    this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; for (const b of this.list) { if (b.fixed) { b.h.length = 0; continue; } const L = b.h[b.h.length - 1]; if (L && L[0] === b.p.x && L[1] === b.p.y && L[2] === b.p.z && L[7] === b.burn) L[8]++; else { b.h.push([b.p.x, b.p.y, b.p.z, b.q.x, b.q.y, b.q.z, b.q.w, b.burn, 1]); } let c = 0; for (const s of b.h) c += s[8]; while (b.h.length > 1 && c - b.h[0][8] > HIST) c -= b.h.shift()[8]; } while (this.events.length && this.events[0].t < this.clock.t - 16) { const e = this.events.shift(); e.done?.(); } }
+  step(dt, sim, max = 3) {
+    const H = 1 / 60; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
+    while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
+    for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const py = b.p.y, was = b.inWater; b.read(); this.keepIn(b); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); void py; } }
+    this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
   }
+  /** At a hundred metres a second things can slip through the ground between two steps. */
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } if (Math.abs(p.x) > 398 || Math.abs(p.z) > 398) { if (p.y < -40) this.remove(b); return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
@@ -81,7 +88,7 @@ export class Physics {
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = wind < 7 && g > 0.99 && _acc.lengthSq() < 0.04; if (b.rb.isSleeping() && calm) { if (b.burning) this.burn(b, H, sim); continue; }
       const lv = b.rb.linvel(); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
-      _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 62 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
+      _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 150 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
       if (wind > 14 && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
       // Archimedes, plus the river's own current
       const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length())); } }
@@ -90,7 +97,7 @@ export class Physics {
       b.think?.(b, H);
     }
   }
-  burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
+  burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync || b.wood) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
   impact(e, sim) {
     const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); for (const [x, y] of [[a, b], [b, a]]) {
       if (!x) continue; const j = f / 60; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
@@ -100,13 +107,13 @@ export class Physics {
 
   // ---- time -------------------------------------------------------------------------------------
   startRewind() { if (this.rew) return; this.rew = true; for (const b of this.list) if (!b.fixed && b.enabled) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); this.hAcc = 0; }
-  /** Play history backwards; `k` is how many seconds of the past pass per second. */
-  rewind(dt, k) {
-    this.hAcc += dt * k * HZ; const f = Math.min(1, this.hAcc); for (const b of this.list) { if (b.fixed || !b.enabled || !b.h.length) continue; const s = b.h[b.h.length - 1]; b.p.lerp(_a.set(s[0], s[1], s[2]), f * 0.5); b.q.slerp(_q.set(s[3], s[4], s[5], s[6]), f * 0.5); b.burn = s[7]; b.burning = false; b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.draw(); }
-    while (this.hAcc >= 1) { this.hAcc -= 1; for (const b of this.list) { if (b.fixed || !b.enabled) continue; const s = b.h[b.h.length - 1]; if (s && --s[8] <= 0 && b.h.length > 1) b.h.pop(); else if (s && s[8] <= 0) s[8] = 1; } }
-    while (this.events.length && this.events[this.events.length - 1].t > this.clock.t) this.events.pop().undo(); this.world.step();
+  /** Play history backwards. The clock has already moved; everything goes to where it was then. */
+  rewind(dt) {
+    const t = this.clock.t; while (this.events.length && this.events[this.events.length - 1].t > t) this.events.pop().undo();
+    for (const b of this.list) { if (b.fixed || !b.enabled) continue; if (b.rb.bodyType() === RAPIER.RigidBodyType.Dynamic) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); const s = b.h.back(t); if (!s) continue; if (b.p.x === s[0] && b.p.y === s[1] && b.p.z === s[2] && b.q.x === s[3] && b.burn === s[7]) continue; b.p.set(s[0], s[1], s[2]); b.q.set(s[3], s[4], s[5], s[6]).normalize(); b.burn = s[7]; b.burning = false; b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.draw(); }
+    this.world.step(); void dt;
   }
-  endRewind() { if (!this.rew) return; this.rew = false; this.hAcc = 0; for (const b of this.list) { if (b.fixed || !b.enabled) continue; b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); const n = b.h.length; b.ts = 1; if (n > 1 && b.h[n - 1][8] < 3) { const x = b.h[n - 1], y = b.h[n - 2]; b.setVel(_a.set(x[0] - y[0], x[1] - y[1], x[2] - y[2]).multiplyScalar(HZ)); } else b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); } }
+  endRewind() { if (!this.rew) return; this.rew = false; this.hAcc = 0; const t = this.clock.t; for (const b of this.list) { if (b.fixed || !b.enabled) continue; b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); b.ts = 1; const a = b.h.s[b.h.s.length - 1], n = b.h.next; if (a && n && n[0] > a[0] && n[0] - t < 0.4 && n[0] - a[0] < 0.4) b.setVel(_a.set(n[1] - a[1], n[2] - a[2], n[3] - a[3]).multiplyScalar(1 / (n[0] - a[0]))); else { b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); } } }
 }
 
 /** Cut a convex triangle mesh with a plane (local space). Returns two geometries with capped faces, or null. */
@@ -124,4 +131,4 @@ export function sliceGeometry(geom, n, d, cap) {
   for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; sides[0].push(vert(c, 1), vert(b, 1), vert(a, 1)); sides[1].push(vert(c, -1), vert(a, -1), vert(b, -1)); }
   return sides.map(vs => { const g = new THREE.BufferGeometry(), ctr = [0, 0, 0]; vs.forEach(v => v[pi].forEach((x, k) => (ctr[k] += x / vs.length))); names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(vs.flatMap(v => (k === 'position' ? v[j].map((x, q) => x - ctr[q]) : v[j])), size[j]))); g.userData.centre = V3(...ctr); return g; });
 }
-void ONE;
+

@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Verdigris</title>
-<meta name="claude:search" content="Verdigris is a 3D physics sandbox game played in the browser. You are a robed magus with five tools on your back that control wind, storms, time, space and gravity, in an oil-painted valley of autumn forest, red canyon and savanna, a cypress swamp with a waterfall, and snowy peaks with hot springs. Cast a tornado through a village, seed and split the clouds, rewind a collapse, open portals or throw a tree, while villagers work and animals hunt. An open-world wizard simulator with keyboard, mouse and touch controls.">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="claude:search" content="Verdigris is a 3D physics sandbox game played in the browser. You are a robed magus with five tools on your back that control wind, storms, time, space and gravity, in an oil-painted valley of autumn forest, red canyon and savanna, a cypress swamp with a waterfall, and snowy peaks with hot springs. Walk a tornado through a forest, cut trees again and again, freeze or crush a 300 metre bubble, rewind a collapse, fold a village into a globe, while people work and animals hunt. An open-world wizard simulator for phone and desktop.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a231d">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Grenze+Gotisch:wght@400;600&display=swap">
 <link rel="stylesheet" href="./styles.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
@@ -26,14 +28,20 @@
 <div id="hud" hidden>
   <div id="compass" aria-hidden="true"><div id="marks"></div></div>
   <div id="clock"><svg viewBox="0 0 64 34" aria-hidden="true"><path d="M4 30a28 28 0 0 1 56 0" /><circle id="orb" r="5" /></svg><span><b id="where">Amberwood</b><span id="hour">4:24 pm</span></span></div>
+  <button id="full" aria-label="Fill the screen" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="o" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="c" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg></button>
   <button id="menu" aria-label="Pause and menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg></button>
   <div id="cross" aria-hidden="true"><i></i></div>
   <div id="arrive" aria-hidden="true"></div>
+  <div id="read" aria-live="off"></div>
   <div id="bubbles"></div>
   <button id="talk" hidden></button>
   <div id="toasts" aria-live="polite"></div>
+  <div id="dials">
+    <div class="dial" role="slider" aria-valuemin="0" aria-valuemax="100"><b></b><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div><span class="name"></span><small><kbd>Z</kbd><kbd>X</kbd></small></div>
+    <div class="dial" role="slider" aria-valuemin="0" aria-valuemax="100"><b></b><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div><span class="name"></span><small><kbd>C</kbd><kbd>V</kbd></small></div>
+  </div>
   <div id="belt"><div id="tools" role="group" aria-label="Powers"></div><div id="acts"></div></div>
-  <div id="pad"><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button></div>
+  <div id="pad"><button id="td"></button><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button></div>
   <div id="stick" hidden><i></i></div>
 </div>
 

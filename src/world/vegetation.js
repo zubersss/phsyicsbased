@@ -30,21 +30,32 @@ const VERT = /* glsl */`
   vec3 w=windAt(base+vec3(0,uTall*.55*scl,0)); float tl=timeAt(base+vec3(0,2,0)); vec4 ac=accelAt(base+vec3(0,uTall*.5*scl,0));
   float h=aD.x, sp=length(w); vec3 bend=w*(.010+.004*sin(tl*(1.1+T.z)+T.z*40.))*uFlex+vec3(ac.x,0.,ac.z)*.02*uFlex; float bl=length(bend); bend*=min(1.,.5/max(bl,1e-3));
   float lf=step(.5,aD.w), am=min(sp*.012+.012,.34);
-  wpos+=stand*bend*h*h*uTall*scl*.55; wpos.y-=stand*dot(bend,bend)*h*h*uTall*.22;
+  wpos+=stand*bend*h*h*uTall*scl*.55; wpos.y-=stand*dot(bend,bend)*h*h*uTall*.22*min(1.,scl);
   vec3 fl=vec3(sin(tl*(2.6+T.z)+aD.y*3.+wpos.x*.6),sin(tl*3.3+aD.y*5.),cos(tl*(2.2+T.z)+aD.y*4.+wpos.z*.6));
-  wpos+=fl*am*(lf*1.15+aD.y*.02*(1.-lf)*step(.5,aD.y))*(.35+h)*min(1.,uTall*.2)*stand;
+  wpos+=fl*am*(lf*1.15+aD.y*.02*(1.-lf)*step(.5,aD.y))*(.35+h)*min(1.,uTall*.2)*min(1.,scl*2.)*stand;
   wpos.y+=lf*ac.y*.03*h;`;
+
+// Pieces of a cut tree: every fragment outside the cutting planes is dropped, and where the eye then looks
+// into the hollow mesh, the cut face itself is worked out and drawn there: rings, sapwood and all.
+const CUT_VARY = 'V vec3 vLp; flat V int vId; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vId=int(iT.w+.5); vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
+const CUT_ALPHA = 'for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)<cp.w) discard; }';
+const CUT_FACE = /* glsl */`
+  gl_FragDepth=gl_FragCoord.z; if(!gl_FrontFacing){ vec3 e=uCam-vB, C=vRa*e.x+vRb*e.y+vRc*e.z; float te=0.; vec3 pn=vec3(0); for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; float a=dot(cp.xyz,C)-cp.w, b=dot(cp.xyz,vLp)-cp.w; if(a<0.&&b>=0.){ float t=a/(a-b); if(t>te){ te=t; pn=cp.xyz; } } }
+    if(te>0.){ vec3 H=C+(vLp-C)*te, wH=uCam+(vW-uCam)*te; vec4 q=uVP*vec4(wH,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.); N=-vec3(dot(vRa,pn),dot(vRb,pn),dot(vRc,pn)); vec4 g=texelFetch(tCut,ivec2(11,vId),0); float ay=clamp(H.y/g.x,0.,.9999)*7.; int k=int(ay); vec4 a0=texelFetch(tCut,ivec2(12+k/2,vId),0), a1=texelFetch(tCut,ivec2(12+(k+1)/2,vId),0); vec2 c0=(k&1)==0?a0.xy:a0.zw, c1=((k+1)&1)==0?a1.xy:a1.zw; vec2 rv=H.xz-mix(c0,c1,fract(ay)); float r=length(rv)+(vnoise(rv*5.+3.)-.5)*.05;
+      float ring=.5+.5*sin(r*mix(150.,60.,smoothstep(.2,.9,g.y))+vnoise(rv*9.)*2.), gr=vnoise(vec2(atan(rv.y,rv.x)*18.,H.y*3.)); vec3 wd=mix(S(236.,192.,132.),S(198.,138.,82.),ring*.55+gr*.25); wd=mix(S(168.,104.,62.),wd,smoothstep(.0,g.y*.55,r)); albedo=wd*(.86+.2*vnoise3(H*3.)); albedo=mix(albedo,S(30.,22.,20.),smoothstep(.1,.7,vBurn)*.9); gloss=.08; emis=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*3.*step(.6,vnoise3(H*4.+uTime*.4)); if(emis>0.) albedo=S(255.,96.,20.); }
+    else { albedo*=.35; N=-N; } }`;
 
 export class Vegetation {
   constructor(R, terrain, atlas) {
     this.R = R; this.T = terrain; this.items = []; this.rocks = []; this.burning = new Set(); this.changed = new Set();
     const attrs = 'in vec2 aT; in vec4 aD; in vec4 iA,iB,iC,iT;'.replace('in vec2 aT; ', ''), vary = 'V vec4 vD; V vec2 vUv2; V float vHue; V float vBurn; V vec3 vL;';
     const uni = 'uniform float uTall,uFlex; uniform sampler2D tLeaf; uniform vec3 uPal[4]; uniform vec3 uBk[2]; uniform float uKind;';
-    const surfs = {};
-    const surfFor = kind => surfs[kind] ||= (() => {
-      const u = { tLeaf: { value: atlas }, uPal: { value: PAL[kind].map(h => lin(h)) }, uBk: { value: BARK[kind].map(h => lin(h)) }, uKind: { value: WOOD[kind] || 0 }, uTall: { value: TALL[kind] || 15 }, uFlex: { value: FLEX[kind] || 1 } };
+    const surfs = {}; this.cutU = { tCut: { value: null } };
+    const make = (kind, cut) => {
+      const u = { tLeaf: { value: atlas }, uPal: { value: PAL[kind].map(h => lin(h)) }, uBk: { value: BARK[kind].map(h => lin(h)) }, uKind: { value: WOOD[kind] || 0 }, uTall: { value: TALL[kind] || 15 }, uFlex: { value: FLEX[kind] || 1 }, ...this.cutU };
+      const X = cut ? { attrs, uni: uni + 'uniform sampler2D tCut; uniform mat4 uVP;', vary: vary + CUT_VARY, vert: CUT_VERT } : { attrs, uni, vary, vert: VERT };
       const wood = R.surface({
-        name: 'bark', attrs, uni, vary, vert: VERT, uniforms: u, frag: /* glsl */`
+        name: cut ? 'cut-bark' : 'bark', ...X, uniforms: u, side: cut ? THREE.DoubleSide : THREE.FrontSide, alpha: cut ? CUT_ALPHA : '', frag: /* glsl */`
           vec2 q=vec2(vUv2.x*.16,vUv2.y*.11); vec4 s=texture(tStroke,q.yx*vec2(1.,1.)), s2=texture(tStroke,vUv2.yx*vec2(.05,.4)); float t=s.r*.65+s2.r*.35;
           albedo=mix(uBk[0],uBk[1],smoothstep(.2,.8,t));
           if(uKind>.5&&uKind<1.5){ float m=vnoise(vec2(vUv2.x*3.,vUv2.y*2.6)); float dk=smoothstep(.70,.78,m)*step(.4,vnoise(vec2(vUv2.x*9.,vUv2.y*14.))); dk=max(dk,smoothstep(.16,.02,vD.x)*smoothstep(.35,.6,t)); albedo=mix(albedo,S(38.,30.,30.),dk*.9); }
@@ -53,11 +64,11 @@ export class Vegetation {
           vec4 bio=texture(tBiome,wuv(vW.xz)); N=normalize(N+(vec3(s.g,s.b,s2.g)-.5)*.9);
           float moss=smoothstep(.45,.85,vnoise(vW.xz*.8+vL.y*.5)*.6+N.z*-.25+.42*exp(-max(vL.y,0.)*(uKind>4.5?.24:.35))+(uKind>4.5?.16*max(N.y,0.):0.))*(bio.x+bio.z)*(1.-step(.5,uKind)*step(uKind,4.5)); albedo=mix(albedo,mix(S(66.,78.,24.),S(142.,150.,40.),s2.a),moss*.9);
           float sn=max(bio.w,texture(tState,vW.xz/WORLD+.5).w)*smoothstep(.35,.75,N.y+s.r*.3-.1); albedo=mix(albedo,S(232.,240.,250.),sn);
-          albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;`,
+          albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;${cut ? CUT_FACE : ''}`,
       });
       const leaf = R.surface({
-        name: 'leaf', attrs, uni, vary, vert: VERT, uniforms: u, side: THREE.DoubleSide,
-        alpha: /* glsl */`vec4 tx=texture(tLeaf,vUv2); float gone=smoothstep(.35,.95,vBurn); if(tx.a<.38||h31(floor(vL*3.))<gone) discard;`,
+        name: cut ? 'cut-leaf' : 'leaf', ...X, uniforms: u, side: THREE.DoubleSide,
+        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float gone=smoothstep(.35,.95,vBurn); if(tx.a<.38||h31(floor(vL*3.))<gone) discard;`,
         frag: /* glsl */`
           float hu=clamp(vHue+(vD.z-.5)*.62+(tx.g-.5)*.5,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
           c*=.42+tx.r*.95; c=mix(c,uBk[0],tx.b*.85); float dc=length(vW-uCam); if(dc<1.4&&ign(gl_FragCoord.xy)>dc/1.4) discard;
@@ -68,7 +79,7 @@ export class Vegetation {
           albedo=mix(albedo,S(48.,34.,26.)*tx.r,smoothstep(0.,.4,vBurn)); float em=smoothstep(.05,.3,vBurn)*smoothstep(.95,.5,vBurn)*smoothstep(.45,.7,vnoise3(vW*2.+uTime)); albedo=mix(albedo,S(255.,120.,30.),em); emis=em*6.;`,
       });
       return { wood, leaf };
-    })();
+    }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true);
     this.species = SPECIES.map(([kind, seed]) => {
       const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, lods: [], sh: [], n: [0, 0, 0] };
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };
@@ -87,6 +98,7 @@ export class Vegetation {
   cell(x, z) { return ((x + HALF) / 12 | 0) + ((z + HALF) / 12 | 0) * 80; }
   /** Trees and rocks within r of a point. */
   near(x, z, r, fn) { const c = Math.ceil(r / 12); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) { const l = this.grid.get(this.cell(x + i * 12, z + j * 12)); if (l) for (const t of l) if (Math.hypot(t.x - x, t.z - z) < r) fn(t); } }
+  lift(o) { const l = this.grid.get(this.cell(o.x, o.z)), i = l ? l.indexOf(o) : -1; if (i >= 0) l.splice(i, 1); }
   put(o) { const k = this.cell(o.x, o.z); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(o); }
   place() {
     const r = rng(4242), T = this.T, ok = (x, z, pad = 2.6, slope = 0.82) => T.pathDist(x, z) > pad && T.waterLevel(x, z) < T.height(x, z) - 0.25 && T.slope(x, z) > slope && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) > 47 && Math.hypot(x - ELDER.x, z - ELDER.z) > 17 && Math.hypot(x - OVERLOOK.x, z - OVERLOOK.z) > 8 && Math.hypot(x - OBSERVATORY.x, z - OBSERVATORY.z) > 15;
@@ -145,11 +157,11 @@ export class Vegetation {
     const sph = this._s ||= new THREE.Sphere(); this.list(this.species, sp => sp.lods, (push) => {
       for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H, x = e[12], z = e[14], d = Math.hypot(x - cam.x, z - cam.z); if (d > (FARCUT[t.kind] || 900)) continue; sph.center.set(x + e[4] * h * 0.5 / t.s, e[13] + e[5] * h * 0.5 / t.s, z + e[6] * h * 0.5 / t.s); sph.radius = Math.max(h * 0.62, this.species[t.sp].spread * t.s) + 1.5; if (!frustum.intersectsSphere(sph)) continue; const L = LODD[t.kind], l = d < L[0] ? 0 : d < L[1] ? 1 : 2; push(t.sp, l, t); }
     });
-    this.list(this.rockTypes, sp => sp.lods, push => { for (const t of this.rocks) { if (!t.alive) continue; const d = Math.hypot(t.x - cam.x, t.z - cam.z); if (d > 60 + t.s * 260) continue; sph.center.set(t.x, t.y, t.z); sph.radius = t.s * 1.5; if (!frustum.intersectsSphere(sph)) continue; push(t.ty, d < 14 + t.s * 16 ? 0 : 1, t); } });
+    this.list(this.rockTypes, sp => sp.lods, push => { for (const t of this.rocks) { if (!t.alive) continue; const e = t.m.elements, d = Math.hypot(e[12] - cam.x, e[14] - cam.z); if (d > 60 + t.s * 260) continue; sph.center.set(e[12], e[13], e[14]); sph.radius = t.s * 1.5; if (!frustum.intersectsSphere(sph)) continue; push(t.ty, d < 14 + t.s * 16 ? 0 : 1, t); } });
   }
   updateShadow(c, centre, r) {
     const f = { [c]: true }; this.list(this.species, sp => sp.sh, push => { for (const t of this.items) if (t.alive && Math.hypot(t.m.elements[12] - centre.x, t.m.elements[14] - centre.z) < r * 1.35 + 12) push(t.sp, c, t); }, f);
-    this.list(this.rockTypes, sp => sp.sh, push => { for (const t of this.rocks) if (t.alive && Math.hypot(t.x - centre.x, t.z - centre.z) < r * 1.35 + t.s * 2) push(t.ty, c, t); }, f);
+    this.list(this.rockTypes, sp => sp.sh, push => { for (const t of this.rocks) if (t.alive && Math.hypot(t.m.elements[12] - centre.x, t.m.elements[14] - centre.z) < r * 1.35 + t.s * 2) push(t.ty, c, t); }, f);
   }
   list(sets, pick, fill, only) {
     for (const s of sets) pick(s).forEach((p, i) => { if (!only || only[i]) p.n = 0; });

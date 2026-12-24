@@ -14,6 +14,7 @@ import { Water } from './world/water.js';
 import { Props } from './world/props.js';
 import { Village } from './world/village.js';
 import { Destruction } from './world/destruction.js';
+import { Globes } from './world/globes.js';
 import { Physics, RAPIER } from './physics/world.js';
 import { Player } from './player/controller.js';
 import { Powers } from './player/powers.js';
@@ -28,7 +29,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('verdig
 const mobile = matchMedia('(pointer: coarse)').matches;
 
 class Game {
-  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
+  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
@@ -47,14 +48,14 @@ class Game {
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
     await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
-    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); });
+    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
     await step(0.80, 'Stitching a robe', () => { this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
     await step(0.91, 'Waking the villagers', () => { this.folk = new Folk(this); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, c, r); this.veg.updateShadow(i, c, r); };
-    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.grass.update(cam.position, R.frustum, this.terrain); };
+    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize());
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
@@ -76,13 +77,19 @@ class Game {
   }
 
   update(dt) {
-    const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); this.time += dt; this.shared.uniforms.uTime.value = clock.t; const rew = clock.rate < 0;
+    const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); clock.v = Math.max(0, clock.v + dt * clamp(clock.rate, -7, 7)); this.time += dt; this.shared.uniforms.uTime.value = clock.v; const rew = clock.rate < 0;
+    // When time runs fast, whatever can keep up does; the sky, the crops and the forest take the whole of it.
+    const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
     this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
-    if (!rew) this.phys.step(dt, this); else this.phys.rewind(dt, -clock.rate);
-    this.ground.tick(dt, this); this.veg.tick(rew ? 0 : dt, this); this.village.tick(dt, this); this.destroy.tick(dt);
-    this.player.update(dt); this.fauna.tick(dt); this.folk.tick(dt); this.ambience(dt); this.pushers();
-    this.fx.tick(dt * clock.rate); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clock.rate, this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
+    if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
+    this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); this.village.tick(dt, this); this.destroy.tick(dt); this.globes.tick(rew ? dt : dt * Math.min(fast, 4));
+    this.player.update(dt); this.life(dt, fast); this.ambience(dt); this.pushers();
+    this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
+  }
+  /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
+  life(dt, fast) {
+    if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
   }
   render() { this.R.actor.p.copy(this.player.p); this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
