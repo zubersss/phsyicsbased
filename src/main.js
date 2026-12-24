@@ -70,7 +70,8 @@ class Game {
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
     R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize());
-    await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
+    await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.paused = true; ui.fail(new Error('picture lost')); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
   resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, devicePixelRatio || 1); }

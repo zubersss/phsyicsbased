@@ -87,7 +87,15 @@ export class Renderer {
     });
   }
   pass(name, frag, uniforms = {}, defines = {}) {
+    (this.vital ||= new Set()).add(name);
     return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, defines, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: FSV, fragmentShader: frag });
+  }
+  /** Shaders the graphics chip would not take. Without a full-screen one there is no picture at all. */
+  refused() { const c = this.gl.getContext(); if (c.isContextLost()) return ['context lost']; return this.gl.info.programs.filter(p => p.program && !c.getProgramParameter(p.program, c.LINK_STATUS)).map(p => p.name); }
+  /** What each shader asks for: textures, attributes, uniform rows. Every phone gives a shader sixteen textures and few give it more. */
+  needs() {
+    const c = this.gl.getContext(), S = new Set([c.SAMPLER_2D, c.SAMPLER_3D, c.SAMPLER_CUBE, c.SAMPLER_2D_SHADOW, c.SAMPLER_2D_ARRAY, c.SAMPLER_2D_ARRAY_SHADOW, c.INT_SAMPLER_2D, c.UNSIGNED_INT_SAMPLER_2D]);
+    return this.gl.info.programs.map(({ name, program: p }) => { let tex = 0, rows = 0; for (let i = c.getProgramParameter(p, c.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const u = c.getActiveUniform(p, i); if (S.has(u.type)) tex += u.size; else rows += u.size * (u.type === c.FLOAT_MAT4 ? 4 : u.type === c.FLOAT_MAT3 ? 3 : 1); } return { name, tex, rows, attrs: c.getProgramParameter(p, c.ACTIVE_ATTRIBUTES) }; });
   }
   /** Add geometry to the world. Returns { main, shadows } meshes sharing one world matrix. */
   add(geom, surf, { shadow = true, main = true, cascades = [0, 1, 2], matrix, order = 0 } = {}) {
@@ -273,7 +281,7 @@ export class Renderer {
         c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv);
         c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.7; // fuzz and leaf edges catch the sky
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
-        float wl=landAt(P.xz).g+uFlood;
+        float wl=landLow(P.xz).g+uFlood;
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
         // light rippling on the river bed
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }

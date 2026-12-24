@@ -36,10 +36,11 @@ bool inBox(vec2 xz){ return all(greaterThan(xz,uBox.xy))&&all(lessThan(xz,uBox.z
 vec2 cellAt(ivec2 i){ uvec2 v=texelFetch(tHeight,i,0).rg; return vec2(float(v.x)*.01-50.,v.y==0u?-99.:float(v.y)*.01-50.); }
 /** x distance to the nearest trail, y distance to the middle of the nearest stream */
 vec2 nearAt(vec2 xz){ return texture(tNear,wuv(xz)).rg*vec2(40.,63.75); }
+/** Height and water level alone, without what has been dug: all the lighting needs, and it has no texture to spare for more (phones allow a shader sixteen). */
+vec2 landLow(vec2 xz){ vec2 u=abs(xz/LAND+.5); u=1.-abs(1.-u); vec2 g=clamp(u*(HN-1.),0.,HN-1.002); ivec2 i=ivec2(g); vec2 f=fract(g); return mix(mix(cellAt(i),cellAt(i+ivec2(1,0)),f.x),mix(cellAt(i+ivec2(0,1)),cellAt(i+ivec2(1,1)),f.x),f.y); }
 // R height, G water level, B distance to path, A distance to river centre. Beyond its edge the land is mirrored.
 vec4 landAt(vec2 xz){
-  vec2 u=abs(xz/LAND+.5); u=1.-abs(1.-u); vec2 g=clamp(u*(HN-1.),0.,HN-1.002); ivec2 i=ivec2(g); vec2 f=fract(g);
-  vec4 l=vec4(mix(mix(cellAt(i),cellAt(i+ivec2(1,0)),f.x),mix(cellAt(i+ivec2(0,1)),cellAt(i+ivec2(1,1)),f.x),f.y),textureLod(tNear,wuv(xz),0.).rg*vec2(40.,63.75));
+  vec4 l=vec4(landLow(xz),textureLod(tNear,wuv(xz),0.).rg*vec2(40.,63.75));
   if(uDug>.5&&inBox(xz)) l.r+=textureLod(tDig,xz/WORLD+.5,0.).r; return l;
 }
 /** How far a smooth curve through the stored points stands above the flat facets between them; next to nothing where one can walk, for feet and roots keep to the facets. */
@@ -168,7 +169,7 @@ uniform mat4 uShM[3];
 uniform sampler2D tLee; // over the whole land: how high the shade of the hills stands, and how far off the hill is
 uniform sampler2D tGrove; // how thickly the land is grown over, and how high (in metres / 64)
 /** The shade of woods too far off to have a shadow map: how much of the light a place gets that reaches it slantwise through the crowns. */
-float woods(vec3 p){ float g=landAt(p.xz).r, h=p.y-g; vec2 q=p.xz+uKeyDir.xz*min(max(5.-h*.5,0.)/max(uKeyDir.y,.12),26.); vec2 v=textureLod(tGrove,q/LAND+.5,0.).rg; float top=v.y*64.; return 1.-.72*v.x*smoothstep(top*.95,top*.35,h); }
+float woods(vec3 p){ float g=landLow(p.xz).r, h=p.y-g; vec2 q=p.xz+uKeyDir.xz*min(max(5.-h*.5,0.)/max(uKeyDir.y,.12),26.); vec2 v=textureLod(tGrove,q/LAND+.5,0.).rg; float top=v.y*64.; return 1.-.72*v.x*smoothstep(top*.95,top*.35,h); }
 float lee(vec3 p){ vec2 s=texture(tLee,p.xz/LAND+.5).rg; return smoothstep(-1.,1.,(p.y-s.r)/(.15+s.g*.02)); }
 uniform vec4 uShR; // texel world sizes of the three cascades, w softness
 uniform sampler2D tCloudMap;
@@ -209,7 +210,7 @@ precision highp sampler2DArray; uniform sampler2DArray tLight; uniform float uBa
 // Baked in Cycles (tools/blender/light.py): four layers of probes over the land, each holding how open the sky is from
 // every side and the colour of whatever hides the rest of it. The sky and the sun of the moment are applied here.
 vec4 probeAt(vec3 p,vec3 n,vec3 r){
-  vec3 q=p+n*1.1; vec2 u=q.xz/WORLD+.5; float h=max(q.y-landAt(q.xz).r,.55), s=h<3.2?(h-.55)/2.65:h<10.?1.+(h-3.2)/6.8:h<26.?2.+(h-10.)/16.:3.; float a=min(floor(s),2.), f=s-a;
+  vec3 q=p+n*1.1; vec2 u=q.xz/WORLD+.5; float h=max(q.y-landLow(q.xz).r,.55), s=h<3.2?(h-.55)/2.65:h<10.?1.+(h-3.2)/6.8:h<26.?2.+(h-10.)/16.:3.; float a=min(floor(s),2.), f=s-a;
   vec4 v=mix(texture(tLight,vec3(u,a)),texture(tLight,vec3(u,a+1.)),f); vec3 g=mix(texture(tLight,vec3(u,a+4.)).rgb,texture(tLight,vec3(u,a+5.)).rgb,f); g*=g*.625; float o=v.a*v.a, high=1.-uBaked*(1.-smoothstep(26.,60.,h))*(1.-smoothstep(300.,345.,max(abs(q.x),abs(q.z)))); vec3 d=(v.rgb-.5)*1.25; o=mix(o,.5,high); if(high>0.){ vec2 w=textureLod(tGrove,q.xz/LAND+.5,1.).rg; float u=w.x*smoothstep(w.y*60.,w.y*14.,h); vec4 b=bioAt(q.xz); o=mix(o,mix(.5,.16,u),high); d=mix(d,vec3(0.,mix(.5,.17,u),0.),high); g=mix(g,mix(vec3(.16,.15,.08)+vec3(.12,.05,.02)*b.y+vec3(.10,.13,.20)*b.w,vec3(.20,.13,.05)*b.x+vec3(.13,.14,.06)*(b.y+b.z)+vec3(.08,.10,.12)*b.w,u),high); }
   float see=clamp(o+dot(d,n),.012,1.); vec3 up=skyLight(vec3(0,1,0)), sky=skyLight(normalize(n+vec3(0,1.15,0))), lit=g*(up*min(o*2.,1.)*.9+uKeyCol*max(uKeyDir.y,0.)*smoothstep(.02,.5,o)*.62);
   return vec4(sky*see+lit*(1.-see),smoothstep(0.,.42,o+dot(d,r)));
