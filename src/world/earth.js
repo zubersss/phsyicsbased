@@ -42,7 +42,7 @@ export class Earth {
     if (!rec.length) return 0; this.any = true; this.R.u.uDug.value = 1; const r = Float32Array.from(rec); this.sim.phys.log(() => { for (let k = r.length - 3; k >= 0; k -= 3) this.back(r[k], r[k + 1], r[k + 2]); }); return rec.length / 3;
   }
   back(i, d, f) { this.d[i] = d; this.f[i] = f; this.touch(i); }
-  touch(i) { this.up.add(((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6)); }
+  touch(i) { const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); this.up.add(t); this.sim.flood?.dug(t); }
 
   /** The mark of a blade: deep in the middle, drawn out thin at both ends, with the earth thrown up on its lips. */
   groove(a, b, w, depth, t0 = 0, t1 = 1) {

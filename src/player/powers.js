@@ -1,4 +1,4 @@
-// The five disciplines. A spell never names what it affects: it adds a field, a bolt, a plane or a hole to
+// The six disciplines. A spell never names what it affects: it adds a field, a bolt, a plane or a hole to
 // the world and lets the simulation decide what that means. Each one works inside a bubble whose size and
 // force the player sets.
 import * as THREE from 'three';
@@ -9,8 +9,9 @@ import { SHELL, DISC } from '../render/magic.js';
 import { CLOUD_BASE } from '../world/sky.js';
 import { Pocket } from './pocket.js';
 import { Ruin } from './ruin.js';
+import { Tide } from './tide.js';
 
-const UP = V3(0, 1, 0), C = { wind: V3(0.4, 1.0, 0.72), storm: V3(0.42, 0.66, 1.7), time: V3(1.0, 0.72, 0.26), space: V3(0.62, 0.32, 1.1), grav: V3(1.0, 0.42, 0.75) }, SLOTS = ['a', 'b', 'c', 'd'], ACTS = ['wind', 'storm', 'time', 'space', 'gravity'];
+const UP = V3(0, 1, 0), C = { wind: V3(0.4, 1.0, 0.72), storm: V3(0.42, 0.66, 1.7), time: V3(1.0, 0.72, 0.26), space: V3(0.62, 0.32, 1.1), grav: V3(1.0, 0.42, 0.75), water: V3(0.32, 0.78, 1.0) }, SLOTS = ['a', 'b', 'c', 'd'], ACTS = ['wind', 'storm', 'time', 'space', 'gravity', 'water'];
 const lin = (a, b) => ({ at: u => lerp(a, b, u), pos: v => clamp((v - a) / (b - a)) }), log = (a, b) => ({ at: u => a * Math.pow(b / a, u), pos: v => clamp(Math.log(v / a) / Math.log(b / a)) }), size = (a, d) => ({ id: 'Size', def: d, ...log(a, 300), show: v => `${Math.round(v)} m` });
 /** Weight runs from nothing, through normal at two fifths of the way, to a thousand times normal. */
 const weight = { id: 'Weight', def: 0, at: u => u < 0.03 ? 0 : u < 0.4 ? (u - 0.03) / 0.37 : u < 0.435 ? 1 : Math.pow(1000, (u - 0.435) / 0.565), pos: v => v <= 0 ? 0 : v < 1 ? 0.03 + v * 0.37 : v === 1 ? 0.417 : clamp(0.435 + Math.log(v) / Math.log(1000) * 0.565), show: v => v <= 0 ? 'Floating' : v === 1 ? 'Normal' : v < 10 ? `${v.toFixed(1)}×` : `${Math.round(v)}×` };
@@ -21,11 +22,12 @@ export const DIALS = [
   [size(10, 40), { id: 'Speed', def: 20, ...log(1, 300), show: v => `${v < 10 ? v.toFixed(1) : Math.round(v)}×` }],
   [size(4, 24), { id: 'Blink reach', def: 120, ...log(10, 500), show: v => `${Math.round(v)} m` }],
   [size(10, 60), weight],
+  [size(10, 60), { id: 'Pressure', def: 5, ...lin(1, 10), show: v => `${v.toFixed(1)}×` }],
 ];
 
 export class Powers {
   constructor(sim) {
-    this.s = sim; this.i = 0; this.cd = {}; this.on = {}; this.held = null; this.jetF = null; this.field = null; this.aim = { o: V3(), d: V3(0, 0, 1), p: V3(), dist: 0, sky: null, n: V3(0, 1, 0) }; this.casting = false; this.busy = false; this.castT = 0; this.tilt = 0.28; this.shelfT = 0; this.pocket = new Pocket(sim); this.ruin = new Ruin(sim); this.charge = 0;
+    this.s = sim; this.i = 0; this.cd = {}; this.on = {}; this.held = null; this.jetF = null; this.field = null; this.aim = { o: V3(), d: V3(0, 0, 1), p: V3(), dist: 0, sky: null, n: V3(0, 1, 0) }; this.casting = false; this.busy = false; this.castT = 0; this.tilt = 0.28; this.shelfT = 0; this.pocket = new Pocket(sim); this.ruin = sim.ruin_ = new Ruin(sim); this.tide = new Tide(this); this.charge = 0;
     const t = sim.store.get('dials', null); this.dials = DIALS.map((d, i) => d.map((q, k) => Array.isArray(t?.[i]) && Number.isFinite(t[i][k]) ? clamp(t[i][k], 0, 1) : q.pos(q.def)));
   }
   get tip() { return this.s.player.w.tip || this.s.player.p; }
@@ -33,7 +35,7 @@ export class Powers {
   get size() { return DIALS[this.i][0].at(this.dials[this.i][0]); }
   get force() { return DIALS[this.i][1].at(this.dials[this.i][1]); }
   dial(k, u) { u = clamp(u, 0, 1); if (u === this.dials[this.i][k]) return; this.dials[this.i][k] = u; if (!k) this.preview = this.s.time + 1.1; this.s.ui.dialled(); this.saveT = this.s.time + 0.5; }
-  select(i) { if (i === this.i || i < 0 || i > 4) return; this.release(); this.i = i; this.s.player.w.select(i); this.s.audio?.ui('select', i); this.s.ui.power(i); }
+  select(i) { if (i === this.i || i < 0 || i > 5) return; this.release(); this.i = i; this.s.player.w.select(i); this.s.audio?.ui('select', i); this.s.ui.power(i); }
   ready(k, t) { if ((this.cd[k] || 0) > this.s.time) return false; this.cd[k] = this.s.time + t; return true; }
   act(name, hold) { this.s.player.w.play(name, { hold }); this.s.folk?.witness(name === 'tornado' ? 'tornado' : name === 'callstorm' ? 'storm' : ACTS[this.i], this.s.player.p); this.castT = this.s.time + (hold ? 0.25 : 0.55); this.s.ui.buzz(hold ? 8 : 14); }
   stop(name) { this.s.player.w.stop(name); }
@@ -49,10 +51,10 @@ export class Powers {
   every(fn) { for (const L of [this.s.fauna.list, this.s.folk.list]) for (const c of L) if (!c.gone && !c.cut && !c.inside) fn(c); }
 
   update(dt, live) {
-    const S = this.s, I = S.player.in, A = this.look(); if (live) { for (let k = 0; k < 5; k++) if (I.hit('Digit' + (k + 1))) this.select(k); if (I.hit('KeyQ')) this.select((this.i + 4) % 5); if (I.hit('KeyR')) this.select((this.i + 1) % 5); if (I.hit('KeyE')) S.folk.interact?.(); const K = I.keys, D = this.dials[this.i], st = dt * 0.45; if (K.has('KeyX')) this.dial(0, D[0] + st); if (K.has('KeyZ')) this.dial(0, D[0] - st); if (K.has('KeyV')) this.dial(1, D[1] + st); if (K.has('KeyC')) this.dial(1, D[1] - st); }
+    const S = this.s, I = S.player.in, A = this.look(); if (live) { for (let k = 0; k < 6; k++) if (I.hit('Digit' + (k + 1))) this.select(k); if (I.hit('KeyQ')) this.select((this.i + 5) % 6); if (I.hit('KeyR')) this.select((this.i + 1) % 6); if (I.hit('KeyE')) S.folk.interact?.(); const K = I.keys, D = this.dials[this.i], st = dt * 0.45; if (K.has('KeyX')) this.dial(0, D[0] + st); if (K.has('KeyZ')) this.dial(0, D[0] - st); if (K.has('KeyV')) this.dial(1, D[1] + st); if (K.has('KeyC')) this.dial(1, D[1] - st); }
     if (this.saveT && S.time > this.saveT) { this.saveT = 0; if (!S.test) S.store.set('dials', this.dials); }
     this.charge = 0; const act = ACTS[this.i], ready = live && S.player.w.equip > 0.7; for (const k of SLOTS) { const down = ready && I.hold[k], was = this.on[k]; if (down && !was && (I.hit(k) || was === false)) { this.on[k] = this.i + 1; this[act](k, 'down', A, dt); } else if (was && I.hold[k] && live) this[act](k, 'hold', A, dt); else if (was) { this.on[k] = 0; this[act](k, 'up', A, dt); } if (!I.hold[k]) this.on[k] = 0; }
-    this.busy = !!(this.jetF || this.on.rew || this.on.fwd || this.scr || this.storming); this.casting = S.time < this.castT || this.busy || !!this.held || !!this.ghost; if (this.held) this.carry(dt, A); if (this.on.rew) this.wind_back(dt); if (this.on.fwd) this.wind_on(dt); this.pocket.tick(dt); this.halo(A, dt); this.tend(dt);
+    this.busy = !!(this.jetF || this.on.rew || this.on.fwd || this.scr || this.storming || this.tide.busy); this.casting = S.time < this.castT || this.busy || !!this.held || !!this.ghost; if (this.held) this.carry(dt, A); if (this.on.rew) this.wind_back(dt); if (this.on.fwd) this.wind_on(dt); this.pocket.tick(dt); this.halo(A, dt); this.tend(dt);
     const cu = S.R.pComp.uniforms; cu.uRew.value = damp(cu.uRew.value, S.clock.rate < 0 ? 1 : 0, 6, dt); cu.uStasis.value = damp(cu.uStasis.value, this.s.fields.list.some(f => f.type === F.TIME && f.p.distanceTo(S.R.cam.position) < f.r) ? 0.6 : 0, 6, dt); cu.uHurt.value = damp(cu.uHurt.value, 0, 2, dt); S.sky.windBase.lerp(this.calm || (this.calm = V3(2.2, 0, 1.1)), 1 - Math.exp(-dt * 0.012));
     const g = S.player.w.u.uGem.value, k = 0.22 + S.player.w.u.uGlow.value * 0.5; S.R.light(this.tip, 5, g.x * k, g.y * k, g.z * k);
   }
@@ -75,6 +77,8 @@ export class Powers {
     const w = this.field; if (w && !w.dead) { if (this.i === 4) { const v = this.force, was = w.param; w.param = Math.abs(was - v) < 0.01 ? v : v < 1 && was <= 1 ? damp(was, v, 6, dt) : was < 1 ? Math.min(1.01, was + dt * 5) : v < 1 ? Math.max(0.99, was * Math.exp(-dt * 9)) : Math.exp(damp(Math.log(was), Math.log(v), 7, dt)); if (was < 1 && w.param >= 1 && w.floated > 1.5) this.slam(w); } w.floated = w.param < 0.3 ? (w.floated || 0) + dt : w.param > 1.5 ? 0 : w.floated; if (w.shell) w.shell.w = w.param; }
     if (this.dome && !this.dome.dead && this.i === 0) this.dome.s = damp(this.dome.s, this.force, 5, dt);
   }
+
+  water(k, ph, A, dt) { this.tide.use(k, ph, A, dt); }
 
   // === WIND =======================================================================================
   wind(k, ph, A, dt) {

@@ -149,7 +149,9 @@ export class Terrain {
   height(x, z) { return this.sampleRaw(x, z); }
   idx(x, z) { return clamp(Math.round((z + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + HALF) / CELL), 0, N - 1); }
   /** Water surface level, or -99 where there is none. `flood` lifts it when it has been raining. */
-  waterLevel(x, z) { const w = this.water[this.idx(x, z)]; return w < -50 ? -99 : w + (this.flood || 0); }
+  natural(x, z) { const w = this.water[this.idx(x, z)]; return w < -50 ? -99 : w + (this.flood || 0); }
+  /** The same, with whatever is running over the land counted in. */
+  waterLevel(x, z) { const n = this.natural(x, z), p = this.pool ? this.pool.level(x, z) : -99; return p > n ? p : n; }
   depth(x, z) { const w = this.waterLevel(x, z); return w < -50 ? -1 : w - this.sampleRaw(x, z); }
   normal(x, z, out = V3()) { const e = 1.2; return out.set(this.sampleRaw(x - e, z) - this.sampleRaw(x + e, z), 2 * e, this.sampleRaw(x, z - e) - this.sampleRaw(x, z + e)).normalize(); }
   slope(x, z) { return this.normal(x, z, this._n ||= V3()).y; }
@@ -161,7 +163,7 @@ export class Terrain {
     const s = coast(x, z), d = Math.hypot(x - SPRINGS.x, z - SPRINGS.z), f = Math.hypot(x - CASCADE.x - 24, z - CASCADE.z - 26), b = this.bio[this.idx(x, z) * 4 + 1];
     return { coast: smooth(-70, -20, s), sea: smooth(-14, 6, s), plain: b * smooth(70, 130, z) * smooth(SPRINGS.r, SPRINGS.r + 20, d), springs: smooth(SPRINGS.r + 16, SPRINGS.r - 14, d), falls: smooth(90, 34, f) };
   }
-  flowAt(x, z, out) { const i = this.idx(x, z) * 2; return out.set(this.flow[i], 0, this.flow[i + 1]); }
+  flowAt(x, z, out) { if (this.pool && this.pool.level(x, z) > -50) return this.pool.velAt(x, z, out); const i = this.idx(x, z) * 2; return out.set(this.flow[i], 0, this.flow[i + 1]); }
   /** March a ray against the height field. Used for aiming and the camera. */
   raycast(o, d, max = 400) {
     let t = 0, py = 0;
