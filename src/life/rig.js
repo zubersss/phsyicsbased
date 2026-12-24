@@ -24,10 +24,10 @@ export class Skeleton {
 
 /** Mesh builder. Colours are linear triples; `slot` picks a per-instance palette colour instead. */
 export class Sculpt {
-  constructor() { this.p = []; this.n = []; this.c = []; this.b = []; this.v = []; this.i = []; this.va = 0; this.mat = 0; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.b = []; this.v = []; this.f = []; this.i = []; this.va = 0; this.mat = 0; }
   as(variant = 0, mat = 0) { this.va = variant; this.mat = mat; return this; }
   col(c) { return typeof c === 'number' ? [[0, 0, 0], c] : [linArr(c), 0]; }
-  vert(p, n, c, b) { const [k, s] = c; this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.c.push(...k); this.b.push(b[0], b[1], b[2], s); this.v.push(this.va, this.mat); return this.p.length / 3 - 1; }
+  vert(p, n, c, b) { const [k, s] = c; this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.c.push(...k); this.b.push(b[0], b[1], b[2], s); this.v.push(this.va, this.mat); this.f.push(0, 0, 0, 0); return this.p.length / 3 - 1; }
   /** rings: [x, y, z, rx, ry, bone | [a, b, w], colour?, belly?]. Sweeps an ellipse along the points. */
   tube(rings, o = {}) {
     const { sides = 10, col = '#888', belly = null, up = V3(0, 1, 0), cap = true, flat = 1, squash = 1 } = o, P = rings.map(r => V3(r[0], r[1], r[2])), base = []; let prev = null; const N = rings.length;
@@ -43,44 +43,62 @@ export class Sculpt {
   ball(x, y, z, rx, ry, rz, bone, col, o = {}) { const { sides = 9, n = 6 } = o, c = this.col(col), b = Array.isArray(bone) ? bone : [bone, bone, 0], rows = []; for (let j = 0; j <= n; j++) { const f = j / n * Math.PI, row = []; for (let k = 0; k <= sides; k++) { const a = k / sides * TAU, nx = Math.sin(f) * Math.cos(a), ny = Math.cos(f), nz = Math.sin(f) * Math.sin(a); row.push(this.vert(V3(x + nx * rx, y + ny * ry, z + nz * rz), V3(nx / rx, ny / ry, nz / rz).normalize(), c, b)); } rows.push(row); } for (let j = 0; j < n; j++) for (let k = 0; k < sides; k++) { const a = rows[j][k], d = rows[j][k + 1], e = rows[j + 1][k], f = rows[j + 1][k + 1]; this.i.push(a, d, e, d, f, e); } return this; }
   /** Thin double-sided plate from an outline, thickness along z of the given frame. */
   plate(pts, th, bone, col, m) { const c = this.col(col), b = Array.isArray(bone) ? bone : [bone, bone, 0], ro = new THREE.Matrix3().setFromMatrix4(m), ctr = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); for (const s of [1, -1]) { const nn = V3(0, 0, s).applyMatrix3(ro).normalize(), o = this.vert(V3(ctr[0], ctr[1], s * th * 0.5).applyMatrix4(m), nn, c, b), ids = pts.map(q => this.vert(V3(q[0], q[1], s * th * 0.5).applyMatrix4(m), nn, c, b)); for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; s > 0 ? this.i.push(o, ids[i], ids[j]) : this.i.push(o, ids[j], ids[i]); } } return this; }
-  geom() { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(this.b, 4)); g.setAttribute('aV', new THREE.Float32BufferAttribute(this.v, 2)); g.setIndex(this.i); g.instanceCount = 0; return g; }
+  geom() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(this.b, 4)); g.setAttribute('aV', new THREE.Float32BufferAttribute(this.v, 2)); g.setAttribute('aF', new THREE.Float32BufferAttribute(this.f, 4)); g.setIndex(this.i); return g; }
 }
 export const frame = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1));
 export { lin };
 
-/** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group. */
+/** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group.
+ *  Three meshes read the same poses: a fine one for whoever is close, a light one for the rest and for all
+ *  shadows, and thin shells of fur around the nearest. */
 export class Crowd {
-  constructor(R, skel, geom, cap) {
-    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.g = geom; this.n = 0; this.mesh = R.add(geom, Crowd.surface(R, t, skel.n));
+  constructor(R, skel, s, cap) {
+    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.n = 0; this.D = new Float32Array(cap); this.Z = new Float32Array(cap);
+    const small = R.qname === 'low' || R.qname === 'phone', S = Crowd.surface(R, t, skel.n), rows = (g, n) => { const q = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); q.setAttribute('aRow', a); q.instanceCount = 0; return { g: q, a, n: 0 }; };
+    this.maxHi = small ? 5 : 14; this.maxFur = R.qname === 'low' ? 0 : small ? 2 : 5; this.shells = small ? 7 : R.qname === 'ultra' ? 16 : 11; const lo = s.lo || s.geom; this.hi = rows(s.geom, cap); this.lo = rows(lo, cap); this.sh = rows(lo, cap); this.hi.m = R.add(this.hi.g, S, { shadow: false }); this.lo.m = R.add(this.lo.g, S, { shadow: false }); this.sh.m = R.add(this.sh.g, S, { main: false });
+    if (s.shells && this.maxFur) { const f = this.fur = rows(s.geom, this.maxFur * this.shells), F = s.geom.attributes.aF.array, I = s.geom.index.array, keep = []; for (let i = 0; i < I.length; i += 3) if (F[I[i] * 4 + 3] + F[I[i + 1] * 4 + 3] + F[I[i + 2] * 4 + 3] > 0.012) keep.push(I[i], I[i + 1], I[i + 2]); f.g.setIndex(keep); f.m = R.add(f.g, Crowd.surface(R, t, skel.n, true), { shadow: false }); }
   }
-  static surface(R, tex, nb) {
+  static surface(R, tex, nb, fur = false) {
     return R.surface({
-      name: 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI; V vec3 vCl;', alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: THREE.DoubleSide, flip: true,
+      name: fur ? 'fur' : 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV; in vec4 aF; in vec2 aRow;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI; V vec3 vCl; V vec4 vFl; V vec3 vSd; V vec3 vNo; V float vBk;', fns: 'float fh(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: fur ? THREE.FrontSide : THREE.DoubleSide, flip: !fur,
+      alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }' + (fur ? /* glsl */`
+        // hairs: one strand to a cell of the coat, each a little shorter and thinner than the last
+        float hh=vFl.w; vec3 an=abs(vNo); vec2 fq=an.x>an.y&&an.x>an.z?vP.yz:an.y>an.z?vP.xz:vP.xy; float fs=vM; fq*=fs; vec2 fc=floor(fq), fr2=fract(fq)-.5; float r1=fh(fc),r2=fh(fc+17.3); float cl2=vnoise(fq*.16); vec2 fo=(vec2(r1,r2)-.5)*.5; float hgt=(.45+.55*r2)*(.62+.6*cl2); if(hh>hgt||length(fr2-fo)>mix(.62,.16,hh/hgt)) discard;` : ''),
       vert: /* glsl */`
-        int gi=gl_InstanceID, b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
+        int gi=int(aRow.x+.5), b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
         if(aB.z>0.){ x0=mix(x0,texelFetch(tBone,ivec2(b1,gi),0),aB.z); y0=mix(y0,texelFetch(tBone,ivec2(b1+1,gi),0),aB.z); z0=mix(z0,texelFetch(tBone,ivec2(b1+2,gi),0),aB.z); }
-        wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); wnor=normalize(vec3(dot(x0.xyz,normal),dot(y0.xyz,normal),dot(z0.xyz,normal)));
+        vFl=vec4(aF.xyz,aRow.y); ${fur ? 'float fl=aF.w*aRow.y; p.xyz+=normal*fl*(1.-.45*aRow.y)+aF.xyz*fl*aRow.y*1.25; vM=1./clamp(aF.w*.11,.0016,.006);' : 'vM=aV.y;'}
+        wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); vec3 sn=${fur ? 'normalize(normal+aF.xyz*aRow.y*.55)' : 'normal'}; wnor=normalize(vec3(dot(x0.xyz,sn),dot(y0.xyz,sn),dot(z0.xyz,sn))); vec3 sd=cross(normal,aF.xyz); vSd=vec3(dot(x0.xyz,sd),dot(y0.xyz,sd),dot(z0.xyz,sd)); vNo=normal;
+        ${fur ? 'vec3 wv=windAt(wpos); float wl=length(wv); wpos+=wv/max(wl,.01)*aF.w*aRow.y*aRow.y*(min(wl*.045,.8)+.25*sin(uTime*5.+position.x*9.+position.z*7.)*min(wl*.05,.5));' : ''}
         vec4 I=texelFetch(tBone,ivec2(B,gi),0), S=texelFetch(tBone,ivec2(B+1,gi),0); int grp=int(aV.x+.1)/16, id=int(aV.x+.1)%16; float pick=grp==0?S.x:grp==1?S.y:grp==2?S.z:S.w; if(id>0&&int(pick+.5)!=id) wpos=vec3(0.,-500.,0.);
-        int sl=int(aB.w+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb:aCol*(.82+.36*I.x); vM=aV.y; vP=position; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0), ds=texelFetch(tBone,ivec2(B+10,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y);`,
+        int sl=int(aB.w+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb*aCol:aCol*(.82+.36*I.x); vP=position; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0), ds=texelFetch(tBone,ivec2(B+10,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y); vBk=ds.z;`,
       frag: /* glsl */`
-        vec4 s=texture(tStroke,vP.xy*1.7+vP.zx*1.3+vI.x*7.); albedo=vC*(.74+.5*s.r); N=normalize(N+(s.gba-.5)*.34); trans=.08; if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5){ trans=.55; }
-        float fr=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);
+        vec4 s=texture(tStroke,vP.xy*1.7+vP.zx*1.3+vI.x*7.); albedo=vC*(.74+.5*s.r); trans=.08; vec3 eyeV=normalize(uCam-vW);
+        ${fur ? /* glsl */`
+        float rk=fh(fc+5.1); albedo=vC*mix(.42,1.28,hh)*(.72+.56*rk)*(.8+.4*cl2); N=normalize(N+vSd*(r1-.5)*.9+vec3(0.,.15,0.)); trans=.3; gloss=.0;` : /* glsl */`
+        N=normalize(N+(s.gba-.5)*.22);
+        if(vFl.w>.0009){ vec3 f=normalize(vFl.xyz), sdm=normalize(cross(vNo,f)); vec2 q=vec2(dot(vP,sdm)*mix(16.,7.,sat(vFl.w*18.)),dot(vP,f)*2.6); vec4 h1=texture(tStroke,q),h2=texture(tStroke,q*2.7+.37); float st=h1.r*.6+h2.r*.4; albedo=vC*(.52+.92*st); N=normalize(N+vSd*((h1.g-.5)*.9+(h2.g-.5)*.6)); trans=.16; }
+        if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; if(vBk>.5){ albedo=vec3(.10,.06,.045); gloss=0.; emis=0.; } } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5&&vM<3.5){ trans=.55; } else if(vM>3.5){ trans=.42; gloss=.12; }`}
+        float fr=pow(1.-abs(dot(eyeV,N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);
         // a cut body shows no inside, only the dark the blade came from, with a bright edge
-        if(vCl.z>.5){ if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=normalize(uCam-vW); emis=.5+st*5.; gloss=0.; } float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`,
+        if(vCl.z>.5){ ${fur ? '' : 'if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=eyeV; emis=.5+st*5.; gloss=0.; }'} float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`,
     });
   }
   begin() { this.n = 0; }
   /** The last two texels: whole, or on one side of a plane, or coming apart into light. */
-  whole(o, di = 0) { const e = o + this.nb * 12 + 36, d = this.d; d[e] = d[e + 1] = d[e + 2] = 0; d[e + 3] = 1; d[e + 4] = di; d[e + 5] = d[e + 6] = d[e + 7] = 0; }
+  whole(o, di = 0, lid = 0) { const e = o + this.nb * 12 + 36, d = this.d; d[e] = d[e + 1] = d[e + 2] = 0; d[e + 3] = 1; d[e + 4] = di; d[e + 5] = 0; d[e + 6] = lid; d[e + 7] = 0; }
   /** Turn the instance at o into the two parts of a cut body. */
   halves(o, cut) {
-    const d = this.d, W = this.w * 4, o2 = this.next(), nb = this.nb * 12, src = this._t ||= new Float32Array(W); src.set(d.subarray(o, o + W)); cut.parts.forEach((P, i) => {
+    const d = this.d, W = this.w * 4, o2 = this.next(this.D[o / W], this.Z[o / W]), nb = this.nb * 12, src = this._t ||= new Float32Array(W); src.set(d.subarray(o, o + W)); cut.parts.forEach((P, i) => {
       const at = i ? o2 : o; if (at < 0) return; if (i) d.set(src, at); const G = P.G; for (let b = 0; b < nb; b += 12) for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[at + b + r * 4 + c] = G[r] * src[b + c] + G[4 + r] * src[b + 4 + c] + G[8 + r] * src[b + 8 + c] + (c === 3 ? G[12 + r] : 0);
       // the plane travels with its half
       const n = cut.n, k = P.k, nx = (G[0] * n.x + G[4] * n.y + G[8] * n.z) * k, ny = (G[1] * n.x + G[5] * n.y + G[9] * n.z) * k, nz = (G[2] * n.x + G[6] * n.y + G[10] * n.z) * k, q = cut.o, X = G[0] * q.x + G[4] * q.y + G[8] * q.z + G[12], Y = G[1] * q.x + G[5] * q.y + G[9] * q.z + G[13], Z = G[2] * q.x + G[6] * q.y + G[10] * q.z + G[14], e = at + nb + 36; d[e] = nx; d[e + 1] = ny; d[e + 2] = nz; d[e + 3] = -(nx * X + ny * Y + nz * Z); d[e + 4] = cut.di; d[e + 5] = 1; d[e + 6] = d[e + 7] = 0;
     });
   }
-  /** Returns the write offset for the next instance, or -1. */
-  next() { return this.n < this.cap ? this.n++ * this.w * 4 : -1; }
-  end() { this.g.instanceCount = this.n; this.mesh.visible(this.n > 0); if (this.n) this.tex.needsUpdate = true; }
+  /** Returns the write offset for the next instance, or -1. D is its distance, z its size. */
+  next(D = 0, z = 1) { if (this.n >= this.cap) return -1; this.D[this.n] = D; this.Z[this.n] = z; return this.n++ * this.w * 4; }
+  end() {
+    const { hi, lo, sh, fur, n, D, Z, shells } = this, ord = this.ord ||= []; ord.length = n; for (let i = 0; i < n; i++) ord[i] = i; ord.sort((a, b) => D[a] / Z[a] - D[b] / Z[b]); hi.n = lo.n = 0; let f = 0; for (let k = 0; k < n; k++) { const i = ord[k], near = k < this.maxHi && D[i] < 7 + Z[i] * 11, q = near ? hi : lo; q.a.array[q.n++ * 2] = i; sh.a.array[k * 2] = i; if (fur && k < this.maxFur && D[i] < 4 + Z[i] * 7) for (let j = 1; j <= shells; j++, f++) { fur.a.array[f * 2] = i; fur.a.array[f * 2 + 1] = j / shells; } } sh.n = n; if (fur) fur.n = f;
+    for (const q of fur ? [hi, lo, sh, fur] : [hi, lo, sh]) { q.g.instanceCount = q.n; q.m.visible(q.n > 0); if (q.n) q.a.needsUpdate = true; } if (n) this.tex.needsUpdate = true;
+  }
 }

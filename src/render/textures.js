@@ -42,8 +42,8 @@ export function leafAtlas(T = 256) {
   // A conifer bough seen from above: root at the left edge, feathered fingers narrowing to a tip.
   tile(TILE.BOUGH, () => {
     line(0, 128, 236, 128, 7, col(50, 128, 1));
-    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 30; i++) { const t = i / 30, x = 6 + t * 218, side = i & 1 ? 1 : -1, L = (18 + 104 * Math.pow(1 - t, 0.75) * smoothUp(t)) * r.range(0.72, 1), a = side * (0.95 - t * 0.35 + r.range(-0.12, 0.12)), ex = x + Math.cos(a) * L, ey = 128 + Math.sin(a) * L;
-      for (let k = 0; k < 13; k++) { const q = k / 12, px = x + (ex - x) * q, py = 128 + (ey - 128) * q, nl = 17 * (1 - q * 0.5); for (const s of [-1, 1]) line(px, py, px + Math.cos(a + s * 0.75) * nl, py + Math.sin(a + s * 0.75) * nl, 4.6, col(70 + pass * 52 + r() * 40, 90 + r() * 70)); } }
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 24; i++) { const t = i / 24, x = 6 + t * 218, side = i & 1 ? 1 : -1, L = (18 + 104 * Math.pow(1 - t, 0.75) * smoothUp(t)) * r.range(0.72, 1), a = side * (0.95 - t * 0.35 + r.range(-0.12, 0.12)), ex = x + Math.cos(a) * L, ey = 128 + Math.sin(a) * L;
+      for (let k = 0; k < 13; k++) { const q = k / 12, px = x + (ex - x) * q, py = 128 + (ey - 128) * q, nl = 15 * (1 - q * 0.45); for (const s of [-1, 1]) line(px, py, px + Math.cos(a + s * 0.62) * nl, py + Math.sin(a + s * 0.62) * nl, 3.3, col(70 + pass * 52 + r() * 40, 90 + r() * 70)); } }
     for (let k = 0; k < 14; k++) line(214 + k * 1.6, 128, 224 + k * 2, 128 + (k & 1 ? 1 : -1) * (15 - k * 0.8), 4, col(190, 128));
   });
   tile(TILE.TIP, () => { line(128, 250, 128, 20, 5, col(50, 128, 1)); for (let i = 0; i < 70; i++) { const t = i / 70, y = 248 - t * 236, L = 12 + 76 * (1 - t), s = i & 1 ? 1 : -1; for (let k = 0; k < 3; k++) line(128, y, 128 + s * L * r.range(0.6, 1), y + 14 - L * 0.22 + r.range(-8, 8), 5, col(90 + k * 45 + r() * 30, 90 + r() * 70)); } });

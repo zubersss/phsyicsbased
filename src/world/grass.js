@@ -1,7 +1,7 @@
 // Grass and flowers: three rings of tiles that follow the camera. Every blade is a single brush stroke
 // that takes its root colour from the ground, bends with the wind field, burns, freezes and gets trampled.
 import * as THREE from 'three';
-import { rng, TAU } from '../core/util.js';
+import { rng, TAU, lerp } from '../core/util.js';
 import { TILE } from '../render/textures.js';
 import { COMMON, GROUND } from '../render/glsl.js';
 
@@ -21,7 +21,7 @@ export class Grass {
   }
   build(atlas, push) {
     const R = this.R, q = R.q.grass; this.meshes?.forEach(m => m.remove()); this.meshes = []; this.rings = [];
-    const defs = [{ size: 6, near: 0, far: 20, n: 1150, blades: 3, seg: 4, w: 0.0105, h: 1 }, { size: 14, near: 19, far: 62, n: 1700, blades: 3, seg: 2, w: 0.03, h: 1.04 }, { size: 36, near: 60, far: 215, n: 1900, blades: 2, seg: 1, w: 0.11, h: 1.15 }];
+    const defs = [{ size: 5, near: 0, far: 15, n: 1150, blades: 3, seg: 5, w: 0.0036, h: 1.06 }, { size: 14, near: 14, far: 62, n: 1700, blades: 3, seg: 2, w: 0.03, h: 1.04 }, { size: 36, near: 60, far: 215, n: 1900, blades: 2, seg: 1, w: 0.11, h: 1.15 }];
     for (const [k, d] of defs.entries()) {
       const r = rng(k + 60), pos = [], b = [], v = [], idx = [];
       for (let i = 0; i < Math.round(d.n * q); i++) {
@@ -38,26 +38,27 @@ export class Grass {
           // tufts: neighbours share a lean, a height and a tint
           vec2 tq=xz/.62+(vec2(vnoise(xz*.9),vnoise(xz*.9+40.))-.5)*1.5, tuft=h22(floor(tq)+91.);
           float clump=vnoise(xz*.55), m=vnoise(xz*.07+3.), dens=g.grass*smoothstep(.10,.38,clump*.5+m*.62);
-          float hgt=(bio.x*mix(.20,.50,m)+bio.y*mix(.42,.86,m)+bio.z*mix(.18,.52,m)+bio.w*.26)*aB.w*(.5+.5*clump+.55*tuft.y)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.12);
+          float hgt=(bio.x*mix(.20,.50,m)+bio.y*mix(.42,.86,m)+bio.z*mix(.18,.52,m)+bio.w*.26)*aB.w*(.5+.5*clump+.55*tuft.y)*${d.h.toFixed(2)}*ring*smoothstep(aV.w-.12,aV.w+.02,dens*1.12); { float cd=distance(root+vec3(0.,hgt*.6,0.),uCam); hgt*=smoothstep(.12,.75,cd); }
           float t=position.y, tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0)); float sp=length(w), an=tuft.x*6.283+(aB.z-3.14)*.55;
           vec2 fc=vec2(cos(an),sin(an)); vec3 lean=vec3(fc.y,0,-fc.x)*(.12+aV.z*1.5)+w*(.050+.032*sin(tl*(3.+aV.y*2.)+xz.x*.8+xz.y*.6))+vec3(ac.x,0.,ac.z)*.05;
           for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float R=uPush[i].w; float k=smoothstep(R,0.,length(e))*step(abs(land.r-uPush[i].y),R+1.); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*k*1.9; hgt*=1.-.4*k; }
           float up=clamp(ac.y*.03,-.9,.8); float L=length(lean.xz); vec3 ld=vec3(lean.x,0,lean.z)/max(L,1e-3); L=min(L*(1.-max(up,0.)*.9)+max(-up,0.)*2.4,2.1)+.02;
           // each blade is an arc of a circle: L is how far round it goes
           float a=L*t; wpos=root+(vec3(0,1,0)*sin(a)+ld*(1.-cos(a)))/L*hgt*(1.+max(up,0.)*.35); vec3 tan_=vec3(0,cos(a),0)+ld*sin(a); vec3 view=normalize(uCam-wpos);
-          vec3 sd=normalize(vec3(fc.x,0,fc.y)), cr=cross(tan_,view); sd=normalize(sd+sign(dot(cr,sd))*normalize(cr+1e-4)*.8); float wd=max(uW*(.8+.5*aV.y),dist*.00085)*(1.+.35*t)*(1.-t*t); wpos+=sd*position.x*wd*step(.02,hgt);
+          vec3 sd=normalize(vec3(fc.x,0,fc.y)), cr=cross(tan_,view); sd=normalize(sd+sign(dot(cr,sd))*normalize(cr+1e-4)*.8); float pl=step(.86,aV.y)*step(.35,fract(aV.x*7.3))*bio.y*smoothstep(.55,.62,t)*(1.-smoothstep(.93,1.,t)); float wd=max(uW*(.8+.6*aV.y),dist*${k ? '.00085' : '.00105'})*(1.-pow(t,2.4))*(1.+pl*2.6); hgt*=1.+.25*pl; wpos+=sd*position.x*wd*step(.02,hgt);
           vec3 fn=normalize(cross(sd,tan_)); fn*=sign(dot(fn,view)); float far=smoothstep(8.,70.,dist); wnor=normalize(mix(fn*.75+sd*position.x*.7+vec3(0,.75,0),gn*1.2+fn*.25,far*.85));
           vec3 tip=S(112.,134.,50.)*bio.x+S(222.,190.,126.)*bio.y+S(104.,140.,60.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(tuft.y-.5)); tip=mix(tip,mix(S(206.,188.,92.),S(236.,204.,136.),bio.y),sun*(1.-bio.w)*.55); tip=mix(tip,S(196.,168.,104.),step(.86,aV.y)*.6*(1.-bio.w));
-          vec3 rc=mix(g.c,g.c*.5,1.-far); vC=mix(rc,mix(g.c*1.3,tip,.62),smoothstep(0.,1.,t*mix(1.,.8,far)))*(.76+.3*aV.x+.24*tuft.y); vC*=1.+min(sp*.012,.25)*t; vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
+          vec3 rc=mix(g.c,g.c*.5,1.-far); vC=mix(rc,mix(mix(g.c*1.3,tip,.62),S(238.,214.,158.),pl*.7),smoothstep(0.,1.,t*mix(1.,.8,far)))*(.76+.3*aV.x+.24*tuft.y); vC*=1.+min(sp*.012,.25)*t; vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
         frag: 'albedo=vC; trans=.35+.4*vT; gloss=.10*vT; ao=.55+.45*vT; emis=vEm; albedo=mix(albedo,vec3(1.,.28,.05),sat(vEm*.2));',
       });
       this.ring(d, pos, b, v, idx, surf, k);
     }
-    // flowers and ferns ride on the same tiles
+    this.meadow(push, atlas, q);
+    // further off, flowers and ferns are cards on the same tiles
     const r = rng(5), pos = [], b = [], v = [], idx = [], n = Math.round(300 * Math.sqrt(q));
     for (let i = 0; i < n; i++) { const x = r(), z = r(), a = r() * TAU, h = r.range(0.7, 1.25), hue = r(), k = r(); for (let c = 0; c < 2; c++) { const o = pos.length / 3; for (const [px, py] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(px, py, c); b.push(x, z, a + c * 1.57, h); v.push(hue, k, 0, i / n); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); } }
     const fl = R.surface({
-      name: 'flower', attrs: HEAD, uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec2 vU; V vec3 vC; V vec3 vG; V float vK;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(0, 62) }, uW: { value: 1 }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
+      name: 'flower', attrs: HEAD, uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec2 vU; V vec3 vC; V vec3 vG; V float vK;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(16, 62) }, uW: { value: 1 }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
       vert: ROOT + /* glsl */`
         float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.5; vC=S(74.,104.,42.); float on=0.;
         if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
@@ -70,7 +71,47 @@ export class Grass {
         vU=vec2((mod(tile,4.)+.5+position.x*.485)/4.,(floor(tile/4.)+.99-position.y*.98)/4.); vG=mix(g.c,S(96.,120.,40.),.5);`,
       alpha: 'vec4 tx=texture(tLeaf,vU); if(tx.a<.4) discard;', frag: `float pet=vK==${TILE.FERN}.?1.:smoothstep(.75,.95,tx.g); albedo=mix(vG,vC,pet)*(.45+tx.r*.75); trans=.6; if(vK==${TILE.DAISY}.&&tx.g>.5&&tx.g<.75) albedo=S(240.,170.,30.);`,
     });
-    this.ring({ size: 7, near: 0, far: 62 }, pos, b, v, idx, fl, 3);
+    this.ring({ size: 7, near: 16, far: 62 }, pos, b, v, idx, fl, 3);
+  }
+  /** Close to the eye every plant is modelled: petals, cups, spikes, arching fronds, broad leaves, toadstools. */
+  meadow(push, atlas, q) {
+    const r = rng(17), pos = [], b = [], v = [], idx = [], nor = [], tex = [], n = Math.round(200 * Math.sqrt(q)); let H, O; const V = (x, y, z, nx, ny, nz, m, t = 0, u = 0, w = 0) => { pos.push(x, y, z); nor.push(nx, ny, nz); tex.push(m, t, u, w); b.push(...H); v.push(...O); return pos.length / 3 - 1; };
+    const stem = (x, z, y0, y1, w, bend, a) => { const c = Math.cos(a), s = Math.sin(a), P = []; for (let i = 0; i <= 3; i++) { const t = i / 3, o = bend * t * t; for (const e of [-1, 1]) P.push(V(x + c * o - s * w * e, y0 + (y1 - y0) * t, z + s * o + c * w * e, c, 0.3, s, 0, t)); } for (let i = 0; i < 3; i++) idx.push(P[i * 2], P[i * 2 + 1], P[i * 2 + 2], P[i * 2 + 1], P[i * 2 + 3], P[i * 2 + 2]); return [x + c * bend, y1, z + s * bend]; };
+    const petals = ([x, y, z], k, len, w, rise, m, tilt) => { for (let i = 0; i < k; i++) { const a = i / k * TAU + tilt, c = Math.cos(a), s = Math.sin(a), at = (t, e, h) => [x + c * len * t - s * w * e, y + h, z + s * len * t + c * w * e], N = [-c * rise, 1, -s * rise], q1 = at(0.12, 0.3, 0), q2 = at(0.12, -0.3, 0), q3 = at(0.68, 1, rise * len * 0.62), q4 = at(0.68, -1, rise * len * 0.62), q5 = at(1, 0, rise * len * 0.8 - len * 0.06), I = [q1, q2, q3, q4, q5].map((p, j) => V(...p, ...N, m, [0, 0, 0.7, 0.7, 1][j])); idx.push(I[0], I[1], I[2], I[1], I[3], I[2], I[2], I[3], I[4]); } };
+    const dome = ([x, y, z], R, h, m, sides, under) => { const c = V(x, y + h, z, 0, 1, 0, m, 1), A = [], B = []; for (let i = 0; i <= sides; i++) { const a = i / sides * TAU, u = Math.cos(a), w = Math.sin(a); A.push(V(x + u * R * 0.62, y + h * 0.76, z + w * R * 0.62, u * 0.6, 0.8, w * 0.6, m, 0.6, a)); B.push(V(x + u * R, y, z + w * R, u, 0.12, w, m, 0, a)); } for (let i = 0; i < sides; i++) { idx.push(c, A[i + 1], A[i], A[i], A[i + 1], B[i], B[i], A[i + 1], B[i + 1]); } if (under) { const d = V(x, y + h * 0.25, z, 0, -1, 0, 5, 0); for (let i = 0; i < sides; i++) { const a = i / sides * TAU, a2 = (i + 1) / sides * TAU; idx.push(d, V(x + Math.cos(a) * R, y, z + Math.sin(a) * R, 0, -1, 0, 5, 1), V(x + Math.cos(a2) * R, y, z + Math.sin(a2) * R, 0, -1, 0, 5, 1)); } } };
+    const blade = (a, len, w, up, fall, m, seg) => { const c = Math.cos(a), s = Math.sin(a), P = []; for (let i = 0; i <= seg; i++) { const t = i / seg, o = len * (t - 0.12 * t * t), y = 0.02 + len * (up * t - fall * t * t), ny = 1, nr = -(up - 2 * fall * t), ww = m === 3 ? w : w * Math.pow(Math.sin(Math.PI * (0.08 + 0.9 * t)), 0.7); for (const e of [-1, 0, 1]) P.push(V(c * o - s * ww * e, y - Math.abs(e) * ww * (m === 3 ? 0.3 : -0.3), s * o + c * ww * e, c * nr - s * e * 0.4, ny, s * nr + c * e * 0.4, m, t, e)); } for (let i = 0; i < seg; i++) for (let j = 0; j < 2; j++) { const q0 = i * 3 + j; idx.push(P[q0], P[q0 + 3], P[q0 + 1], P[q0 + 1], P[q0 + 3], P[q0 + 4]); } };
+    for (let i = 0; i < n; i++) {
+      const kind = i % 7; H = [r(), r(), r() * TAU, r.range(0.75, 1.25)]; O = [r(), r(), kind, Math.floor(i / 7) / (n / 7)];
+      if (kind === 0 || kind === 1) for (let k = 0; k < 3; k++) { const a = r() * TAU, d = r.range(0.02, 0.2), t = stem(Math.cos(a) * d, Math.sin(a) * d, -0.02, r.range(0.55, 1), 0.006, r.range(-0.1, 0.1), a); if (kind) { petals(t, 5, 0.15, 0.085, 1.15, 1, a); dome([t[0], t[1] + 0.012, t[2]], 0.035, 0.045, 2, 5); } else { petals(t, 9, 0.135, 0.026, 0.12, 1, a); dome(t, 0.036, 0.028, 2, 6); } if (!k) for (let j = 0; j < 3; j++) blade(a + j * 2.1, 0.3, 0.02, 0.7, 0.5, 0, 2); }
+      else if (kind === 2) { const t = stem(0, 0, -0.02, 1, 0.009, r.range(-0.1, 0.1), 0); for (let k = 0; k < 26; k++) { const u = k / 26, a = k * 2.4, c = Math.cos(a), s = Math.sin(a), R = 0.075 * (1 - u * 0.8), y = 0.42 + u * 0.56, x = t[0] * y * y, I = [V(x, y + 0.03, 0, c, 0.4, s, 1, u), V(x + c * R - s * 0.02, y, s * R + c * 0.02, c, 0.5, s, 1, u), V(x + c * R * 1.1, y - 0.045, s * R * 1.1, c, -0.2, s, 1, u * 0.5), V(x + c * R + s * 0.02, y, s * R - c * 0.02, c, 0.5, s, 1, u)]; idx.push(I[0], I[1], I[2], I[0], I[2], I[3]); } for (let j = 0; j < 5; j++) blade(j * 1.26, 0.34, 0.03, 0.75, 0.6, 0, 2); }
+      else if (kind === 3 || kind === 4) for (let j = 0; j < 9; j++) blade(j * 2.4 + r.range(-0.2, 0.2), r.range(0.75, 1.1), 0.2, lerp(1.35, 0.55, j / 8), lerp(1.0, 0.75, j / 8), 3, 4);
+      else if (kind === 5) for (let j = 0; j < 7; j++) blade(j * 0.9 + r.range(-0.2, 0.2), r.range(0.5, 0.75), r.range(0.13, 0.19), r.range(0.8, 1.3), r.range(0.7, 1.0), 6, 4);
+      else for (let k = 0; k < 4; k++) { const a = r() * TAU, d = k ? r.range(0.12, 0.34) : 0, h = k ? r.range(0.2, 0.5) : 0.62, t = stem(Math.cos(a) * d, Math.sin(a) * d, -0.03, h, h * 0.1, 0.03, a), t2 = stem(Math.cos(a) * d, Math.sin(a) * d, -0.03, h, h * 0.1, 0.03, a + 1.57); void t2; dome([t[0], t[1] - h * 0.12, t[2]], h * 0.52, h * 0.42, 4, 9, true); }
+    }
+    const S = this.R.surface({
+      name: 'meadow', attrs: HEAD + ' in vec4 aT;', uni: UNI, fns: 'struct Gd{vec3 c;float grass;};', vary: 'V vec4 vT; V vec3 vC; V vec3 vG; V vec2 vU;', side: THREE.DoubleSide, uniforms: { uPush: { value: push }, uRing: { value: new THREE.Vector2(0, 19) }, uW: { value: 1 }, tLeaf: { value: atlas }, tGround: { value: this.map.texture } },
+      vert: ROOT + /* glsl */`
+        float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.), f3=vnoise(xz*.21+80.), kd=aV.z, on=0., sz=.3; vC=S(250.,244.,226.);
+        if(kd<.5){ on=bio.x*smoothstep(.48,.64,k)+bio.z*smoothstep(.60,.72,k)*.7+bio.w*smoothstep(.72,.82,k)*.5+bio.y*smoothstep(.62,.74,k)*.5; vC=mix(S(255.,212.,70.),S(252.,248.,236.),step(.5,f2)); vC=mix(vC,S(255.,150.,40.),bio.y); vC=mix(vC,S(150.,176.,255.),bio.w); sz=.32; }
+        else if(kd<1.5){ on=bio.x*smoothstep(.55,.68,f3)*.9+bio.y*smoothstep(.70,.80,f3)*.4; vC=mix(S(226.,38.,30.),S(255.,110.,40.),aV.x*aV.x); sz=.44; }
+        else if(kd<2.5){ on=bio.x*smoothstep(.56,.68,f2)+bio.z*smoothstep(.62,.74,f2)*.6; vC=mix(S(96.,84.,210.),S(214.,92.,186.),step(.55,f3)); sz=.62; }
+        else if(kd<4.5){ on=bio.x*smoothstep(.50,.62,f2)*.9+bio.z*smoothstep(.36,.52,f2); vC=mix(S(58.,104.,36.),S(112.,136.,44.),aV.y); vC=mix(vC,S(36.,92.,42.),bio.z*.7); vC=mix(vC,S(176.,110.,40.),bio.x*step(.7,aV.x)); sz=.56; }
+        else if(kd<5.5){ on=bio.z*smoothstep(.40,.56,k)+bio.x*smoothstep(.62,.74,k)*.5; vC=mix(S(44.,96.,46.),S(92.,136.,52.),aV.y); sz=.46; }
+        else { on=(bio.x+bio.z*.8)*smoothstep(.54,.66,vnoise(xz*.33+9.)); vC=mix(S(206.,44.,28.),S(196.,132.,70.),step(.45,vnoise(xz*.4+70.))); sz=.24*(.6+.8*aV.x); }
+        on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w)*smoothstep(.1,.7,distance(root+vec3(0.,sz*.6,0.),uCam)), tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
+        float ca=cos(aB.z), sa=sin(aB.z), y=position.y; vec3 lp=vec3(position.x*ca-position.z*sa,y,position.x*sa+position.z*ca), ln=vec3(normal.x*ca-normal.z*sa,normal.y,normal.x*sa+normal.z*ca);
+        vec3 lean=w*(.05+.022*sin(tl*3.4+xz.x+xz.y+y*1.5))+vec3(ac.x,0.,ac.z)*.05; for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float kk=smoothstep(uPush[i].w,0.,length(e)); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*kk*1.2; } lean*=min(1.,1.1/max(length(lean),.001)); if(kd>5.5) lean*=.12;
+        wpos=root+lp*hh+lean*y*y*hh*.9; wpos.y-=dot(lean,lean)*y*y*hh*.3; wnor=normalize(ln+lean*.3+vec3(0.,.25,0.)); vT=aT; vG=mix(g.c,S(84.,116.,40.),.6); vC*=.86+.28*aV.y;
+        vU=aT.x>2.5&&aT.x<3.5?vec2((mod(${TILE.FROND}.,4.)+.02+aT.y*.96)/4.,(floor(${TILE.FROND}./4.)+.5+aT.z*.485)/4.):vec2(aT.y,aT.z);`,
+      alpha: 'if(vT.x>2.5&&vT.x<3.5){ if(texture(tLeaf,vU).a<.38) discard; }',
+      frag: /* glsl */`
+        float m=vT.x; trans=.6; if(m<.5){ albedo=vG*(.55+.7*vT.y); } else if(m<1.5){ albedo=vC*(.62+.5*vT.y); trans=.75; } else if(m<2.5){ albedo=mix(S(150.,84.,16.),S(250.,190.,50.),vT.y); trans=.2; }
+        else if(m<3.5){ vec4 tx=texture(tLeaf,vU); albedo=vC*(.40+tx.r*.95)*(.6+.5*vT.y); }
+        else if(m<4.5){ float sp=length(fract(vec2(vT.z*1.6,vT.y*2.4)+.5*step(.3,vT.y))-.5); albedo=mix(vC*(.6+.55*vT.y),S(250.,240.,222.),smoothstep(.26,.18,sp)*step(vC.g*2.2,vC.r)); trans=.25; gloss=.35; }
+        else if(m<5.5){ albedo=S(226.,206.,176.)*(.55+.3*sin(vT.z*40.)); trans=.4; }
+        else { float rib=smoothstep(.10,.02,abs(vT.z))+.5*smoothstep(.2,.05,abs(fract(vT.y*7.-abs(vT.z)*1.6)-.5)); albedo=mix(vC,S(168.,196.,110.),sat(rib)*.45)*(.6+.5*vT.y); trans=.55; gloss=.28; }`,
+    });
+    const d = { size: 6, near: 0, far: 19 }; this.ring(d, pos, b, v, idx, S, 4); const g = this.rings[this.rings.length - 1].g; g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(tex, 4));
   }
   ring(d, pos, b, v, idx, surf, k) {
     const cap = Math.ceil((2 * d.far / d.size + 2) ** 2), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b, 4)); g.setAttribute('aV', new THREE.Float32BufferAttribute(v, 4)); g.setIndex(idx);
