@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import RAPIER from '../../vendor/rapier.js';
 import { V3, clamp, rand } from '../core/util.js';
-import { N, WORLD } from '../world/terrain.js';
+import { N, WORLD, HALF } from '../world/terrain.js';
 import { Tape } from './tape.js';
 
 export { RAPIER };
@@ -51,9 +51,14 @@ export class Physics {
   async init(terrain, clock, fields) {
     await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.shelf = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
     const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
-    const h = new Float32Array(N * N); for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) h[x * N + z] = terrain.h[z * N + x];
-    this.ground = w.createCollider(RAPIER.ColliderDesc.heightfield(N - 1, N - 1, h, { x: WORLD, y: 1, z: WORLD }).setFriction(0.95));
+    this.grounds = new Map(); this.land = new Set(); for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) this.tile(x, z, 16);
     return this;
+  }
+  /** One 25 m square of ground, as fine as it needs to be. */
+  tile(tx, tz, n) {
+    const T = this.T, k = tz * 32 + tx, S = WORLD / 32, x0 = -HALF + tx * S, z0 = -HALF + tz * S, m = n + 1, h = new Float32Array(m * m), old = this.grounds.get(k); if (n === 16) for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.h[(tz * 16 + z) * N + tx * 16 + x]; else for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.sampleRaw(x0 + x * S / n, z0 + z * S / n);
+    const c = this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, h, { x: S, y: 1, z: S }).setTranslation(x0 + S / 2, 0, z0 + S / 2).setFriction(0.95)); this.grounds.set(k, c); this.land.add(c.handle);
+    if (old) { this.land.delete(old.handle); this.world.removeCollider(old, true); const b = V3(x0 + S / 2, T.height(x0 + S / 2, z0 + S / 2), z0 + S / 2); for (const o of this.list) if (!o.fixed && o.enabled && Math.abs(o.p.x - b.x) < S && Math.abs(o.p.z - b.z) < S) o.rb.wakeUp(); }
   }
   add(desc, cols, o = {}) {
     const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;

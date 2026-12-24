@@ -144,7 +144,7 @@ export class Terrain {
   }
   sampleRaw(x, z) {
     const gx = clamp((x + HALF) / CELL, 0, N - 1.001), gz = clamp((z + HALF) / CELL, 0, N - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, i = iz * N + ix, h = this.h;
-    return lerp(lerp(h[i], h[i + 1], fx), lerp(h[i + N], h[i + N + 1], fx), fz);
+    const y = lerp(lerp(h[i], h[i + 1], fx), lerp(h[i + N], h[i + N + 1], fx), fz); return this.earth?.any ? y + this.earth.at(x, z) : y;
   }
   height(x, z) { return this.sampleRaw(x, z); }
   idx(x, z) { return clamp(Math.round((z + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + HALF) / CELL), 0, N - 1); }
@@ -193,16 +193,17 @@ export class TerrainMesh {
     for (let z = 0; z < T; z++) for (let x = 0; x < T; x++) {
       let lo = 1e9, hi = -1e9;
       for (let j = 0; j <= C; j += 2) for (let i = 0; i <= C; i += 2) { const y = terrain.h[(z * C + j) * N + x * C + i]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
-      this.tiles.push({ x: -HALF + x * size, z: -HALF + z * size, box: new THREE.Box3(V3(-HALF + x * size, lo - 3, -HALF + z * size), V3(-HALF + (x + 1) * size, hi + 2, -HALF + (z + 1) * size)) });
+      this.tiles.push({ lo, hi, dug: 0, x: -HALF + x * size, z: -HALF + z * size, box: new THREE.Box3(V3(-HALF + x * size, lo - 3, -HALF + z * size), V3(-HALF + (x + 1) * size, hi + 2, -HALF + (z + 1) * size)) });
     }
     const surf = R.surface({
-      name: 'terrain', attrs: 'in vec2 aTile;',
-      vary: 'V vec3 vLocal;',
+      name: 'terrain', attrs: 'in vec3 aTile;',
+      vary: 'V vec3 vLocal; V float vDug;',
       vert: /* glsl */`
-        vec2 xz=aTile+position.xz*${size.toFixed(4)}; vec4 l=landAt(xz);
+        vec2 xz=aTile.xy+position.xz*${size.toFixed(4)}; vec4 l=landAt(xz); vDug=aTile.z;
         wpos=vec3(xz.x,l.r-position.y*(1.5+distance(xz,uCam.xz)*.02),xz.y); wnor=vec3(0,1,0); vLocal=position;`,
       frag: /* glsl */`
         vec4 land=landAt(vW.xz); vec3 n=normalize(texture(tNormal,wuv(vW.xz)).xyz*2.-1.);
+        if(vDug>.5){ vec2 u=vW.xz/WORLD+.5; const float e=1./2048.; vec2 dg=vec2(texture(tDig,u+vec2(e,0)).r-texture(tDig,u-vec2(e,0)).r,texture(tDig,u+vec2(0,e)).r-texture(tDig,u-vec2(0,e)).r)/.78125; n=normalize(vec3(n.x-dg.x*n.y,n.y,n.z-dg.y*n.y)); }
         float dist=distance(vW,uCam), det=smoothstep(180.,15.,dist);
         Ground g=groundAt(vW,n,land,texture(tBiome,wuv(vW.xz)),texture(tState,vW.xz/WORLD+.5),.35+.65*det);
         vec3 b=texture(tStroke,vW.xz*.21).gba*2.-1.; vec3 b2=texture(tStroke,vec2((vW.x+vW.z)*.035,vW.y*.16)).gba*2.-1.;
@@ -211,7 +212,7 @@ export class TerrainMesh {
         { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*smoothstep(420.,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         albedo=g.c; gloss=g.gloss; emis=g.emis; ao=1.;`,
     });
-    this.lods = [32, 16, 8].map(seg => {
+    this.lods = [32, 16, 8, 128, 64].map(seg => {
       const g = new THREE.InstancedBufferGeometry(), pos = [], idx = [];
       const v = (x, z, s) => { pos.push(x / seg, s, z / seg); return pos.length / 3 - 1; };
       for (let z = 0; z <= seg; z++) for (let x = 0; x <= seg; x++) v(x, z, 0);
@@ -219,25 +220,27 @@ export class TerrainMesh {
       const skirt = (f) => { for (let k = 0; k < seg; k++) { const [x0, z0] = f(k), [x1, z1] = f(k + 1), a = v(x0, z0, 0), b = v(x1, z1, 0), c = v(x0, z0, 1), d = v(x1, z1, 1); idx.push(a, b, c, b, d, c, a, c, b, b, c, d); } };
       skirt(k => [k, 0]); skirt(k => [k, seg]); skirt(k => [0, k]); skirt(k => [seg, k]);
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-      g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 2), 2).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage));
       return g;
     });
-    this.sh = this.lods.slice(0, 3).map(g => { const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 2), 2).setUsage(THREE.DynamicDrawUsage)); return c; });
+    this.sh = this.lods.map(g => { const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
     this.lods.forEach(g => R.add(g, surf, { shadow: false }));
-    this.sh.forEach((g, c) => R.add(g, surf, { main: false, cascades: [c] }));
+    this.sh.forEach((g, c) => R.add(g, surf, { main: false, cascades: [c % 3] }));
   }
+  /** A 25 m square was opened down to `lo` metres: draw its tile finer from now on. */
+  dug(x, z, lo) { const t = this.tiles[(z >> 1) * 16 + (x >> 1)]; t.dug = 1; t.box.min.y = Math.min(t.box.min.y, t.lo + lo); t.box.max.y = Math.max(t.box.max.y, t.hi + 6); }
   update(cam, frustum) {
-    const n = [0, 0, 0], half = this.size / 2;
+    const n = [0, 0, 0, 0, 0], half = this.size / 2;
     for (const t of this.tiles) {
       if (!frustum.intersectsBox(t.box)) continue;
-      const d = Math.max(Math.abs(cam.x - t.x - half), Math.abs(cam.z - t.z - half)) - half, l = d < 45 ? 0 : d < 190 ? 1 : 2;
-      this.lods[l].attributes.aTile.array.set([t.x, t.z], n[l]++ * 2);
+      const d = Math.max(Math.abs(cam.x - t.x - half), Math.abs(cam.z - t.z - half)) - half, l = t.dug ? d < 34 ? 3 : d < 130 ? 4 : d < 260 ? 0 : 1 : d < 45 ? 0 : d < 190 ? 1 : 2;
+      this.lods[l].attributes.aTile.array.set([t.x, t.z, t.dug], n[l]++ * 3);
     }
     this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
   }
   updateShadow(c, centre, r) {
-    let n = 0; const a = this.sh[c].attributes.aTile, half = this.size / 2;
-    for (const t of this.tiles) if (Math.abs(centre.x - t.x - half) < half + r && Math.abs(centre.z - t.z - half) < half + r) a.array.set([t.x, t.z], n++ * 2);
-    this.sh[c].instanceCount = n; a.needsUpdate = true;
+    const half = this.size / 2, fine = this.sh[c + 3]; let n = 0, m = 0; const a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile;
+    for (const t of this.tiles) if (Math.abs(centre.x - t.x - half) < half + r && Math.abs(centre.z - t.z - half) < half + r) { if (t.dug && fine) b.array.set([t.x, t.z, 1], m++ * 3); else a.array.set([t.x, t.z, t.dug], n++ * 3); }
+    this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
   }
 }

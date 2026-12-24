@@ -21,7 +21,7 @@ export const COMMON = /* glsl */`
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DShadow;
 uniform float uTime;
 uniform vec3 uCam;
-uniform sampler2D tHeight, tNormal, tBiome, tState, tStroke;
+uniform sampler2D tHeight, tNormal, tBiome, tState, tStroke, tDig; uniform float uDug;
 #define WORLD 800.
 #define SPR vec3(${SPRINGS.x}.,${SPRINGS.z}.,${SPRINGS.r}.)
 #define HN 513.
@@ -32,9 +32,12 @@ vec2 wuv(vec2 xz){return (xz/WORLD+.5)*((HN-1.)/HN)+.5/HN;}
 // R height, G water level, B distance to path, A distance to river centre
 vec4 landAt(vec2 xz){
   vec2 g=clamp((xz/WORLD+.5)*(HN-1.),0.,HN-1.002); ivec2 i=ivec2(g); vec2 f=fract(g);
-  return mix(mix(texelFetch(tHeight,i,0),texelFetch(tHeight,i+ivec2(1,0),0),f.x),
+  vec4 l=mix(mix(texelFetch(tHeight,i,0),texelFetch(tHeight,i+ivec2(1,0),0),f.x),
              mix(texelFetch(tHeight,i+ivec2(0,1),0),texelFetch(tHeight,i+ivec2(1,1),0),f.x),f.y);
+  if(uDug>.5) l.r+=textureLod(tDig,xz/WORLD+.5,0.).r; return l;
 }
+/** x metres the ground has moved, y how freshly it was opened */
+vec2 digAt(vec2 xz){ return uDug>.5?textureLod(tDig,xz/WORLD+.5,0.).rg:vec2(0); }
 ${FIELDS_GLSL}
 `;
 
@@ -89,6 +92,14 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
     float bch=bio.y*step(land.g,-1.); mud=mix(mud,mix(S(204.,166.,116.),S(244.,214.,164.),t),bch); sh=max(sh,bch*smoothstep(-2.6,-1.2,wl));
     vec3 tr=mix(mix(S(198.,122.,70.),S(232.,170.,106.),t),mix(S(222.,206.,176.),S(252.,244.,222.),t),smoothstep(-.75,-.2,wl+(t-.5)*.4)); tr=mix(tr,S(196.,232.,216.),smoothstep(.0,.35,wl)); mud=mix(mud,tr,spr); sh=max(sh,spr*smoothstep(-1.,-.5,wl)); }
   g.c=mix(g.c,mud,sh); g.grass*=1.-smoothstep(-.35,-.05,wl); g.gloss=max(g.gloss,smoothstep(-.25,.05,wl)*.7);
+  // opened ground: turf, subsoil with stones in it, clay, then the rock the country stands on
+  { vec2 dg=digAt(p.xz); if(dg.y>.02){ float r1=vnoise(p.xz*2.3), ex=smoothstep(.16,.42,dg.y+(t-.5)*.25+(r1-.5)*.3); vec4 q=pebbles(p.xz*2.1+vec2(p.y*.9,p.y*.7)), q2=pebbles(p.xz*5.3+vec2(p.y*2.1,-p.y*1.7)+7.); float y=max(-dg.x,0.)+(vnoise(p.xz*.8+p.y*.3)-.5)*.55+(t-.5)*.3, st1=vnoise(vec2(p.y*2.6+vnoise(p.xz*.6)*1.4,3.)), k1=smoothstep(.15,.6,y), k2=smoothstep(1.6,3.1,y+st1*.7), k3=smoothstep(4.,6.2,y);
+    vec3 af=mix(mix(S(44.,31.,25.),S(92.,66.,46.),t),mix(S(112.,72.,46.),S(178.,124.,80.),t),k1); af=mix(af,mix(S(150.,92.,58.),S(206.,152.,104.),st1),k2); af=mix(af,mix(S(82.,76.,80.),S(160.,150.,144.),t),k3);
+    vec3 ae=mix(mix(S(142.,72.,40.),S(196.,112.,66.),t),mix(S(196.,112.,72.),S(236.,176.,122.),st1),k1); ae=mix(ae,mix(S(120.,56.,46.),S(186.,98.,72.),st1),k2);
+    vec3 am=mix(mix(S(28.,26.,20.),S(66.,54.,36.),t),mix(S(78.,58.,38.),S(140.,108.,70.),t),k1); am=mix(am,mix(S(112.,96.,74.),S(168.,150.,118.),st1),k2);
+    vec3 aw=mix(mix(S(206.,220.,240.),S(246.,250.,255.),t),mix(S(134.,178.,214.),S(196.,226.,244.),st1),k1); aw=mix(aw,mix(S(58.,68.,92.),S(128.,140.,164.),t),k2);
+    vec3 e=af*bio.x+ae*bio.y+am*bio.z+aw*bio.w; float stn=step(.62,q.x)*(1.-bio.w*(1.-k2)); vec3 sc=mix(S(104.,96.,92.),S(196.,182.,164.),q.x*3.-1.86); sc=mix(sc,S(206.,140.,96.),bio.y*.7); e=mix(e,sc,stn*smoothstep(.1,.5,q.y)*.85); e*=mix(.72,1.06,min(q.y,.3+.7*q2.y)); e*=1.-.30*smoothstep(.4,3.5,-dg.x)*(1.-bio.w*.6);
+    g.c=mix(g.c,e,ex); g.h=mix(g.h,q.y*.075*(.4+stn)+q2.y*.028,ex); g.grass*=1.-smoothstep(.10,.30,dg.y); g.gloss*=1.-ex; g.bump=mix(g.bump,1.,ex); } }
   // living state: x burnt, y burning, z wet, w fresh snow
   float bn=smoothstep(.12,.55,st.x+(t-.5)*.35);
   g.c=mix(g.c,mix(S(24.,20.,20.),S(72.,62.,60.),t*t),bn*.94); g.grass*=1.-bn*.97;

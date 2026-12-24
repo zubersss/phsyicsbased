@@ -10,7 +10,7 @@ const HEAD = 'in vec4 aB; in vec4 aV; in vec4 iTile;', UNI = 'uniform vec4 uPush
 const ROOT = /* glsl */`
   float c=iTile.w>1.5?-1.:1., s=mod(iTile.w,2.)>.5?-1.:1.; vec2 r=(aB.xy-.5)*vec2(c,s); if(iTile.w>3.5) r=r.yx; vec2 xz=iTile.xy+(r+.5)*iTile.z;
   float dist=distance(xz,uCam.xz); vec4 land=landAt(xz); vec3 gn=normalize(textureLod(tNormal,wuv(xz),0.).xyz*2.-1.); vec4 bio=textureLod(tBiome,wuv(xz),0.), st=textureLod(tState,xz/WORLD+.5,0.), gm=textureLod(tGround,xz/WORLD+.5,0.);
-  Gd g; g.c=gm.rgb*gm.rgb; g.grass=gm.a; float brn=smoothstep(.12,.55,st.x); g.c=mix(g.c,S(44.,38.,37.),brn*.94)*(1.-.42*st.z*(1.-bio.w)); g.grass*=1.-brn*.97; g.c=mix(g.c,S(232.,240.,250.),smoothstep(.2,.6,st.w)); g.grass*=1.-st.w*.7;
+  Gd g; g.c=gm.rgb*gm.rgb; g.grass=gm.a; float brn=smoothstep(.12,.55,st.x); g.c=mix(g.c,S(44.,38.,37.),brn*.94)*(1.-.42*st.z*(1.-bio.w)); g.grass*=1.-brn*.97; g.c=mix(g.c,S(232.,240.,250.),smoothstep(.2,.6,st.w)); g.grass*=1.-st.w*.7; g.grass*=1.-smoothstep(.10,.34,digAt(xz).y);
   vec3 root=vec3(xz.x,land.r-.03,xz.y); float ring=smoothstep(uRing.y,uRing.y*.8,dist)*smoothstep(max(uRing.x,.01)*.72,max(uRing.x,.01),dist+.01);`;
 const BAKE = 2048;
 

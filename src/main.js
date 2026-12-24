@@ -15,6 +15,7 @@ import { Props } from './world/props.js';
 import { Village } from './world/village.js';
 import { Destruction } from './world/destruction.js';
 import { Globes } from './world/globes.js';
+import { Earth } from './world/earth.js';
 import { Physics, RAPIER } from './physics/world.js';
 import { Player } from './player/controller.js';
 import { Powers } from './player/powers.js';
@@ -48,7 +49,7 @@ class Game {
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
     await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
-    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); });
+    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
     await step(0.80, 'Stitching a robe', () => { this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
@@ -82,7 +83,7 @@ class Game {
     const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
     this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
     if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
-    this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); this.village.tick(dt, this); this.destroy.tick(dt); this.globes.tick(rew ? dt : dt * Math.min(fast, 4));
+    this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); this.globes.tick(rew ? dt : dt * Math.min(fast, 4));
     this.player.update(dt); this.life(dt, fast); this.ambience(dt); this.pushers();
     this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);

@@ -44,7 +44,7 @@ export class Renderer {
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
       uCam: { value: V3() },
-      uIVP: { value: m4() }, uVP: { value: m4() }, uPVP: { value: m4() }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 },
+      uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uVP: { value: m4() }, uPVP: { value: m4() }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 },
       tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
       uLn: { value: 0 }, uLp: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
       uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
