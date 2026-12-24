@@ -4,6 +4,7 @@ import { V3, clamp, lerp, damp, rand, smooth, nextTask, TAU } from './core/util.
 import { Fields, F } from './physics/fields.js';
 import { Renderer, QUALITY } from './render/pipeline.js';
 import { loadMaterials, loadLight } from './render/materials.js';
+import { loadMagus } from './player/wizard.js';
 import { strokeTexture, leafAtlas, noiseTable } from './render/textures.js';
 import { Particles, Rain, PT } from './render/particles.js';
 import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
@@ -44,6 +45,7 @@ class Game {
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
+    const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
     await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); });
     const R = this.R;
@@ -53,7 +55,7 @@ class Game {
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
     await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
-    await step(0.80, 'Stitching a robe', () => { this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
+    await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
     await step(0.91, 'Waking the villagers', () => { this.folk = new Folk(this); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
