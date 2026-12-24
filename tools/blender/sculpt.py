@@ -62,7 +62,7 @@ class Clay:
         for ax in range(3):
             u, v = (ax + 1) % 3, (ax + 2) % 3; a = np.moveaxis(neg, (ax, u, v), (0, 1, 2)); I = np.moveaxis(idx, (ax, u, v), (0, 1, 2)); A, B = a[:-1, 1:-1, 1:-1], a[1:, 1:-1, 1:-1]; e = np.argwhere(A != B); f = A[tuple(e.T)]; i, j, k = e.T; q = np.stack([I[i, j, k], I[i, j + 1, k], I[i, j + 1, k + 1], I[i, j, k + 1]], 1); q[~f] = q[~f][:, ::-1]; Q.append(q)
         Q = np.concatenate(Q); Q = Q[(Q >= 0).all(1)]; from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
-        _, lb = connected_components(coo_matrix((np.ones(len(Q) * 2, np.int8), (np.r_[Q[:, 0], Q[:, 1]], np.r_[Q[:, 1], Q[:, 2]])), shape=(len(act),) * 2)); big = np.bincount(lb)[lb] > 120; mp = np.cumsum(big) - 1; Q = mp[Q[big[Q].all(1)]]; act, P = act[big], P[big]; g = act + P - 1; # crumbs swept up
+        _, lb = connected_components(coo_matrix((np.ones(Q.size, bool), (Q.ravel(), np.roll(Q, 1, 1).ravel())), shape=(len(act),) * 2)); big = np.bincount(lb)[lb] > 120; mp = np.cumsum(big) - 1; Q = mp[Q[big[Q].all(1)]]; act, P = act[big], P[big]; g = act + P - 1; # crumbs swept up
         co = g.T; att = np.stack([nd.map_coordinates(s.c[..., i], co, order=1, mode='nearest') for i in range(3)] + [nd.map_coordinates(s.m[..., i], co, order=1, mode='nearest') for i in range(2)], 1); return (s.lo + g * s.v), Q, np.clip(att, 0, 1)
 def spline(pts, sub=6):
     p = np.array(pts, float)
@@ -75,11 +75,15 @@ def _run(k): return _job(k)
 class Model:
     """Collects sculpted parts, then reduces, unwraps, bakes and writes them."""
     def __init__(s, bones): s.parts, s.bones = [], bones
-    def add(s, clay, tris, weight, mt=0, scale=1., group=0):
+    def add(s, clay, tris, weight, mt=0, scale=1., group=0, slot=0):
         """Mesh a sculpt, and reduce it by quadric error to about this many triangles."""
         import fast_simplification as fs
-        v, f, a = clay.mesh() if isinstance(clay, Clay) else clay; t = np.concatenate([f[:, :3], f[:, [0, 2, 3]]]).astype(np.int32); c = v.mean(0); lv, lf = fs.simplify(((v - c) * 100).astype(F), t, target_reduction=max(0., 1 - tris / len(t))); lv = lv / 100 + c; lf = lf[(lf[:, 0] != lf[:, 1]) & (lf[:, 1] != lf[:, 2]) & (lf[:, 0] != lf[:, 2])]
-        q = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 3]] - v[f[:, 0]]); n = np.zeros_like(v); [np.add.at(n, f[:, i], q) for i in range(4)]; mv, mf = fs.simplify(((v - c) * 100).astype(F), t, target_reduction=.90); b0, b1, w = weight(lv) if callable(weight) else (weight, weight, 0.); o = np.ones(len(lv)); s.parts.append(dict(v=v, f=f, a=a, n=n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12), mv=mv / 100 + c, mf=mf, lv=lv, lf=lf.astype(np.uint32), w=np.stack([o * b0, o * b1, o * w], 1), mt=mt, scale=scale, group=group)); return s
+        v, f, a = clay.mesh() if isinstance(clay, Clay) else clay; t = np.concatenate([f[:, :3], f[:, [0, 2, 3]]]).astype(np.int32); c = v.mean(0); lv, lf = fs.simplify(((v - c) * 100).astype(F), t, target_reduction=max(0., 1 - tris / len(t))); lv = lv.astype(F)
+        for g in range(8): # thin shells need several passes to come down
+            if len(lf) < tris * 1.12: break
+            lv, lf = fs.simplify(lv, lf.astype(np.int32), target_reduction=1 - tris / len(lf), agg=min(12, 8 + g))
+        lv = lv / 100 + c; lf = lf[(lf[:, 0] != lf[:, 1]) & (lf[:, 1] != lf[:, 2]) & (lf[:, 0] != lf[:, 2])]
+        q = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 3]] - v[f[:, 0]]); n = np.zeros_like(v); [np.add.at(n, f[:, i], q) for i in range(4)]; mv, mf = fs.simplify(((v - c) * 100).astype(F), t, target_reduction=.90); b0, b1, w = weight(lv) if callable(weight) else (weight, weight, 0.); o = np.ones(len(lv)); s.parts.append(dict(v=v, f=f, a=a, n=n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12), mv=mv / 100 + c, mf=mf, lv=lv, lf=lf.astype(np.uint32), w=np.stack([o * b0, o * b1, o * w], 1), mt=mt, scale=scale, group=group, slot=slot)); return s
     def sculpt(s, parts, names):
         """Shape the named parts side by side, one process to a core."""
         import multiprocessing as mp
@@ -105,7 +109,12 @@ class Model:
         # occlusion, gathered on a tenth of the sculpt while the parts sit together, plus the finest creases from the sculpt itself
         hi = [build('hi%d' % i, p['mv'], p['mf']) for i, p in enumerate(s.parts)]; say('sculpt', sum(len(p['f']) for p in s.parts), 'quads'); w.light_settings.distance = .12; grey = mat()
         for h in hi: h.data.materials.append(grey); t = h.data.attributes.new('ao', 'FLOAT_COLOR', 'POINT'); h.data.color_attributes.active_color = h.data.color_attributes['ao']
-        cy.samples = ao; only(*hi); bpy.ops.object.bake(type='AO', target='VERTEX_COLORS'); say('occlusion')
+        cy.samples = ao; alt = sorted({p['group'] for p in s.parts}) if any(p['slot'] for p in s.parts) else [0] # alternatives never shade each other
+        for g in alt:
+            on = [h for h, p in zip(hi, s.parts) if len(alt) == 1 or p['group'] == g]; see = [h for h, p in zip(hi, s.parts) if len(alt) == 1 or p['group'] == g or (p['group'] == 0 and g < 48)]
+            for h in hi: h.hide_render = h not in see
+            only(*on); bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
+        say('occlusion')
         from scipy.spatial import cKDTree
         for h, p in zip(hi, s.parts):
             q = np.empty(len(p['mv']) * 4, F); h.data.attributes['ao'].data.foreach_get('color', q); dd, ii = cKDTree(p['mv']).query(p['v'], k=4, workers=4); k = 1 / (dd + 1e-4); k /= k.sum(1, keepdims=True); o = (q.reshape(-1, 4)[ii, 0] * k).sum(1); m, c = np.zeros_like(p['v']), np.zeros(len(p['v'])); [(np.add.at(m, p['f'][:, i], p['v'][p['f'][:, j]]), np.add.at(c, p['f'][:, i], 1)) for i, j in ((0, 1), (1, 2), (2, 3), (3, 0))]
@@ -129,27 +138,27 @@ class Model:
                 if abs(D) < 1e-9: continue
                 X_, Y_ = np.meshgrid(np.arange(max(x0, 0), min(x1, size)), np.arange(max(y0, 0), min(y1, size))); qx, qy = X_ + .5, Y_ + .5; w1 = ((qx - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (qy - A[1])) / D; w2 = ((B[0] - A[0]) * (qy - A[1]) - (qx - A[0]) * (B[1] - A[1])) / D; w0 = 1 - w1 - w2; e = .8 / math.sqrt(abs(D)); m = (w0 > -e) & (w1 > -e) & (w2 > -e)
                 if m.any(): xy.append(np.c_[X_[m], Y_[m]]); w0, w1, w2 = w0[m], w1[m], w2[m]; pos.append(w0[:, None] * v[tr[0]] + w1[:, None] * v[tr[1]] + w2[:, None] * v[tr[2]]); nor.append(np.tile(q[t], (m.sum(), 1)))
-            xy, pos, nor = np.concatenate(xy), np.concatenate(pos), np.concatenate(nor); _, ii = cKDTree(np.c_[p['v'], p['n'] * .02].astype(F)).query(np.c_[pos, nor * .02].astype(F), k=5, workers=4); dd = np.linalg.norm(p['v'][ii] - pos[:, None], axis=2); al = np.einsum('ijk,ik->ij', p['n'][ii], nor); w_ = np.maximum(al, .0) ** 2 / (dd + 2e-4) ** 2 + 1e-9 / (dd + 1e-5); w_ /= w_.sum(1, keepdims=True); src = np.concatenate([p['a'][:, :5], p['ao'][:, None]], 1); g = np.einsum('ij,ijk->ik', w_, src[ii]); n = np.einsum('ij,ijk->ik', w_, p['n'][ii]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); oc = np.stack([n[:, 0], n[:, 1], n[:, 2]], 1);
+            xy, pos, nor = np.concatenate(xy), np.concatenate(pos), np.concatenate(nor); _, ii = cKDTree(np.c_[p['v'], p['n'] * .04].astype(F)).query(np.c_[pos, nor * .04].astype(F), k=5, workers=4); dd = np.linalg.norm(p['v'][ii] - pos[:, None], axis=2); al = np.einsum('ijk,ik->ij', p['n'][ii], nor); w_ = np.maximum(al, .0) ** 2 / (dd + 2e-4) ** 2 + 1e-9 / (dd + 1e-5); w_ /= w_.sum(1, keepdims=True); src = np.concatenate([p['a'][:, :5], p['ao'][:, None]], 1); g = np.einsum('ij,ijk->ik', w_, src[ii]); n = np.einsum('ij,ijk->ik', w_, p['n'][ii]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); oc = np.stack([n[:, 0], n[:, 1], n[:, 2]], 1);
             if k == 0: N = np.zeros((size, size, 3), F)
-            S[xy[:, 1], xy[:, 0], :6] = g; N[xy[:, 1], xy[:, 0]] = oc; hit[xy[:, 1], xy[:, 0]] = True; P.append(v); U.append(uv); I.append(f.ravel() + base); base += len(v); BW.append(p['w'][vm]); X.append(np.tile([p['mt'], p['group']], (len(v), 1)))
+            S[xy[:, 1], xy[:, 0], :6] = g; N[xy[:, 1], xy[:, 0]] = oc; hit[xy[:, 1], xy[:, 0]] = True; P.append(v); U.append(uv); I.append(f.ravel() + base); base += len(v); BW.append(p['w'][vm]); X.append(np.tile([p['mt'], p['group'], p['slot']], (len(v), 1)))
         say('baked'); idx = nd.distance_transform_edt(~hit, return_distances=False, return_indices=True); S, N = S[tuple(idx)], N[tuple(idx)]; img = lambda a, k, q: Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f'{out}/{name}-{k}.jpg', quality=q, subsampling=0) # row 0 is v = 0
         img(S[..., :3] ** .5, 'c', 86); img(S[::2, ::2, 3:6] * .25 + S[1::2, ::2, 3:6] * .25 + S[::2, 1::2, 3:6] * .25 + S[1::2, 1::2, 3:6] * .25, 'm', 86); img(N * .5 + .5, 'n', 87)
         write(f'{out}/{name}.json', np.concatenate(P), np.concatenate(U), np.concatenate(I), np.concatenate(BW), np.concatenate(X), s.bones); say('wrote', base, 'vertices', len(np.concatenate(I)) // 3, 'triangles', [os.path.getsize(f'{out}/{name}{e}') // 1024 for e in ('.json', '-c.jpg', '-m.jpg', '-n.jpg')], 'KB'); return s
 REC = np.dtype([('p', '<u2', 3), ('b', 'u1', 2), ('u', '<u2', 2), ('w', 'u1', 4)])
 def write(path, P, U, I, BW, X, bones):
-    """A JSON file: the header, then in base64 the vertices (position u16x3, bone0 u8, bone1 u8, uv u16x2, weight u8, material u8, group u8, 0) and the index."""
+    """A JSON file: the header, then in base64 the vertices (position u16x3, bone0 u8, bone1 u8, uv u16x2, weight u8, material u8, group u8, slot u8) and the index."""
     import base64
-    lo, hi = P.min(0), P.max(0); n = len(P); rec = np.zeros(n, dtype=REC); rec['p'] = np.round((P - lo) / (hi - lo) * 65535); rec['b'] = BW[:, :2]; rec['u'] = np.round(np.clip(U, 0, 1) * 65535); rec['w'][:, 0] = np.round(BW[:, 2] * 255); rec['w'][:, 1:3] = X; e = lambda a: base64.b64encode(a.tobytes()).decode()
+    lo, hi = P.min(0), P.max(0); n = len(P); rec = np.zeros(n, dtype=REC); rec['p'] = np.round((P - lo) / (hi - lo) * 65535); rec['b'] = BW[:, :2]; rec['u'] = np.round(np.clip(U, 0, 1) * 65535); rec['w'][:, 0] = np.round(BW[:, 2] * 255); rec['w'][:, 1:4] = X; e = lambda a: base64.b64encode(a.tobytes()).decode()
     json.dump(dict(n=n, i=len(I), lo=[round(float(x), 6) for x in lo], hi=[round(float(x), 6) for x in hi], bones=bones, wide=n > 65535, v=e(rec), f=e(I.astype('<u4' if n > 65535 else '<u2'))), open(path, 'w'))
-def preview(path, stem, shots, W=700, H=900, out='p.jpg', light=(1, 1), cols=None):
+def preview(path, stem, shots, W=700, H=900, out='p.jpg', light=(1, 1), cols=None, pick=None, dyes=()):
     """Look at a baked model the way the game will: python-side Cycles render of the light mesh and its atlas."""
     import bpy
     from PIL import Image
-    import base64; h = json.load(open(f'{path}/{stem}.json')); rec = np.frombuffer(base64.b64decode(h['v']), dtype=REC); ix = np.frombuffer(base64.b64decode(h['f']), '<u4' if h['wide'] else '<u2').reshape(-1, 3); v = np.array(h['lo']) + rec['p'] / 65535 * (np.array(h['hi']) - np.array(h['lo'])); uv = rec['u'] / 65535
+    import base64; h = json.load(open(f'{path}/{stem}.json')); rec = np.frombuffer(base64.b64decode(h['v']), dtype=REC); ix = np.frombuffer(base64.b64decode(h['f']), '<u4' if h['wide'] else '<u2').reshape(-1, 3); g_ = rec['w'][ix[:, 0], 2]; ix = ix[(g_ == 0) | np.isin(g_, pick)] if pick is not None else ix; v = np.array(h['lo']) + rec['p'] / 65535 * (np.array(h['hi']) - np.array(h['lo'])); uv = rec['u'] / 65535
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 20; sc.cycles.use_denoising = False; sc.render.resolution_x, sc.render.resolution_y = W, H; sc.view_settings.view_transform = 'AgX'; me = bpy.data.meshes.new('m'); me.from_pydata([(x, -z, y) for x, y, z in v], [], ix.tolist()); me.polygons.foreach_set('use_smooth', np.ones(len(ix), bool)); ul = me.uv_layers.new(name='uv'); uv = np.c_[uv[:, 0], 1 - uv[:, 1]]; ul.data.foreach_set('uv', uv[ix.ravel()].astype(F).ravel()); ob = bpy.data.objects.new('m', me); sc.collection.objects.link(ob)
     m = bpy.data.materials.new('m'); m.use_nodes = True; nt = m.node_tree; bs = nt.nodes['Principled BSDF']; tx = {}
     for k in 'cmn': t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(f'{path}/{stem}-{k}.jpg'); t.image.colorspace_settings.name = 'Non-Color'; tx[k] = t
-    g = nt.nodes.new('ShaderNodeGamma'); g.inputs[1].default_value = 2.; nt.links.new(tx['c'].outputs[0], g.inputs[0]); sp = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(tx['m'].outputs[0], sp.inputs[0]); mx = nt.nodes.new('ShaderNodeVectorMath'); mx.operation = 'SCALE'; nt.links.new(g.outputs[0], mx.inputs[0]); nt.links.new(sp.outputs[2], mx.inputs['Scale']); nt.links.new(mx.outputs[0], bs.inputs['Base Color']); nt.links.new(sp.outputs[0], bs.inputs['Roughness']); nt.links.new(sp.outputs[1], bs.inputs['Metallic'])
+    dy = np.ones((h['n'], 4), F); [dy.__setitem__((rec['w'][:, 3] == i + 1, slice(0, 3)), hexc(q)) for i, q in enumerate(dyes)]; me.attributes.new('dye', 'FLOAT_COLOR', 'POINT').data.foreach_set('color', dy.ravel()); g = nt.nodes.new('ShaderNodeGamma'); g.inputs[1].default_value = 2.; nt.links.new(tx['c'].outputs[0], g.inputs[0]); sp = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(tx['m'].outputs[0], sp.inputs[0]); mx = nt.nodes.new('ShaderNodeVectorMath'); mx.operation = 'SCALE'; nt.links.new(g.outputs[0], mx.inputs[0]); nt.links.new(sp.outputs[2], mx.inputs['Scale']); da = nt.nodes.new('ShaderNodeAttribute'); da.attribute_name = 'dye'; dm = nt.nodes.new('ShaderNodeVectorMath'); dm.operation = 'MULTIPLY'; nt.links.new(mx.outputs[0], dm.inputs[0]); nt.links.new(da.outputs['Color'], dm.inputs[1]); nt.links.new(dm.outputs[0], bs.inputs['Base Color']); nt.links.new(sp.outputs[0], bs.inputs['Roughness']); nt.links.new(sp.outputs[1], bs.inputs['Metallic'])
     s3 = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(tx['n'].outputs[0], s3.inputs[0]); cb = nt.nodes.new('ShaderNodeCombineXYZ'); mp = [nt.nodes.new('ShaderNodeMath') for _ in range(3)]
     for q, src, sg in ((0, 0, 2), (1, 2, -2), (2, 1, 2)): mp[q].operation = 'MULTIPLY_ADD'; mp[q].inputs[1].default_value = sg; mp[q].inputs[2].default_value = -1 if sg > 0 else 1; nt.links.new(s3.outputs[src], mp[q].inputs[0]); nt.links.new(mp[q].outputs[0], cb.inputs[q])
     nt.links.new(cb.outputs[0], bs.inputs['Normal']); me.materials.append(m); wd = bpy.data.worlds.new('w'); sc.world = wd; wd.use_nodes = True; wd.node_tree.nodes['Background'].inputs[0].default_value = (.42, .52, .68, 1); wd.node_tree.nodes['Background'].inputs[1].default_value = .8 * light[1]; L = bpy.data.lights.new('s', 'SUN'); L.energy = 3.6 * light[0]; L.angle = .05; L.color = (1, .9, .74); lo_ = bpy.data.objects.new('s', L); lo_.rotation_euler = (.85, .15, .75); sc.collection.objects.link(lo_)

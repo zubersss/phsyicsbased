@@ -17,8 +17,8 @@ export class Cloth {
   reset(m) { for (let i = 0; i < this.x.length; i += 3) { p.fromArray(this.rest, i).applyMatrix4(m); p.toArray(this.x, i); p.toArray(this.v, i); } }
   shift(d) { for (let i = 0; i < this.x.length; i += 3) { this.x[i] += d.x; this.x[i + 1] += d.y; this.x[i + 2] += d.z; this.v[i] += d.x; this.v[i + 1] += d.y; this.v[i + 2] += d.z; } }
   /** caps: [ax,ay,az,bx,by,bz,ra,rb] tapered capsules in world space. */
-  step(h, m, env, caps, carry, floorY) {
-    const { x, v, cols, rows, rest, len, K } = this, n = cols * rows, mid = p.fromArray(x, ((rows >> 1) * cols + (cols >> 1)) * 3); const g = env.fields.accelAt(mid, a), gx = a.x, gy = a.y - 9.81 * g, gz = a.z; env.fields.windAt(mid, w); const hh = h * h, dr = this.drag;
+  step(h, m, env, caps, carry, floorY, air = null) {
+    const { x, v, cols, rows, rest, len, K } = this, n = cols * rows, mid = p.fromArray(x, ((rows >> 1) * cols + (cols >> 1)) * 3); const g = env.fields.accelAt(mid, a), gx = a.x, gy = a.y - 9.81 * g, gz = a.z; env.fields.windAt(mid, w); if (air) w.add(air); const hh = h * h, dr = this.drag;
     for (let i = 0; i < cols; i++) { p.fromArray(rest, i * 3).applyMatrix4(m); p.toArray(x, i * 3); p.toArray(v, i * 3); }
     for (let i = cols; i < n; i++) {
       const j = i * 3; let vx = (x[j] - v[j]) / h, vy = (x[j + 1] - v[j + 1]) / h, vz = (x[j + 2] - v[j + 2]) / h; v[j] = x[j]; v[j + 1] = x[j + 1]; v[j + 2] = x[j + 2];

@@ -26,7 +26,7 @@ export class Skeleton {
 export class Sculpt {
   constructor() { this.p = []; this.n = []; this.c = []; this.b = []; this.v = []; this.f = []; this.i = []; this.va = 0; this.mat = 0; }
   as(variant = 0, mat = 0) { this.va = variant; this.mat = mat; return this; }
-  col(c) { return typeof c === 'number' ? [[0, 0, 0], c] : [linArr(c), 0]; }
+  col(c) { return typeof c === 'number' ? [[1, 1, 1], c] : [linArr(c), 0]; }
   vert(p, n, c, b) { const [k, s] = c; this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.c.push(...k); this.b.push(b[0], b[1], b[2], s); this.v.push(this.va, this.mat); this.f.push(0, 0, 0, 0); return this.p.length / 3 - 1; }
   /** rings: [x, y, z, rx, ry, bone | [a, b, w], colour?, belly?]. Sweeps an ellipse along the points. */
   tube(rings, o = {}) {
@@ -48,6 +48,11 @@ export class Sculpt {
 export const frame = (x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1));
 export { lin };
 
+/** What a cut or a vanishing body looks like, whoever it belongs to. */
+const CUT = /* glsl */`
+        // a cut body shows no inside, only the dark the blade came from, with a bright edge
+        if(vCl.z>.5){ if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=eyeV; emis=.5+st*5.; gloss=0.; } float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`;
+
 /** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group.
  *  Three meshes read the same poses: a fine one for whoever is close, a light one for the rest and for all
  *  shadows, and thin shells of fur around the nearest. */
@@ -55,10 +60,11 @@ export class Crowd {
   constructor(R, skel, s, cap) {
     this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.n = 0; this.D = new Float32Array(cap); this.Z = new Float32Array(cap);
     const small = R.qname === 'low' || R.qname === 'phone', S = Crowd.surface(R, t, skel.n), rows = (g, n) => { const q = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); q.setAttribute('aRow', a); q.instanceCount = 0; return { g: q, a, n: 0 }; };
-    this.maxHi = small ? 5 : 14; this.maxFur = R.qname === 'low' ? 0 : small ? 2 : 5; this.shells = small ? 7 : R.qname === 'ultra' ? 16 : 11; const lo = s.lo || s.geom; this.hi = rows(s.geom, cap); this.lo = rows(lo, cap); this.sh = rows(lo, cap); this.hi.m = R.add(this.hi.g, S, { shadow: false }); this.lo.m = R.add(this.lo.g, S, { shadow: false }); this.sh.m = R.add(this.sh.g, S, { main: false });
+    this.maxHi = small ? 5 : 14; this.maxFur = R.qname === 'low' ? 0 : small ? 2 : 5; this.shells = small ? 7 : R.qname === 'ultra' ? 16 : 11; const lo = s.lo || s.geom; this.hi = rows(s.model?.geom || s.geom, cap); this.lo = rows(lo, cap); this.sh = rows(lo, cap); this.hi.m = R.add(this.hi.g, s.model ? Crowd.surface(R, t, skel.n, false, s.model) : S, { shadow: false }); this.lo.m = R.add(this.lo.g, S, { shadow: false }); this.sh.m = R.add(this.sh.g, S, { main: false });
     if (s.shells && this.maxFur) { const f = this.fur = rows(s.geom, this.maxFur * this.shells), F = s.geom.attributes.aF.array, I = s.geom.index.array, keep = []; for (let i = 0; i < I.length; i += 3) if (F[I[i] * 4 + 3] + F[I[i + 1] * 4 + 3] + F[I[i + 2] * 4 + 3] > 0.012) keep.push(I[i], I[i + 1], I[i + 2]); f.g.setIndex(keep); f.m = R.add(f.g, Crowd.surface(R, t, skel.n, true), { shadow: false }); }
   }
-  static surface(R, tex, nb, fur = false) {
+  static surface(R, tex, nb, fur = false, model = null) {
+    if (model) return Crowd.sculpted(R, tex, nb, model);
     return R.surface({
       name: fur ? 'fur' : 'creature', attrs: 'in vec3 aCol; in vec4 aB; in vec2 aV; in vec4 aF; in vec2 aRow;', uni: 'uniform highp sampler2D tBone; uniform float uNb,uNight,uStorm;', vary: 'V vec3 vC; V float vM; V vec3 vP; V vec4 vI; V vec3 vCl; V vec4 vFl; V vec3 vSd; V vec3 vNo; V float vBk;', fns: 'float fh(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }', uniforms: { tBone: { value: tex }, uNb: { value: nb } }, side: fur ? THREE.FrontSide : THREE.DoubleSide, flip: !fur,
       alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }' + (fur ? /* glsl */`
@@ -80,8 +86,26 @@ export class Crowd {
         if(vFl.w>.0009){ vec3 f=normalize(vFl.xyz), sdm=normalize(cross(vNo,f)); vec2 q=vec2(dot(vP,sdm)*mix(16.,7.,sat(vFl.w*18.)),dot(vP,f)*2.6); vec4 h1=texture(tStroke,q),h2=texture(tStroke,q*2.7+.37); float st=h1.r*.6+h2.r*.4; albedo=vC*(.52+.92*st); N=normalize(N+vSd*((h1.g-.5)*.9+(h2.g-.5)*.6)); trans=.16; }
         if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; if(vBk>.5){ albedo=vec3(.10,.06,.045); gloss=0.; emis=0.; } } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5&&vM<3.5){ trans=.55; } else if(vM>3.5){ trans=.42; gloss=.12; }`}
         float fr=pow(1.-abs(dot(eyeV,N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);
-        // a cut body shows no inside, only the dark the blade came from, with a bright edge
-        if(vCl.z>.5){ ${fur ? '' : 'if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=eyeV; emis=.5+st*5.; gloss=0.; }'} float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`,
+        ${fur ? CUT.replace(/if\(!gl_FrontFacing\)\{.*?gloss=0\.; \}/s, '') : CUT}`,
+    });
+  }
+  /** Someone sculpted in Blender: the same skeleton rows, with baked sheets and a colour of one's own for each slot. */
+  static sculpted(R, tex, nb, model) {
+    return R.surface({
+      name: 'villager', attrs: 'in vec3 aB; in vec3 aM; in vec2 aRow;', uni: 'uniform highp sampler2D tBone; uniform float uNb; uniform sampler2D tCol,tMix,tNor;', vary: 'V vec3 vP; V vec2 vU; flat V vec3 vM; flat V vec3 vC; V vec3 vR0; V vec3 vR1; V vec3 vR2; flat V vec4 vI; V vec3 vCl; flat V float vBk;', uniforms: { tBone: { value: tex }, uNb: { value: nb }, ...model.tex }, side: THREE.DoubleSide,
+      alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }',
+      vert: /* glsl */`
+        int gi=int(aRow.x+.5), b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
+        if(aB.z>0.){ x0=mix(x0,texelFetch(tBone,ivec2(b1,gi),0),aB.z); y0=mix(y0,texelFetch(tBone,ivec2(b1+1,gi),0),aB.z); z0=mix(z0,texelFetch(tBone,ivec2(b1+2,gi),0),aB.z); }
+        wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); vR0=x0.xyz; vR1=y0.xyz; vR2=z0.xyz; vec4 I=texelFetch(tBone,ivec2(B,gi),0), S=texelFetch(tBone,ivec2(B+1,gi),0); int gv=int(aM.y+.5), grp=gv/16, id=gv%16; float pick=grp==0?S.x:grp==1?S.y:grp==2?S.z:S.w; if(id>0&&int(pick+.5)!=id) wpos=vec3(0.,-500.,0.);
+        int sl=int(aM.z+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb*1.12:vec3(1); vP=position; vU=uv; vM=aM; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0), ds=texelFetch(tBone,ivec2(B+10,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y); vBk=ds.z;`,
+      frag: /* glsl */`
+        vec3 on=texture(tNor,vU).xyz*2.-1., mx=texture(tMix,vU).xyz, c0=texture(tCol,vU).xyz; N=normalize(vec3(dot(vR0,on),dot(vR1,on),dot(vR2,on))); int mt=int(vM.x+.5); float rough=mx.x, near=smoothstep(8.,3.,distance(uCam,vW)); metal=mx.y; ao=mx.z; vec3 eyeV=normalize(uCam-vW);
+        albedo=c0*c0*vC; if(mt==5){ albedo=vBk>.5?vC*.62:c0*c0; rough=vBk>.5?.6:.06; emis=vI.w; }
+        if(near>0.&&(mt==4||mt==12||mt==9)){ Mt w=side3(mt==4?L_WEAVE:mt==9?L_THATCH:L_LEATHER,vP,normalize(on),mt==4?5.:4.,near*.7,N); albedo*=mix(vec3(1),w.c,near*.7); rough=mix(rough,clamp(rough+(w.r-.7)*.5,.05,1.),near); }
+        gloss=1.-rough; float fr=pow(1.-abs(dot(eyeV,N)),3.); if(mt==4){ albedo*=1.+fr*.8; trans=.10; } else if(mt==13) trans=.22; else if(mt==8) trans=.2; else if(mt==9) trans=.3;
+        vec4 st=texture(tState,vW.xz/WORLD+.5); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25); if(vI.y>.01||vI.z>.01) metal=0.;
+        ${CUT}`,
     });
   }
   begin() { this.n = 0; }

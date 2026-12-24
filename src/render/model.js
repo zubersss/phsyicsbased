@@ -9,12 +9,12 @@ async function sheet(src, max, aniso) {
   const t = new THREE.Texture(s); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; t.needsUpdate = true; return t;
 }
 
-/** Load a model. Attributes: position, uv, aB (bone, bone, share of the second), aM (material, group). */
+/** Load a model. Attributes: position, uv, aB (bone, bone, share of the second), aM (material, group, slot). */
 export async function loadModel(name, max = 2048, each) {
   const [j, c, m, n] = await Promise.all([fetch(new URL(`assets/${name}.json`, document.baseURI)).then(r => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.json(); }), sheet(`assets/${name}-c.jpg`, max, 4), sheet(`assets/${name}-m.jpg`, Math.max(512, max / 2), 2), sheet(`assets/${name}-n.jpg`, max, 4)]);
   const N = j.n, raw = bytes(j.v), S = 16, V = new DataView(raw), ix = bytes(j.f); let I = j.wide ? new Uint32Array(ix) : new Uint16Array(ix); const P = [], U = [], B = [], M = [], names = Object.keys(j.bones);
-  for (let i = 0; i < N; i++) { const o = i * S; for (let k = 0; k < 3; k++) P.push(j.lo[k] + V.getUint16(o + k * 2, true) / 65535 * (j.hi[k] - j.lo[k])); B.push(V.getUint8(o + 6), V.getUint8(o + 7), V.getUint8(o + 12) / 255); U.push(V.getUint16(o + 8, true) / 65535, V.getUint16(o + 10, true) / 65535); M.push(V.getUint8(o + 13), V.getUint8(o + 14)); }
-  const d = { P, U, B, M, I: Array.from(I), names }; each?.(d); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(d.U, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(d.B, 3)); g.setAttribute('aM', new THREE.Float32BufferAttribute(d.M, 2)); g.setIndex(d.I);
+  for (let i = 0; i < N; i++) { const o = i * S; for (let k = 0; k < 3; k++) P.push(j.lo[k] + V.getUint16(o + k * 2, true) / 65535 * (j.hi[k] - j.lo[k])); B.push(V.getUint8(o + 6), V.getUint8(o + 7), V.getUint8(o + 12) / 255); U.push(V.getUint16(o + 8, true) / 65535, V.getUint16(o + 10, true) / 65535); M.push(V.getUint8(o + 13), V.getUint8(o + 14), V.getUint8(o + 15)); }
+  const d = { P, U, B, M, I: Array.from(I), names }; each?.(d); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(d.U, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(d.B, 3)); g.setAttribute('aM', new THREE.Float32BufferAttribute(d.M, 3)); g.setIndex(d.I);
   return { geom: g, bones: d.bones || j.bones, names: d.names, tex: { tCol: { value: c }, tMix: { value: m }, tNor: { value: n } } };
 }
 
@@ -26,7 +26,7 @@ export function modelSurface(R, name, bones, model, { extra = '', uniforms = {},
     frag: /* glsl */`
       vec3 on=texture(tNor,vU).xyz*2.-1., mx=texture(tMix,vU).xyz; vec4 c0=texture(tCol,vU); albedo=c0.rgb*c0.rgb; mat3 rm=mat3(vR0,vR1,vR2); N=normalize(rm*on); int mt=int(vM.x+.5); float rough=mx.x, near=smoothstep(11.,4.,distance(uCam,vW)); metal=mx.y; ao=mx.z;
       if(near>0.&&(mt==4||mt==12||mt==13)){ Mt w=side3(mt==4?L_WEAVE:L_LEATHER,vP,normalize(on),mt==4?5.5:mt==12?4.:11.,near*(mt==4?.8:mt==12?.7:.3),N); albedo*=mix(vec3(1),w.c,near*(mt==13?.25:.7)); rough=mix(rough,clamp(rough+(w.r-.7)*.6,.05,1.),near*(1.-metal)); }
-      if(mt==4){ float f=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+f*.9*(1.-metal); trans=.10*(1.-metal); } else if(mt==13) trans=.22; else if(mt==8) trans=.25;
+      if(mt==4){ albedo*=mix(vec3(1),vec3(.62,.60,.70),smoothstep(.0,.05,albedo.g-max(albedo.r,albedo.b))*(1.-metal)); float f=pow(1.-abs(dot(normalize(uCam-vW),N)),3.); albedo*=1.+f*.9*(1.-metal); trans=.10*(1.-metal); } else if(mt==13) trans=.22; else if(mt==8) trans=.25;
       gloss=1.-rough;
       if(mt==10){ metal=0.; vec3 g=uGem; albedo=g; gloss=.95; emis=1.4+uGlow*3.4; } else if(mt==11){ metal=0.; gloss=.92; if(vM.y>.5&&min(albedo.r,min(albedo.g,albedo.b))>.45) albedo=vM.y<1.5?S(255.,96.,80.):vM.y<2.5?S(255.,206.,70.):S(100.,212.,255.); emis=2.2+.8*sin(uTime*2.+vP.y*9.); }
       ${extra}

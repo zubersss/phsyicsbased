@@ -21,7 +21,7 @@ export class Grass {
   }
   build(atlas, push) {
     const R = this.R, q = R.q.grass; this.meshes?.forEach(m => m.remove()); this.meshes = []; this.rings = [];
-    const defs = [{ size: 5, near: 0, far: 15, n: 1150, blades: 3, seg: 5, w: 0.0036, h: 1.06 }, { size: 14, near: 14, far: 62, n: 1700, blades: 3, seg: 2, w: 0.03, h: 1.04 }, { size: 36, near: 60, far: 215, n: 1900, blades: 2, seg: 1, w: 0.11, h: 1.15 }];
+    const defs = [{ size: 5, near: 0, far: 15, n: 1150, blades: 3, seg: 5, w: 0.0036, h: 1.06 }, { size: 14, near: 14, far: 62, n: 1700, blades: 4, seg: 2, w: 0.019, h: 1.04 }, { size: 36, near: 60, far: 215, n: 1900, blades: 2, seg: 1, w: 0.11, h: 1.15 }];
     for (const [k, d] of defs.entries()) {
       const r = rng(k + 60), pos = [], b = [], v = [], idx = [];
       for (let i = 0; i < Math.round(d.n * q); i++) {
@@ -47,7 +47,7 @@ export class Grass {
           float a=L*t; wpos=root+(vec3(0,1,0)*sin(a)+ld*(1.-cos(a)))/L*hgt*(1.+max(up,0.)*.35); vec3 tan_=vec3(0,cos(a),0)+ld*sin(a); vec3 view=normalize(uCam-wpos);
           vec3 sd=normalize(vec3(fc.x,0,fc.y)), cr=cross(tan_,view); sd=normalize(sd+sign(dot(cr,sd))*normalize(cr+1e-4)*.8); float pl=step(.86,aV.y)*step(.35,fract(aV.x*7.3))*bio.y*smoothstep(.55,.62,t)*(1.-smoothstep(.93,1.,t)); float wd=max(uW*(.8+.6*aV.y),dist*${k ? '.00085' : '.00105'})*(1.-pow(t,2.4))*(1.+pl*2.6); hgt*=1.+.25*pl; wpos+=sd*position.x*wd*step(.02,hgt);
           vec3 fn=normalize(cross(sd,tan_)); fn*=sign(dot(fn,view)); float far=smoothstep(8.,70.,dist); wnor=normalize(mix(fn*.75+sd*position.x*.7+vec3(0,.75,0),gn*1.2+fn*.25,far*.85));
-          vec3 tip=S(112.,134.,50.)*bio.x+S(222.,190.,126.)*bio.y+S(104.,140.,60.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(tuft.y-.5)); tip=mix(tip,mix(S(206.,188.,92.),S(236.,204.,136.),bio.y),sun*(1.-bio.w)*.55); tip=mix(tip,S(196.,168.,104.),step(.86,aV.y)*.6*(1.-bio.w));
+          vec3 tip=S(112.,134.,50.)*bio.x+S(222.,190.,126.)*bio.y+S(104.,140.,60.)*bio.z+S(180.,196.,190.)*bio.w; float sun=smoothstep(.52,.78,vnoise(xz*.13)+.3*(tuft.y-.5)); tip=mix(tip,mix(S(206.,188.,92.),S(236.,204.,136.),bio.y),sun*(1.-bio.w)*.34); tip=mix(tip,S(196.,168.,104.),step(.90,aV.y)*.5*(1.-bio.w));
           vec3 rc=mix(g.c,g.c*.5,1.-far); vC=mix(rc,mix(mix(g.c*1.3,tip,.62),S(238.,214.,158.),pl*.7),smoothstep(0.,1.,t*mix(1.,.8,far)))*(.76+.3*aV.x+.24*tuft.y); vC*=1.+min(sp*.012,.25)*t; vC=mix(vC,S(230.,238.,250.),st.w*t*.8); vT=t; vEm=st.y*step(.3,aV.y)*(1.-t)*6.;`,
         frag: 'albedo=vC; trans=.35+.4*vT; gloss=.10*vT; ao=.55+.45*vT; emis=vEm; albedo=mix(albedo,vec3(1.,.28,.05),sat(vEm*.2));',
       });

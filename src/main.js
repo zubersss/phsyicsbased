@@ -5,6 +5,7 @@ import { Fields, F } from './physics/fields.js';
 import { Renderer, QUALITY } from './render/pipeline.js';
 import { loadMaterials, loadLight } from './render/materials.js';
 import { loadMagus } from './player/wizard.js';
+import { loadModel } from './render/model.js';
 import { strokeTexture, leafAtlas, noiseTable } from './render/textures.js';
 import { Particles, Rain, PT } from './render/particles.js';
 import { Terrain, TerrainMesh, TARN } from './world/terrain.js';
@@ -45,7 +46,7 @@ class Game {
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
-    const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {});
+    const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
     await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); });
     const R = this.R;
@@ -57,7 +58,7 @@ class Game {
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
-    await step(0.91, 'Waking the villagers', () => { this.folk = new Folk(this); });
+    await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, c, r); this.veg.updateShadow(i, c, r); };
     R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.grass.update(cam.position, R.frustum, this.terrain); };
