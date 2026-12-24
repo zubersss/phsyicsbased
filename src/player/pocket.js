@@ -1,5 +1,5 @@
 // A piece of the valley, folded small enough to carry. Trees, boulders, houses, carts, people: everything
-// inside the bubble keeps its place and is drawn through one matrix, G, that maps the country it came
+// inside the ring of light keeps its place and is drawn through one matrix, G, that maps the country it came
 // from onto a globe above the hand. Unfolding runs the same matrix backwards somewhere else.
 import * as THREE from 'three';
 import { V3, clamp, lerp, smooth, rand } from '../core/util.js';

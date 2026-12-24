@@ -49,6 +49,7 @@ const valley = async () => {
 
   // wind
   place(12, 196, 12, 12, 172); pick(0, 40, 60); press('a'); check('gust', types().includes(2), types()); clear();
+  P.cp = -0.4; step(2); { const n = g.fields.list.length, c = g.R.cam, seen = V(0, 0, 0); W.tap(0.72, 0.6); step(1); seen.copy(W.aim.p).project(c); check('a touch lands where it was put', Math.abs(seen.x - 0.44) < 0.06 && Math.abs(seen.y + 0.2) < 0.06 && g.fields.list.length > n, `${seen.x.toFixed(2)}, ${seen.y.toFixed(2)}`); step(8); check('and ends by itself', !W.ray && !W.on.a); W.flick(0, -1); step(4); const up = g.fields.list.find(f => f.type === 2 && f.d.y > 0.9); check('a flick lifts', up); clear(); }
   pick(0, 60, 60); press('b', 12); check('tornado', types().includes(3), types()); clear(); aim(12, 11.5, 180); press('c', 12); check('updraft', P.p.y - h(P.p.x, P.p.z) > 1 || types().includes(5), types()); clear();
   place(-20, 240, -60, 12, 200); pick(0, 90, 100); const wood = trees(-45, 215, 40); down('a'); step(80); up('a'); step(60); check('charged wind fells trees', trees(-45, 215, 40) < wood, `${wood} before, ${trees(-45, 215, 40)} after`); clear();
 
@@ -69,6 +70,7 @@ const valley = async () => {
   const b = g.phys.list.filter(q => !q.fixed && q.enabled && q.kind === 'crate' && !q.inWater)[0], from = b.p.clone(); b.impulse(V(b.mass * 5, b.mass * 6, 0)); step(40); const thrown = b.p.distanceTo(from), t0 = g.clock.t; down('b'); for (let i = 0; i < 90 && g.clock.t > t0 - 2.4; i++) step(1); P.in.hold.b = false; step(3); check('rewind', thrown > 1 && b.p.distanceTo(from) < 0.4, `thrown ${thrown.toFixed(1)} m, back within ${b.p.distanceTo(from).toFixed(2)} m`);
   const c0 = g.clock.t; pick(2, 60, 300); down('b'); for (let i = 0; i < 400 && g.clock.t > 2; i++) step(1); up('b'); step(2); check('rewind has no end', g.clock.t < 4, `${(c0 - g.clock.t).toFixed(0)} s back of ${c0.toFixed(0)}`);
   const c1 = g.clock.t; pick(2, 60, 300); down('d'); step(150); const rate = g.clock.rate; up('d'); step(2); check('forward', rate > 250, `${rate.toFixed(0)} times, ${(g.clock.t - c1).toFixed(0)} s ahead`);
+  W.scrub(1); step(90); const ahead = g.clock.rate; W.scrub(-1); step(60); const back = g.clock.rate; W.scrub(0); step(3); check('the hourglass runs both ways', ahead > 200 && back < -60 && g.clock.rate === 1, `${ahead.toFixed(0)} and ${back.toFixed(0)} times`);
 
   // water
   const pond = T.riverPts.reduce((a, q) => T.depth(q[0], q[1]) > 0.9 && Math.hypot(q[0] - 20, q[1] - 130) < Math.hypot(a[0] - 20, a[1] - 130) ? q : a, [999, 999]); let bank = null; for (let r = 8; r < 24 && !bank; r++) for (let i = 0; i < 16 && !bank; i++) { const x = pond[0] + Math.cos(i * 0.393) * r, z = pond[1] + Math.sin(i * 0.393) * r; if (T.depth(x, z) < 0) bank = [x, z]; } place(bank[0], bank[1], pond[0], T.waterLevel(...pond), pond[1]);
@@ -82,6 +84,7 @@ const valley = async () => {
   place(plain.x - 26, plain.z, plain.x, h(plain.x, plain.z), plain.z); pick(4, 40, 1); press('b', 3); step(20); check('black hole', types().includes(4), types()); step(150); check('it burns out', !types().includes(4)); clear();
   place(12, 200, 12, 11.4, 184); pick(4, 300, 0); press('c', 3); step(20); const wf = W.field; check('weight field', wf && !wf.dead && Math.abs(wf.r - 150) < 1 && g.fields.accelAt(V(12, 13, 184), V(0, 0, 0)) < 0.1, `${wf ? (wf.r * 2).toFixed(0) : 0} m`); W.dial(1, 1); step(30); const pull = V(0, 0, 0); g.fields.accelAt(V(12, 13, 184), pull); // the acceleration itself is squeezed to about 25 g so that nothing falls through the floor
   check('a thousand times the weight', wf.param > 900 && -pull.y > 200, `dial at ${wf.param.toFixed(0)}, ${(-pull.y / 9.81 + 1).toFixed(0)} g`); W.dial(1, DIALS[4][1].pos(1)); step(10); press('c', 3); clear();
+  W.lever(0); step(20); const lv = W.field; check('the lever opens a field', lv && !lv.dead && lv.param < 0.2, `${lv ? (lv.r * 2).toFixed(0) : 0} m across`); W.lever(1); W.lighten(); step(60); check('and the notch closes it', !W.weighing());
   place(bank[0], bank[1], pond[0], T.waterLevel(...pond), pond[1]); W.dial(0, DIALS[4][0].pos(40)); W.dial(1, 0); press('c', 3); for (let i = 0; i < 6 && !g.globes.list.length; i++) step(30); check('weightless water rises', g.globes.list.length > 0, `${g.globes.list.length} globes`); W.dial(1, DIALS[4][1].pos(1)); press('c', 3); clear();
 
   // flight

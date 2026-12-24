@@ -51,7 +51,7 @@ export class Renderer {
       uIVP: { value: m4() }, tDig: { value: null }, uDug: { value: 0 }, uBox: { value: new THREE.Vector4(-399, -399, 399, 399) }, uVP: { value: m4() }, uPVP: { value: m4() }, uPNJ: { value: m4() }, uStir: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uMip: { value: new THREE.Vector2(0, 1) },
       tSh0: { value: null }, tSh1: { value: null }, tSh2: { value: null }, tLee: { value: null }, tGrove: { value: null }, uShM: { value: [m4(), m4(), m4()] }, uShR: { value: new THREE.Vector4(1, 1, 1, 1) },
       uLn: { value: 0 }, uLp: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
-      uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
+      uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uPoolP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uPoolC: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
       tScene: { value: null }, tLin: { value: null }, tEnv: { value: null }, uSH: { value: Array.from({ length: 9 }, () => V3()) },
     });
     this.lights = [];
@@ -243,7 +243,7 @@ export class Renderer {
 
     this.pLight = this.pass('lighting', `${H}${ATMOS}${SHADOWS}
       uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI;
-      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24]; uniform float uFlood;
+      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24],uPoolP[4],uPoolC[4]; uniform float uFlood;
       layout(location=0) out vec4 o; layout(location=1) out vec4 oz;
       float stars(vec3 d){ vec3 q=d*190.; vec3 i=floor(q); float h=h31(i); vec3 c=fract(q)-.5; float tw=.65+.35*sin(uTime*2.+h*90.); return step(.9925,h)*smoothstep(.42,.0,length(c))*(.35+h*.0+fract(h*917.)*1.4)*tw; }
       // the last few centimetres of shadow that the shadow maps are too coarse to hold
@@ -283,6 +283,8 @@ export class Renderer {
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
         float wl=landLow(P.xz).g+uFlood;
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
+        // where a power reaches, its light lies on whatever is there, brightest towards the rim and drifting like light under water
+        for(int i=0;i<4;i++){ vec4 q=uPoolP[i]; if(q.w<=0.) break; float r=distance(P,q.xyz)/q.w; if(r>=1.) continue; float m=1.-abs(vnoise(P.xz*.16+uTime*.23)-vnoise(P.zx*.16+9.-uTime*.19))*2.6; c+=(al+.035)*uPoolC[i].rgb*smoothstep(1.,.93,r)*(.18+1.15*pow(r,7.))*(.45+1.3*sat(m)*sat(m))*(dot(uKeyCol,vec3(.36))+uAmbSky.g+.12); }
         // light rippling on the river bed
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;

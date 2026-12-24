@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Verdigris</title>
-<meta name="claude:search" content="Verdigris is a 3D physics sandbox game played in the browser. You are a flying robed magus with six tools that control wind, storms, time, space, gravity and water, in a land three kilometres wide: autumn forest, red canyon, savanna and sea, cypress swamp, snowy peaks. Walk a tornado through a forest, charge a superbolt, cut anything, open a black hole, freeze or crush a 300 metre bubble, rewind a collapse, flood a village from a gourd, while people work and animals hunt. An open-world wizard simulator for phone and desktop.">
+<meta name="claude:search" content="Verdigris is a 3D physics sandbox game played in the browser. You are a flying robed magus with six tools that control wind, storms, time, space, gravity and water, in a land three kilometres wide: autumn forest, red canyon, savanna and sea, cypress swamp, snowy peaks. Walk a tornado through a forest, charge a superbolt, cut anything, open a black hole, freeze or crush 300 metres of land, rewind a collapse, flood a village from a gourd, while people work and animals hunt. An open-world wizard simulator for phone and desktop.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a231d">
@@ -37,14 +37,14 @@
   <button id="talk" hidden></button>
   <div id="toasts" aria-live="polite"></div>
   <div id="acts"></div>
-  <div id="belt">
-    <button id="tool" aria-label="Change power" aria-expanded="false" aria-controls="tools"></button>
-    <div class="dial" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><b></b><span class="name"></span><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div></div>
-    <div id="tools" role="group" aria-label="Powers"></div>
-    <div class="dial" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><b></b><span class="name"></span><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div></div>
-    <div id="pick" aria-hidden="true"></div>
+  <div id="streak" aria-hidden="true"></div><div id="touched" aria-hidden="true"></div>
+  <div id="belt"><div id="tools" role="group" aria-label="Powers"></div></div>
+  <div id="say" role="status"></div>
+  <div id="pad">
+    <div id="glass" class="rail" role="slider" tabindex="0" aria-label="Time: left to go back, right to go ahead" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6L4 12l7 6ZM20 6l-7 6 7 6Z" /></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l7 6-7 6ZM4 6l7 6-7 6Z" /></svg><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M7.500 3c0 5 4 6 4 9s-4 4-4 9M16.500 3c0 5-4 6-4 9s4 4 4 9" /></svg></b><span>Back</span><span>Ahead</span></div>
+    <div id="lever" class="rail" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Weight of the land" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="1"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8l4 12H4ZM12 8a2.500 2.500 0 1 0-2.500-2.500A2.500 2.500 0 0 0 12 8" /></svg></b><span>Weight</span></div>
+    <button id="td"></button><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button><button id="tf" aria-label="Fly" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 13.500C6 7 9.500 7 12 11.500 14.500 7 18 7 21.500 13.500M12 11.500V18M8.500 21l3.500-3 3.500 3" /></svg><span>Fly</span></button>
   </div>
-  <div id="pad"><button id="td"></button><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button><button id="tf" aria-label="Fly" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 13.500C6 7 9.500 7 12 11.500 14.500 7 18 7 21.500 13.500M12 11.500V18M8.500 21l3.500-3 3.500 3" /></svg><span>Fly</span></button></div>
   <div id="stick" hidden><i></i></div>
 </div>
 

@@ -12,7 +12,7 @@ export class Tide {
     if (k === 'a') { if (ph === 'down') { this.aT = 0; return; } if (ph === 'hold') { this.aT += dt; if (this.aT > 0.2) this.pour(A); return; } if (this.jet) this.shut(); else if (!this.P.quiet && this.P.ready('lash', 0.42)) this.lash(A); return; }
     if (k === 'b') { if (ph === 'down') this.draw(A); else if (ph === 'up') this.cease(); return; }
     if (k === 'c') { if (ph === 'down') this.raise(A); else if (ph === 'hold') this.lead(A, dt); else this.loose(A); return; }
-    if (k === 'd' && ph === 'down' && this.P.ready('surge', 1.6)) { if (A.sky) this.cloudburst(A); else this.surge(A); }
+    if (k === 'd' && this.P.place(ph, A) && this.P.ready('surge', 1.6)) { if (A.sky) this.cloudburst(A); else this.surge(A); }
   }
 
   // --- where water can be had -------------------------------------------------------------------------

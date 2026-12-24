@@ -3,13 +3,13 @@
 import * as THREE from 'three';
 import { V3, TAU, clamp, lerp, smooth, rand } from '../core/util.js';
 
-export const SHELL = { STASIS: 0, ZEROG: 1, HOLE: 2, AURA: 3, DOME: 4, GLOBE: 5 };
-export const DISC = { CLOCK: 0, SHOCK: 1, RIM: 2, ACCRETION: 3, CRESCENT: 4, TARGET: 5, SEAL: 6 };
+export const SHELL = { HOLE: 2, AURA: 3, GLOBE: 5 };
+export const DISC = { SHOCK: 1, RIM: 2, ACCRETION: 3, CRESCENT: 4 };
 const dyn = (g, n, cap, s) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * s), s).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
 
 export class Magic {
   constructor(sim) {
-    this.sim = sim; const R = this.R = sim.R; this.bolts = []; this.discs = []; this.shells = []; this.funnels = []; this.shake = 0; this.wave = null; this.lens = []; this.storms = []; this.marks = []; this.trails = [];
+    this.sim = sim; const R = this.R = sim.R; this.bolts = []; this.discs = []; this.shells = []; this.funnels = []; this.shake = 0; this.wave = null; this.lens = []; this.storms = []; this.marks = []; this.trails = []; this.pools = [];
     // --- ribbons: lightning, tethers, slash trails
     { const cap = this.capR = sim.mobile ? 3000 : 5000, g = this.gR = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.rA = dyn(g, 'iA', cap, 4); this.rB = dyn(g, 'iB', cap, 4); this.rC = dyn(g, 'iC', cap, 4); g.instanceCount = 0;
       const m = R.fx({ name: 'ribbon', blend: 'add', attrs: 'in vec4 iA,iB,iC;', vary: 'V vec2 vQ; V vec4 vC;', vert: 'vec3 a=iA.xyz,b=iB.xyz,p=mix(a,b,position.x),d=normalize(b-a+1e-5),s=normalize(cross(d,p-uCam)); float w=mix(iA.w,iB.w,position.x); float dc=distance(p,uCam); w=max(w,dc*.0011*step(.0001,w)); if(iC.a<0.) w=min(w,dc*.0036); wpos=p+s*position.y*w*3.5+d*(position.x-.5)*w*.6; vQ=position.xy; vC=iC;', frag: 'float r=abs(vQ.y); if(vC.a<0.){ float e=smoothstep(1.,.0,r); vec4 f=fogAt(vW); o=vec4(vC.rgb*(uAmbSky*1.3+uKeyCol*.45)*e*e*-vC.a*(1.-f.a),0.); return; } float core=smoothstep(.30,.14,r), hal=exp(-r*r*5.)-.0067; o=vec4((core*mix(vec3(1.),vC.rgb,.12)*3.4+vC.rgb*hal*1.6)*vC.a,0.);' }); this.meshR = R.addFx(g, m, { order: 30 }); }
@@ -21,16 +21,8 @@ export class Magic {
           int ty=int(vT.x+.5); float k=vT.y, ag=vT.z; vec3 n=normalize(vN), v=normalize(uCam-vW); float inside=step(distance(uCam,vW-n*vR),vR); float f=abs(dot(n,v)), rim=pow(1.-f,3.); bool hid=vZ>sz; float tw=.4+vR*.012+vZ*.006, touch=smoothstep(tw,0.,abs(sz-vZ))*step(vZ-tw,sz);
           if(ty==2){ if(hid) discard; o=vec4(vec3(.5,.35,1.)*pow(1.-f,6.)*3.*k,1.)*smoothstep(0.,.15,k); return; }
           if(hid&&touch<.01) discard; float lat=vL.y, lon=atan(vL.z,vL.x);
-          if(ty==0){ // stasis: a brass clockwork cage of light
-            float ln=lon+ag*.05; float h=abs(fract(ln*12./6.2832)-.5), g=smoothstep(.486,.499,h)*smoothstep(.98,.7,abs(lat)); float ring=smoothstep(.014,.004,abs(abs(lat)-.33))+smoothstep(.012,.003,abs(lat)); float tick=step(.42,abs(fract(ln*60./6.2832)-.5))*smoothstep(.055,.045,abs(lat)); float hand=smoothstep(.02,.008,abs(fract((lon-ag*.35)/6.2832+.5)-.5))*step(abs(lat),.33); float sw=.5+.5*sin(lat*40.-ag*1.4);
-            vec3 c=vec3(1.,.74,.28); float gl=rim*.9+(g*.5+ring*.8+tick*.7+hand*.6)*.55+touch*1.6; o=vec4(c*gl*k*(hid?touch:1.),mix(.04,.10,rim)*k*(hid?0.:1.)); o.rgb+=vec3(.16,.13,.08)*k*(hid?0.:1.)*(.25+.1*sw); if(inside>.5) o*=.45; }
-          else if(ty==4){ // a plain bubble of control, in the colour of its tool; a half added to the number marks one not yet opened
-            float id=floor(vT.w+.01), pre=step(.25,fract(vT.w)); vec3 c=id<.5?vec3(.42,1.,.74):id<1.5?vec3(.42,.66,1.6):id<2.5?vec3(1.,.74,.3):id<3.5?vec3(.72,.42,1.35):vec3(1.,.44,.72); float sw=id<1.5?1.:.3; float fl=vnoise(vec2(lon*5.+ag*2.6*sw,lat*9.-ag*.4))*.6+vnoise(vec2(lon*13.+ag*5.*sw,lat*21.))*.4; if(abs(lon)>3.) fl=mix(fl,.5,smoothstep(3.,3.14,abs(lon)));
-            float bands=smoothstep(.52,.78,fl)*(1.-pre); float dash=step(.5,fract(lon*max(6.,floor(vR*.7))/6.2832*2.+ag*.5)); float gl=rim*(.8+.3*pre)+bands*.16*(.35+rim)+touch*(1.7+pre*1.5*dash)+smoothstep(.02,.0,abs(lat-.0))*.25*pre*dash; o=vec4(c*gl*k*(hid?touch:1.),c.x*0.); if(inside>.5) o*=.55; }
-          else if(ty==5){ // a sealed globe with a country inside it
+          if(ty==5){ // a sealed globe with a country inside it
             if(hid) discard; vec3 R=reflect(-v,n); vec3 sk=skyGrad(normalize(vec3(R.x,abs(R.y)+.02,R.z))); float fr=.04+.96*pow(1.-f,4.); vec3 c=sk*fr*.8+vec3(.62,.36,1.3)*(pow(1.-f,2.6)*.9+smoothstep(.6,.8,vnoise(vec2(lon*2.+ag*.4,lat*4.-ag*.3)))*.05)+uKeyCol*pow(max(dot(R,uKeyDir),0.),180.)*4.; o=vec4(c*k,fr*.55*k); if(inside>.5) o=vec4(vec3(.62,.36,1.3)*(rim*.4+touch*.8)*k,0.); }
-          else if(ty==1){ float hv=clamp(log(max(vT.w,1.))*.1448,0.,1.); if(vT.w>1.02){ // weight: everything in the skin of the bubble runs downward
-              float fall=vnoise(vec2(lon*26.,lat*2.5+ag*(1.2+hv*5.)))*.6+vnoise(vec2(lon*60.,lat*5.+ag*(2.+hv*9.)))*.4; vec3 c=mix(vec3(.95,.5,.75),vec3(1.5,.22,.10),hv); float gl=rim*(.9+hv)+smoothstep(.62,.86,fall)*(.10+.30*hv)*(.4+rim)+touch*(1.6+2.*hv); o=vec4(c*gl*k*(hid?touch:1.),rim*hv*.5*k*(hid?0.:1.)); if(inside>.5) o*=.45; return; } float a=lon*3.+ag*.8, sp=smoothstep(.06,.0,abs(fract(lat*2.5+a*.16-ag*.25)-.5)-.0)*.35; float wv=vnoise(vec2(lon*3.,lat*6.-ag*1.2)); vec3 c=mix(vec3(1.,.42,.72),vec3(.45,.55,1.),lat*.5+.5); float gl=rim*.75+sp*.32*(.4+wv)+touch*1.5; o=vec4(c*gl*k*(hid?touch:1.),0.); if(inside>.5) o*=.4; }
           else { float a=smoothstep(.2,.9,vnoise(vec2(lon*2.5+ag,lat*5.-ag*3.))); o=vec4(vec3(.42,1.,.72)*(rim*1.2+a*.12)*k*(hid?touch:1.),0.); }`,
       }); this.meshS = R.addFx(g, m, { order: 26 }); }
     // --- glyph discs and arcs
@@ -38,15 +30,11 @@ export class Magic {
       const m = R.fx({
         name: 'glyph', attrs: 'in vec4 iA,iB,iC,iD;', vary: 'V vec2 vQ; V vec4 vT; V vec4 vC;', vert: 'wpos=iA.xyz+(iB.xyz*position.x+iC.xyz*position.y)*iA.w; vQ=position.xy; vT=vec4(iB.w,iC.w,iD.w,0.); vC=vec4(iD.rgb,1.);',
         frag: /* glsl */`
-          int ty=int(vT.x+.5); float k=vT.y, ag=vT.z, r=length(vQ), a=atan(vQ.y,vQ.x); vec3 c=vC.rgb; float s=0.; float px=max(fwidth(r),.002);
-          #define LN(R,W) smoothstep((W)+px,(W)-px,abs(r-(R)))
-          if(ty==0){ float t12=abs(fract(a/6.2832*12.+.5)-.5)/12.*6.2832*r, t60=abs(fract(a/6.2832*60.+.5)-.5)/60.*6.2832*r; s=LN(.95,.012)+LN(.80,.005)+LN(.42,.006)+smoothstep(.02,.012,t12)*step(.66,r)*step(r,.8)+smoothstep(.007,.003,t60)*step(.80,r)*step(r,.87); vec2 h1=vec2(cos(-ag),sin(-ag)), h2=vec2(cos(-ag*.0833),sin(-ag*.0833)); float d1=abs(vQ.x*h1.y-vQ.y*h1.x), d2=abs(vQ.x*h2.y-vQ.y*h2.x); s+=smoothstep(.016,.008,d1)*step(0.,dot(vQ,h1))*step(r,.76)+smoothstep(.026,.016,d2)*step(0.,dot(vQ,h2))*step(r,.5); float fl=abs(sin(a*6.+ag*.2))*.09+.52; s+=LN(fl,.006)*.8; s+=exp(-r*r*18.)*.8; }
-          else if(ty==1){ float R=.12+.86*vT.z; s=exp(-pow((r-R)/.045,2.))*1.6+exp(-pow((r-R*.86)/.12,2.))*.35; s*=1.-vT.z; }
+          int ty=int(vT.x+.5); float k=vT.y, ag=vT.z, r=length(vQ), a=atan(vQ.y,vQ.x); vec3 c=vC.rgb; float s=0.;
+          if(ty==1){ float R=.12+.86*vT.z; s=exp(-pow((r-R)/.045,2.))*1.6+exp(-pow((r-R*.86)/.12,2.))*.35; s*=1.-vT.z; }
           else if(ty==2){ float w=vnoise(vec2(a*3.+ag*2.,r*4.-ag*1.5))*.5+vnoise(vec2(a*7.-ag*3.,r*9.))*.5; float R=.80; s=exp(-pow((r-R)/(.035+.03*w),2.))*3.2+exp(-pow((r-R-.04)/.09,2.))*(.4+w)*1.1; s*=smoothstep(1.,.93,r); if(r<R-.05) s*=.6; }
           else if(ty==3){ float w=vnoise(vec2(a*2.5-ag*5.+log(r+.05)*6.,r*7.)); float d=smoothstep(.24,.32,r)*smoothstep(1.,.35,r); s=d*(.35+w*1.9)*(1.+.6*cos(a-1.2)); c=mix(vec3(1.,.72,.42),c,smoothstep(.3,.8,r)); }
           else if(ty==4){ float b=length(vQ-vec2(0.,-.42)); float o2=smoothstep(1.02,.98,r)*smoothstep(.94,1.02,b*1.02); float e=exp(-pow((r-.97)/.035,2.)); float cut=smoothstep(-.1,.5,vQ.y); s=(o2*.55+e*2.6*step(r,1.02))*cut; o=vec4(c*s*k,o2*cut*k*.55); return; }
-          else if(ty==5){ s=LN(.92,.02)+LN(.70,.008)+smoothstep(.05,.03,abs(abs(fract(a/6.2832*4.+ag*.1)-.5)-.0))*step(.7,r)*step(r,.92)*.9; }
-          else { s=LN(.95,.012)+LN(.72,.006); float st=abs(cos(a*2.5+ag*.3)); s+=LN(.36+.3*st,.007)+LN(.18,.006); s+=smoothstep(.03,.015,abs(fract(a/6.2832*24.)-.5)*r*.26)*step(.76,r)*step(r,.90)*.6; s+=exp(-r*r*9.)*.25; }
           o=vec4(c*s*k,0.);`,
       }); this.meshD = R.addFx(g, m, { order: 27 }); }
     // --- tornado funnels: a short march through a turning column of dust, rope at the foot, anvil at the top
@@ -120,6 +108,8 @@ export class Magic {
   }
   disc(type, p, n, size, o = {}) { const d = { type, p: p.clone(), n: n.clone().normalize(), up: o.up?.clone() || null, size, life: 1, age: 0, k: 1, col: V3(1, 1, 1), roll: 0, grow: 0, spin: 0, fade: 0.3, ...o }; this.discs.push(d); return d; }
   shell(type, p, r, o = {}) { const s = { type, p: p.clone(), r, k: 1, age: 0, life: Infinity, ...o }; this.shells.push(s); return s; }
+  /** Light lying on the land where a power reaches: no line, no glass, only the ground, the trees and whoever stands there. `field` ties it to a field, and then it soon sinks to a glimmer. */
+  pool(p, r, col, o = {}) { const q = { p: p.clone(), r, col: col.clone(), k: 1, age: 0, low: 1, ...o }; this.pools.push(q); return q; }
   drop(x) { if (x) x.dead = true; }
   shock(p, size, col, life = 0.6) { this.disc(DISC.SHOCK, p.clone().add(V3(0, 0.15, 0)), V3(0, 1, 0), size, { life, col }); }
   /** A ripple across the whole picture, centred on a point in the world. */
@@ -133,12 +123,13 @@ export class Magic {
     // discs
     const x = V3(), y = V3(), put = (a, i, X, Y, Z, W) => { const o = i * 4; a.array[o] = X; a.array[o + 1] = Y; a.array[o + 2] = Z; a.array[o + 3] = W; }; let d = 0;
     const drawDisc = (D, k, ag) => { if (d >= this.capD) return; const nr = D.n; x.copy(D.up || (Math.abs(nr.y) > 0.9 ? V3(0, 0, 1) : V3(0, 1, 0))); x.cross(nr).normalize(); y.crossVectors(nr, x); const c = Math.cos(D.roll), s = Math.sin(D.roll), X = x.clone().multiplyScalar(c).addScaledVector(y, s), Y = y.clone().multiplyScalar(c).addScaledVector(x, -s); put(this.diA, d, D.p.x, D.p.y, D.p.z, D.size); put(this.diB, d, X.x, X.y, X.z, D.type); put(this.diC, d, Y.x, Y.y, Y.z, k); put(this.diD, d, D.col.x, D.col.y, D.col.z, ag); d++; };
-    for (const D of this.discs) { D.age += dt; D.roll += D.spin * dt; D.size += D.grow * dt; if (D.v) D.p.addScaledVector(D.v, dt); D.onStep?.(D, dt); if (D.age > D.life) D.dead = true; const k = D.k * clamp(D.age / 0.08) * (D.life === Infinity ? 1 : clamp((D.life - D.age) / D.fade)); drawDisc(D, k, D.type === DISC.SHOCK ? D.age / D.life : D.turn ?? D.age); } this.discs = this.discs.filter(D => !D.dead);
+    for (const D of this.discs) { D.age += dt; D.roll += D.spin * dt; D.size += D.grow * dt; if (D.v) D.p.addScaledVector(D.v, dt); D.onStep?.(D, dt); if (D.age > D.life) D.dead = true; const k = D.k * clamp(D.age / 0.08) * (D.life === Infinity ? 1 : clamp((D.life - D.age) / D.fade)); drawDisc(D, k, D.type === DISC.SHOCK ? D.age / D.life : D.age); } this.discs = this.discs.filter(D => !D.dead);
     this.gD.instanceCount = d; for (const a of [this.diA, this.diB, this.diC, this.diD]) a.needsUpdate = true; this.meshD.visible = d > 0;
     let bn = 0; for (const m of this.marks) { const rate = S.clock.rate; if (rate < 0) { m.age += dt * rate; if (m.age < 0) m.dead = true; } else m.age += dt * rate; const k = m.k * clamp(m.age / 0.05) * Math.pow(clamp(1 - m.age / m.life), m.type ? 1.1 : 1.6); if (m.age > m.life) m.dead = true; if (k > 0.004 && bn < this.capB) { put(this.biA, bn, m.a.x, m.a.y, m.a.z, m.w); put(this.biB, bn, m.b.x, m.b.y, m.b.z, m.type); put(this.biC, bn, k, m.seed, m.h, 0); bn++; } } this.marks = this.marks.filter(m => !m.dead); this.gB.instanceCount = bn; for (const a of [this.biA, this.biB, this.biC]) a.needsUpdate = true; this.meshB.visible = bn > 0;
     // shells and lenses
     let s = 0, l = 0; const pv = V3(); const lens = this.R.u.uLens.value; for (const q of lens) q.set(0, 0, 0, 0); cam.updateMatrixWorld(true); const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorld.clone().invert());
     for (const q of this.shells) { q.age += dt; if (q.field) { q.p.copy(q.field.p); q.k = q.field.k; if (q.type !== SHELL.HOLE && q.field.r) q.r = q.field.r; if (q.field.dead) q.dead = true; } if (q.age > q.life) q.dead = true; if (q.dead || s >= this.capS) continue; const r = q.r * (q.pop ? smooth(0, q.pop, q.age) : 1); put(this.sA, s, q.p.x, q.p.y, q.p.z, r); put(this.sB, s, q.type, q.k, q.age, q.w || 0); s++; if (q.type === SHELL.HOLE && l < 3) { pv.copy(q.p); const dist = pv.distanceTo(cam.position); pv.applyMatrix4(vp); if (pv.z < 1 && Math.abs(pv.x) < 1.6 && Math.abs(pv.y) < 1.6) lens[l++].set(pv.x * 0.5 + 0.5, pv.y * 0.5 + 0.5, r * q.k / (dist * Math.tan(cam.fov * Math.PI / 360) * 2), q.k); } } this.shells = this.shells.filter(q => !q.dead); this.gS.instanceCount = s; this.sA.needsUpdate = this.sB.needsUpdate = true; this.meshS.visible = s > 0;
+    const PP = R.u.uPoolP.value, PC = R.u.uPoolC.value; let o = 0; for (const q of this.pools) { q.age += dt; if (q.field) { q.p.copy(q.field.p); q.r = q.field.r; q.k = q.field.k * lerp(q.low, 1, Math.exp(-q.age * 1.4)); if (q.field.dead) q.dead = true; } if (q.dead || o >= PP.length || q.k < 0.004) continue; PP[o].set(q.p.x, q.p.y, q.p.z, q.r * smooth(-0.15, 0.3, q.age)); PC[o++].set(q.col.x * q.k, q.col.y * q.k, q.col.z * q.k, 0); } for (; o < PP.length; o++) PP[o].w = 0; this.pools = this.pools.filter(q => !q.dead);
     // funnels
     let f = 0; for (const F of this.funnels) { if (F.f.dead) continue; const k = F.f.k; if (f < 3) { put(this.fA, f, F.f.p.x, F.f.p.y - 0.3, F.f.p.z, F.f.r * 1.15); put(this.fB, f, F.f.param, k, F.lean.x, F.lean.z); put(this.fC, f, F.col.x, F.col.y, F.col.z, F.glow); f++; } } this.funnels = this.funnels.filter(F => !F.f.dead); this.gF.instanceCount = f; this.fA.needsUpdate = this.fB.needsUpdate = this.fC.needsUpdate = true; this.meshF.visible = f > 0;
     const cu = R.pComp.uniforms; if (this.wave) { const w = this.wave; w.r += dt * w.sp; const q = w.p.clone().applyMatrix4(vp); if (w.r > 1.6 || q.z > 1) { this.wave = null; cu.uWave.value.set(0, 0, 0, 0); } else cu.uWave.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, w.r, w.k * (1 - w.r / 1.6)); }

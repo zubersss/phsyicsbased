@@ -28,9 +28,9 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 
 /* The hud: nothing stays that is not needed. Glass, not plates; names come up when they are news. */
 #hud { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); z-index: 3; pointer-events: none; text-shadow: 0 1px 3px #000b, 0 0 10px #0008; }
-#hud button, .dial { pointer-events: auto; }
+#hud button, .rail { pointer-events: auto; }
 #hud svg { filter: drop-shadow(0 1px 1.5px #000a); }
-#hud.off > :not(#pad):not(#stick):not(#belt) { opacity: 0; } body:not(.touch) #hud.off > * { opacity: 0; }
+#hud.off > :not(#pad):not(#stick):not(#belt):not(#streak):not(#touched) { opacity: 0; } body:not(.touch) #hud.off > * { opacity: 0; }
 #clock { position: absolute; left: 18px; top: 12px; display: flex; gap: 10px; align-items: center; line-height: 1.1; font-size: 15px; transition: opacity .5s; }
 #clock svg { width: 48px; height: 26px; stroke: #fff9; }
 #orb { fill: #ffd76a; stroke: none; }
@@ -47,10 +47,10 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 #cross { position: absolute; left: 50%; top: 50%; }
 #cross i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0006; transition: width .12s, height .12s, margin .12s, background .12s; }
 #cross.on i { width: 20px; height: 20px; margin: -10px; background: #fff0; box-shadow: inset 0 0 0 2px var(--pow), 0 0 0 1px #0006; }
-#cross::before, .touch #ta::before { content: ""; position: absolute; border-radius: 50%; background: conic-gradient(var(--pow) calc(var(--ch, 0) * 1turn), #0a231d80 0); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); opacity: 0; transition: opacity .15s; pointer-events: none; }
-#cross::before { inset: -30px; } .touch #ta::before { inset: -9px; }
-.charge #cross::before, .charge.touch #ta::before { opacity: 1; }
-.full-charge #cross::before, .full-charge.touch #ta::before { background: #fff; animation: beat .28s infinite alternate; }
+#cross::before { content: ""; position: absolute; border-radius: 50%; background: conic-gradient(var(--pow) calc(var(--ch, 0) * 1turn), #0a231d80 0); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); opacity: 0; transition: opacity .15s; pointer-events: none; }
+#cross::before { inset: -30px; }
+body:not(.touch).charge #cross::before { opacity: 1; }
+.full-charge #cross::before { background: #fff; animation: beat .28s infinite alternate; }
 @keyframes beat { to { scale: 1.12; } }
 #arrive { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font: 600 clamp(40px, 6vw, 76px)/1 var(--title); opacity: 0; transition: opacity 1s; }
 #arrive small { display: block; font: 500 17px/1.6 var(--face); }
@@ -64,28 +64,25 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #toasts b { display: block; font: 600 20px/1.1 var(--title); color: var(--thread); }
 @keyframes in { from { translate: 0 14px; opacity: 0; } }
 
-/* The belt: two round gauges with the powers between them. */
-#belt { position: absolute; left: 50%; bottom: 12px; translate: -50%; display: flex; align-items: center; gap: 12px; transition: opacity .5s; }
-#tool, #pick { display: none; }
-#tools { display: flex; gap: 2px; }
-#tools button { --c: #fff; position: relative; width: 46px; height: 50px; border-radius: 12px; display: grid; place-items: center; align-content: center; gap: 1px; opacity: .72; transition: opacity .16s, translate .16s; }
-#tools svg { width: 27px; height: 27px; }
-#tools small { font: 500 13px/1 var(--face); }
-#tools button[aria-pressed=true] { color: var(--c); opacity: 1; translate: 0 -3px; } #tools button:hover { opacity: 1; }
-.dial { position: relative; touch-action: none; cursor: ns-resize; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: #0a231d52; transition: background .15s; }
-.dial::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 222deg, var(--pow) calc(var(--u, 0) * 276deg), #ffffff42 0 276deg, #0000 0); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3px)); mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3px)); }
-.dial b { font-size: 16px; line-height: .95; text-align: center; } .dial b small { display: block; font-size: 13px; line-height: .9; font-weight: 500; }
-.dial .name { position: absolute; bottom: calc(100% + 5px); left: 50%; translate: -50%; font-size: 14px; line-height: 1; white-space: nowrap; opacity: 0; transition: opacity .4s; }
-.names .dial .name { opacity: 1; }
-.dial.on { background: #0a231da8; }
-.track { position: absolute; left: 50%; bottom: calc(100% + 16px); translate: -50%; width: 26px; height: 176px; border-radius: 13px; background: #0a231d9c; opacity: 0; pointer-events: none; transition: opacity .14s; }
-.dial.on .track { opacity: 1; } .dial.on .name { opacity: 0; }
-.track .fill { position: absolute; left: 4px; right: 4px; bottom: 4px; height: calc((100% - 26px) * var(--u, 0) + 18px); border-radius: 9px; background: var(--pow); opacity: .85; }
-.track .knob { position: absolute; left: 0; bottom: calc((100% - 26px) * var(--u, 0)); width: 26px; height: 26px; border-radius: 50%; background: #fbf3df; box-shadow: 0 1px 4px #0009; }
-.ticks i { position: absolute; left: 33px; bottom: calc((100% - 26px) * var(--v) + 5px); font: 500 14px/16px var(--face); }
-#acts { position: absolute; left: 0; right: 0; bottom: 94px; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 20px; font-size: 16px; white-space: nowrap; opacity: 0; transition: opacity .5s; }
+/* The belt: six powers, each with a shape of its own. */
+#belt { position: absolute; left: 50%; bottom: 24px; translate: -50%; transition: opacity .5s; }
+#tools { display: flex; gap: 6px; }
+#tools button { --c: #fff; position: relative; width: 48px; height: 48px; display: grid; place-items: center; opacity: .82; transition: opacity .16s, scale .16s; }
+#tools svg { width: 27px; height: 27px; grid-area: 1 / 1; z-index: 1; }
+#tools .shape { width: 48px; height: 48px; z-index: 0; opacity: 0; scale: .7; transition: opacity .16s, scale .2s cubic-bezier(.2, 1.5, .5, 1); } #tools .shape .body { fill: var(--c); stroke: none; } #tools .shape :not(.body) { display: none; }
+#tools small { position: absolute; top: 100%; font: 500 13px/1 var(--face); opacity: .8; }
+#tools button[aria-pressed=true] { opacity: 1; } #tools [aria-pressed=true] .shape { opacity: 1; scale: 1; } #tools [aria-pressed=true] svg:not(.shape) { color: #0a1a16; filter: none; } #tools button:hover { opacity: 1; }
+#say { position: absolute; left: 0; right: 0; bottom: 130px; text-align: center; opacity: 0; transition: opacity .3s; } .saying #say { opacity: 1; }
+#say b { display: block; font: 600 34px/1 var(--title); } #say span { display: block; font-size: 16px; line-height: 1.3; }
+/* What a finger did: a stroke, a touch. */
+#streak { position: absolute; left: 50%; top: 50%; width: 46vw; height: 3px; margin: -1.5px -23vw; border-radius: 50%; background: linear-gradient(90deg, #0000, var(--pow) 30%, #fff 50%, var(--pow) 70%, #0000); opacity: 0; } #streak.stay { opacity: .85; } #streak.go { animation: streak .38s ease-out; }
+@keyframes streak { from { opacity: 1; clip-path: inset(0 60% 0 0); } 40% { opacity: 1; clip-path: inset(0 0 0 0); } to { opacity: 0; clip-path: inset(0 0 0 80%); } }
+#touched { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(closest-side, #fff, var(--pow) 40%, #0000); opacity: 0; } #touched.go { animation: touched .36s ease-out; }
+@keyframes touched { from { opacity: 1; scale: .4; } to { opacity: 0; scale: 1.7; } }
+#acts { position: absolute; left: 0; right: 0; bottom: 98px; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 20px; font-size: 16px; white-space: nowrap; opacity: 0; transition: opacity .5s; }
 .names #acts { opacity: 1; }
 #pad, #stick { display: none; }
+.saying #acts { opacity: 0; }
 
 /* On a phone the left thumb chooses and sets, the right thumb uses. */
 .touch #acts { display: none; }
@@ -95,46 +92,38 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #peek i { position: absolute; left: 44px; right: 44px; top: 7px; height: 3px; border-radius: 2px; background: #fff; box-shadow: 0 1px 2px #0008; opacity: .5; transition: opacity .3s; } .info #peek i { opacity: 0; }
 .touch #menu { right: 6px; top: 4px; opacity: .7; }
 .touch #read { bottom: auto; top: 50px; font-size: 16px; } .touch #read b { font-size: 32px; }
-.touch #toasts { top: auto; bottom: 14px; right: auto; left: 50%; translate: -50%; width: min(330px, 40vw); }
+.touch #toasts { top: auto; bottom: 14px; right: auto; left: 43%; translate: -50%; width: min(290px, 32vw); }
 .touch #talk { top: auto; bottom: 74px; }
 .touch #bubbles div { max-width: 200px; font-size: 15px; line-height: 1.2; padding: 5px 10px; }
-.touch #belt { left: 12px; bottom: auto; top: 50%; translate: 0 -50%; flex-direction: column; gap: 12px; zoom: var(--k, 1); }
-.touch #tool { display: grid; place-items: center; position: relative; width: 56px; height: 56px; border-radius: 50%; background: #0a231d5c; box-shadow: inset 0 0 0 2.5px var(--pow); color: var(--pow); touch-action: none; z-index: 1; }
-.touch #tool svg { width: 32px; height: 32px; }
-.touch .dial { width: 54px; height: 54px; }
-.touch #belt .name { position: absolute; left: calc(100% + 9px); bottom: auto; top: 50%; translate: 0 -50%; color: var(--ink); font-size: 15px; line-height: 1; white-space: nowrap; opacity: 0; transition: opacity .4s; pointer-events: none; }
-.names.touch #belt:not(.open) .name { opacity: 1; } .touch #belt:has(.dial.on) .name { opacity: 0 !important; }
-.touch .track { left: calc(100% + 22px); bottom: auto; top: 50%; translate: 0 -50%; width: 30px; border-radius: 15px; } .touch .track .fill { border-radius: 11px; height: calc((100% - 30px) * var(--u, 0) + 22px); } .touch .track .knob { width: 30px; height: 30px; bottom: calc((100% - 30px) * var(--u, 0)); } .touch .ticks i { left: 38px; bottom: calc((100% - 30px) * var(--v) + 7px); }
-.touch .dial ~ .dial .track { top: 10%; }
-.touch #tools { position: absolute; left: 28px; top: 28px; width: 0; height: 0; display: block; }
-.touch #tools small { display: none; }
-.touch #tools button { position: absolute; left: -25px; top: -25px; width: 50px; height: 50px; border-radius: 50%; background: #0a231dcc; color: var(--c); opacity: 0; scale: .4; translate: none; pointer-events: none; transition: transform .16s cubic-bezier(.2, 1.3, .5, 1), scale .16s, opacity .12s, background .1s; }
-.touch #tools svg { width: 29px; height: 29px; }
-.touch .open #tools button { opacity: 1; scale: 1; pointer-events: auto; transform: translate(calc(var(--x) * 94px), calc(var(--y) * 94px)); }
-.touch .open #tools button[aria-pressed=true] { box-shadow: inset 0 0 0 2.5px var(--c); translate: none; }
-.touch .open #tools button.hot { background: var(--c); color: #0a1a16; scale: 1.18; }
-.fanning #arrive, .fanning.touch #clock, .fanning.touch #compass { opacity: 0; transition: none; }
-.touch .open .dial { opacity: 0; pointer-events: none; }
-.touch #belt::before { content: ""; position: absolute; left: 28px; top: 28px; width: 560px; height: 560px; margin: -280px; border-radius: 50%; background: radial-gradient(closest-side, #0a231dc4, #0a231d8c 45%, #0a231d00); opacity: 0; transition: opacity .16s; pointer-events: none; } .touch #belt.open::before { opacity: 1; }
-.touch #pick { display: block; position: absolute; left: 164px; top: 28px; translate: 0 -50%; width: max-content; font-size: 16px; line-height: 1.3; opacity: 0; transition: opacity .16s; } .touch .open #pick { opacity: 1; }
-#pick b { display: block; font: 600 36px/1 var(--title); }
+.touch #belt { left: 6px; bottom: auto; top: 50%; translate: 0 -50%; zoom: var(--k, 1); }
+.touch #tools { flex-direction: column; gap: 0; } .touch #tools button { width: 50px; height: 46px; } .touch #tools .shape { width: 44px; height: 44px; } .touch #tools small { display: none; } .touch #tools button { color: color-mix(in srgb, var(--c) 62%, #fff); }
+.touch #say { left: calc(66px * var(--k, 1)); right: auto; bottom: auto; top: calc(50% + (var(--i, 0) - 2.5) * 46px * var(--k, 1)); translate: 0 -17px; width: min(256px, 29vw); text-align: left; } .touch #say b { font-size: 34px; } .touch #say:has(span) { top: clamp(60px, calc(50% + (var(--i, 0) - 2.5) * 46px * var(--k, 1)), calc(100% - 96px)); } .touch #say span { margin-top: 5px; font-size: 16px; line-height: 1.25; }
 
+/* The right thumb: one big control, a row of small ones beside it, all in the shape of their power. */
 .touch #pad { display: block; position: absolute; right: 0; bottom: 0; width: 0; height: 0; transition: opacity .5s; zoom: var(--k, 1); }
-.touch #pad button { position: absolute; width: 50px; height: 50px; min-width: 0; min-height: 0; border-radius: 50%; background: #0a231d47; box-shadow: inset 0 0 0 1.5px #ffffff47; touch-action: none; display: grid; place-items: center; transition: scale .1s, background .1s; }
-.touch #pad svg { width: 27px; height: 27px; }
-.touch #pad button.on { background: var(--pow); color: #0a1a16; scale: 1.1; } .touch #pad button.on svg { filter: none; }
-.touch #pad button.live { box-shadow: inset 0 0 0 2.5px var(--pow); }
-.touch #pad span { position: absolute; top: calc(100% + 3px); left: 50%; translate: -50%; font: 700 14px/1 var(--face); color: var(--ink); white-space: nowrap; opacity: 0; transition: opacity .4s; pointer-events: none; }
-.names.touch #pad span, .touch #pad .live span, .touch #pad .on span { opacity: 1; }
-.touch #ta { right: 20px; bottom: 24px; width: 80px !important; height: 80px !important; box-shadow: inset 0 0 0 2.5px var(--pow) !important; }
-.touch #ta svg { width: 40px !important; height: 40px !important; }
-.touch #tb { right: 122px; bottom: 39px; }
-.touch #tc { right: 97px; bottom: 101px; } .touch #tc span { top: auto; bottom: calc(100% + 3px); left: auto; right: 4px; translate: none; }
-.touch #td { right: 35px; bottom: 126px; }
-.touch #tj { right: 188px; bottom: 39px; }
-.touch #tf { right: 35px; bottom: 192px; } .touch #tf span { top: 50%; left: auto; right: calc(100% + 7px); translate: 0 -50%; }
-.touch #tf[aria-pressed=true] { background: #5fc9a0; color: #0a1a16; }
+.touch #pad button { position: absolute; right: calc(120px + var(--n, 0) * 64px); bottom: 32px; width: 54px; height: 54px; min-width: 0; min-height: 0; touch-action: none; display: grid; place-items: center; transition: scale .1s; }
+.touch #pad svg { width: 26px; height: 26px; grid-area: 1 / 1; z-index: 1; }
+.touch #pad .shape { width: 100%; height: 100%; z-index: 0; overflow: visible; color: #ffffff80; stroke-width: 2.4; filter: none; } .shape stop { stop-color: var(--pow); stop-opacity: .78; } .shape stop.off { stop-color: #0a231d; stop-opacity: .42; } .moon { fill: currentColor; stroke: none; }
+.touch #pad #ta .shape { color: var(--pow); stroke-width: 2.6; }
+.touch #pad button.on { scale: 1.09; } .touch #pad button.on .shape, .touch #pad button.live .shape { color: var(--pow); stroke-width: 5; } .full-charge #pad #ta .shape { color: #fff; stroke-width: 6; animation: beat .28s infinite alternate; }
+.touch #pad span { position: absolute; top: calc(100% + 3px); left: 50%; translate: -50%; font: 700 14px/1 var(--face); color: var(--ink); white-space: nowrap; pointer-events: none; }
+.touch #pad #ta { right: 16px; bottom: 26px; width: 88px; height: 88px; } .touch #ta > svg:not(.shape) { width: 40px; height: 40px; }
+.touch #pad.p5 svg:not(.shape) { translate: 0 5px; } .touch #pad.p5 #tj svg, .touch #pad.p5 #tf svg, .touch #pad.p5 .rail svg { translate: none; }
+.touch #pad #tj, .touch #pad #tf { right: 33px; border-radius: 50%; background: #0a231d5c; box-shadow: inset 0 0 0 1.5px #ffffff66; } .touch #pad #tj { bottom: 138px; } .touch #pad #tf { bottom: 212px; }
+.touch #pad #tj.on, .touch #pad #tf[aria-pressed=true] { background: #5fc9a0; color: #0a1a16; } .touch #pad #tj.on svg, .touch #pad #tf[aria-pressed=true] svg { filter: none; }
 .touch.rest #pad, .touch.rest #belt { opacity: .5; }
+
+/* An hourglass on a rail, and a lever. */
+.rail { display: none; position: absolute; touch-action: none; border-radius: 27px; background: #0a231d6b; box-shadow: inset 0 0 0 1.5px #ffffff66; }
+.rail b { position: absolute; display: grid; place-items: center; border-radius: 50%; background: var(--pow); color: #0a1a16; box-shadow: 0 1px 5px #0008; } .touch #pad .rail b svg { filter: none; } .rail.on { background: #0a231da8; }
+.p2 #glass { display: block; right: 188px; bottom: 32px; width: 204px; height: 54px; } #glass::before { content: ""; position: absolute; left: 50%; top: 12px; bottom: 12px; border-left: 1.5px solid #fff8; }
+#glass > svg { position: absolute; top: 14px; opacity: .8; } #glass > svg:first-child { left: 14px; } #glass > svg:nth-child(2) { right: 14px; }
+#glass b { left: calc(50% - 25px); top: 2px; width: 50px; height: 50px; transform: translateX(calc(var(--u, 0) * 75px)) rotate(calc(var(--u, 0) * 180deg)); } #glass:not(.on) b { transition: transform .22s cubic-bezier(.3, 1.5, .5, 1); }
+.touch #pad #glass span:nth-of-type(1) { left: 28px; } .touch #pad #glass span:nth-of-type(2) { left: auto; right: 28px; translate: 50%; }
+.p4 #lever { display: block; right: 252px; bottom: 32px; width: 46px; height: 186px; }
+#lever::before { content: ""; position: absolute; left: 21px; top: 23px; bottom: 23px; width: 4px; border-radius: 2px; background: linear-gradient(#ff5a4a, var(--pow) 58%, #a9c4ff); opacity: .9; }
+#lever b { left: 2px; width: 42px; height: 42px; bottom: calc(2px + (100% - 46px) * var(--u, .417)); } #lever:not(.live):not(.on) b { background: #f3ead6; } #lever:not(.on) b { transition: bottom .2s; }
+#lever > i { position: absolute; right: calc(100% + 7px); bottom: calc(23px + (100% - 46px) * var(--v)); translate: 0 50%; font: 700 13px/1 var(--face); white-space: nowrap; }
 .touch #stick { display: block; position: absolute; width: 104px; height: 104px; margin: -52px; border-radius: 50%; border: 1.5px solid #fff6; }
 .touch #stick i { position: absolute; inset: 31px; border-radius: 50%; background: #fff9; }
 
@@ -176,7 +165,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--thread); marg
   #page.map { --s: min(100vw - 28px, 58dvh); grid-template-columns: minmax(0, 1fr); gap: 16px; } .chart { margin: 0 auto; } .side p { min-height: 0; }
   .segs { gap: 0; } .row { grid-template-columns: 96px minmax(0, 1fr); } .row.wide { grid-template-columns: minmax(0, 1fr); gap: 4px; } .seg button { padding: 0 2px; font-size: 15px; }
   #compass { top: 54px; width: 60vw; } .touch #compass { top: 48px; width: 64vw; }
-  .touch #belt { top: auto; bottom: 262px; translate: none; } .touch #toasts { bottom: 330px; width: min(300px, 74vw); } .touch #talk { bottom: 280px; } .touch #read { top: 92px; }
+  .touch #belt { top: 40%; } .touch #say { top: auto !important; bottom: 300px; width: 60vw; } .p4 #lever { right: 120px; bottom: 120px; } .p2 #glass { right: 120px; bottom: 120px; } .touch #toasts { bottom: 330px; width: min(300px, 74vw); } .touch #talk { bottom: 380px; } .touch #read { top: 92px; }
 }
 @media (max-height: 430px) { .card { bottom: 18px; } .card h1 { font-size: 56px; margin-bottom: 8px; } .card p { font-size: 17px; margin-bottom: 14px; } #arrive { top: 22%; } #page { padding-top: 12px; } #page h2 { font-size: 30px; margin-bottom: 6px; } .chips { margin-top: 8px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
