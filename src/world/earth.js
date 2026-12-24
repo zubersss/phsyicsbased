@@ -14,7 +14,7 @@ export class Earth {
   constructor(sim) {
     this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.jobs = []; this.scars = []; this.acc = 0;
     const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); U.tDig.value = this.rt.texture;
-    this.buf = new Uint16Array(T * T * 2); this.stage = new THREE.DataTexture(this.buf, T, T, THREE.RGFormat, THREE.HalfFloatType); this.at2 = new THREE.Vector2(); this.box = new THREE.Box2(new THREE.Vector2(0, 0), new THREE.Vector2(T, T));
+    this.buf = new Uint16Array(T * T * 2); 
     sim.terrain.earth = this; sim.phys.earth = this;
   }
   /** Height before anything touched it, at the middle of a fine cell. */
@@ -107,9 +107,11 @@ export class Earth {
     if (this.up.size) this.upload(S.mobile ? 6 : 12);
   }
   upload(n) {
-    const g = this.R.gl, { d, f, buf } = this; for (const t of this.up) {
+    // Straight to the texture: the renderer's own copy first asks the driver five questions, and on a phone every answer is a wait for the graphics chip.
+    const g = this.R.gl, gl = g.getContext(), { d, f, buf } = this; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const t of this.up) {
       if (!n--) break; this.up.delete(t); const x0 = (t % TN) * T, z0 = (t / TN | 0) * T; let lo = 0; for (let z = 0, o = 0; z < T; z++) { let i = (z0 + z) * EN + x0; for (let x = 0; x < T; x++, i++, o += 2) { buf[o] = d[i] ? half(d[i]) : 0; buf[o + 1] = f[i] ? half(f[i] / 255) : 0; if (d[i] < lo) lo = d[i]; } }
-      this.stage.needsUpdate = true; g.copyTextureToTexture(this.stage, this.rt.texture, this.box, this.at2.set(x0, z0)); this.S = this.sim; this.sim.tmesh?.dug(t % TN, t / TN | 0, lo); const c = this.col.get(t) || { t: 0 }; if (!c.t) { c.t = this.sim.time + 0.001; this.col.set(t, c); }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, T, T, gl.RG, gl.HALF_FLOAT, buf); this.S = this.sim; this.sim.tmesh?.dug(t % TN, t / TN | 0, lo); const c = this.col.get(t) || { t: 0 }; if (!c.t) { c.t = this.sim.time + 0.001; this.col.set(t, c); }
     }
     // the solver gets the new shape a few times a second
     let k = this.sim.mobile ? 2 : 4; for (const [t, c] of this.col) { if (!k) break; if (this.sim.time < c.t) continue; this.col.delete(t); this.sim.phys.tile(t % TN, t / TN | 0, 64); k--; }

@@ -53,14 +53,23 @@ const CUT = /* glsl */`
         // a cut body shows no inside, only the dark the blade came from, with a bright edge
         if(vCl.z>.5){ if(!gl_FrontFacing){ float st=smoothstep(.80,.92,vnoise(vP.xy*31.+vP.z*17.)); albedo=mix(vec3(.05,.02,.12),vec3(.75,.55,1.),st); N=eyeV; emis=.5+st*5.; gloss=0.; } float ed=smoothstep(.028,.0,vCl.x); albedo=mix(albedo,vec3(.72,.45,1.),ed); emis+=ed*5.; } if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4, e=smoothstep(.16,.0,dq-(vCl.y*1.25-.12)); albedo=mix(albedo,vec3(.70,.95,.62),e); emis+=e*4.; }`;
 
+/** A crude stand-in for a shape, for shadows seen from a distance: points that share a small cube become one of them.
+ *  It uses the same points, so it bends with the same bones. `same` tells apart parts that must not melt together. */
+export function crude(g, cell, same) {
+  const P = g.attributes.position.array, I = g.index ? g.index.array : null, n = I ? I.length : P.length / 3, rep = new Map(), to = new Int32Array(P.length / 3).fill(-1), seen = new Set(), out = [];
+  const at = i => { if (to[i] >= 0) return to[i]; const k = `${Math.round(P[i * 3] / cell)},${Math.round(P[i * 3 + 1] / cell)},${Math.round(P[i * 3 + 2] / cell)},${same ? same(i) : 0}`; let r = rep.get(k); if (r === undefined) rep.set(k, r = i); return (to[i] = r); };
+  for (let i = 0; i < n; i += 3) { const a = at(I ? I[i] : i), b = at(I ? I[i + 1] : i + 1), c = at(I ? I[i + 2] : i + 2); if (a === b || b === c || a === c) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), k = lo + ',' + (a + b + c - lo - hi) + ',' + hi; if (seen.has(k)) continue; seen.add(k); out.push(a, b, c); }
+  return out;
+}
+
 /** aV.x packs group * 16 + id; an instance shows a vertex when id is 0 or matches its choice for that group.
  *  Three meshes read the same poses: a fine one for whoever is close, a light one for the rest and for all
  *  shadows, and thin shells of fur around the nearest. */
 export class Crowd {
   constructor(R, skel, s, cap) {
-    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.n = 0; this.D = new Float32Array(cap); this.Z = new Float32Array(cap);
+    this.sk = skel; this.cap = cap; this.w = skel.n * 3 + 11; this.nb = skel.n; this.d = new Float32Array(this.w * cap * 4); const t = this.tex = new THREE.DataTexture(this.d, this.w, cap, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; this.n = 0; this.D = new Float32Array(cap); this.Z = new Float32Array(cap); this.P = new Float32Array(cap * 3); R.casters.add(this);
     const small = R.qname === 'low' || R.qname === 'phone', S = Crowd.surface(R, t, skel.n), rows = (g, n) => { const q = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); q.setAttribute('aRow', a); q.instanceCount = 0; return { g: q, a, n: 0 }; };
-    this.maxHi = small ? 5 : 14; this.maxFur = R.qname === 'low' ? 0 : small ? 2 : 5; this.shells = small ? 7 : R.qname === 'ultra' ? 16 : 11; const lo = s.lo || s.geom; this.hi = rows(s.model?.geom || s.geom, cap); this.lo = rows(lo, cap); this.sh = rows(lo, cap); this.hi.m = R.add(this.hi.g, s.model ? Crowd.surface(R, t, skel.n, false, s.model) : S, { shadow: false }); this.lo.m = R.add(this.lo.g, S, { shadow: false }); this.sh.m = R.add(this.sh.g, S, { main: false });
+    this.maxHi = small ? 5 : 14; this.maxFur = R.qname === 'low' ? 0 : small ? 2 : 5; this.shells = small ? 7 : R.qname === 'ultra' ? 16 : 11; const lo = s.lo || s.geom; this.hi = rows(s.model?.geom || s.geom, cap); this.lo = rows(lo, cap); this.sh = [0, 1, 2].map(() => rows(lo, cap)); { lo.computeBoundingBox(); const b = lo.boundingBox, M = lo.attributes.aM, V = lo.attributes.aV, id = M ? i => M.getY(i) : V ? i => V.getX(i) : null, c = crude(lo, (b.max.y - b.min.y + b.max.z - b.min.z) * 0.024, id); this.sh[1].g.setIndex(c); this.sh[2].g.setIndex(c); } this.hi.m = R.add(this.hi.g, s.model ? Crowd.surface(R, t, skel.n, false, s.model) : S, { shadow: false }); this.lo.m = R.add(this.lo.g, S, { shadow: false }); this.sh.forEach((q, c) => { q.m = R.add(q.g, S, { main: false, cascades: [c] }); });
     if (s.shells && this.maxFur) { const f = this.fur = rows(s.geom, this.maxFur * this.shells), F = s.geom.attributes.aF.array, I = s.geom.index.array, keep = []; for (let i = 0; i < I.length; i += 3) if (F[I[i] * 4 + 3] + F[I[i + 1] * 4 + 3] + F[I[i + 2] * 4 + 3] > 0.012) keep.push(I[i], I[i + 1], I[i + 2]); f.g.setIndex(keep); f.m = R.add(f.g, Crowd.surface(R, t, skel.n, true), { shadow: false }); }
   }
   static surface(R, tex, nb, fur = false, model = null) {
@@ -113,16 +122,21 @@ export class Crowd {
   whole(o, di = 0, lid = 0) { const e = o + this.nb * 12 + 36, d = this.d; d[e] = d[e + 1] = d[e + 2] = 0; d[e + 3] = 1; d[e + 4] = di; d[e + 5] = 0; d[e + 6] = lid; d[e + 7] = 0; }
   /** Turn the instance at o into the two parts of a cut body. */
   halves(o, cut) {
-    const d = this.d, W = this.w * 4, o2 = this.next(this.D[o / W], this.Z[o / W]), nb = this.nb * 12, src = this._t ||= new Float32Array(W); src.set(d.subarray(o, o + W)); cut.parts.forEach((P, i) => {
+    const d = this.d, W = this.w * 4, at0 = o / W * 3, o2 = this.next(this.D[o / W], this.Z[o / W], { x: this.P[at0], y: this.P[at0 + 1], z: this.P[at0 + 2] }), nb = this.nb * 12, src = this._t ||= new Float32Array(W); src.set(d.subarray(o, o + W)); cut.parts.forEach((P, i) => {
       const at = i ? o2 : o; if (at < 0) return; if (i) d.set(src, at); const G = P.G; for (let b = 0; b < nb; b += 12) for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[at + b + r * 4 + c] = G[r] * src[b + c] + G[4 + r] * src[b + 4 + c] + G[8 + r] * src[b + 8 + c] + (c === 3 ? G[12 + r] : 0);
       // the plane travels with its half
       const n = cut.n, k = P.k, nx = (G[0] * n.x + G[4] * n.y + G[8] * n.z) * k, ny = (G[1] * n.x + G[5] * n.y + G[9] * n.z) * k, nz = (G[2] * n.x + G[6] * n.y + G[10] * n.z) * k, q = cut.o, X = G[0] * q.x + G[4] * q.y + G[8] * q.z + G[12], Y = G[1] * q.x + G[5] * q.y + G[9] * q.z + G[13], Z = G[2] * q.x + G[6] * q.y + G[10] * q.z + G[14], e = at + nb + 36; d[e] = nx; d[e + 1] = ny; d[e + 2] = nz; d[e + 3] = -(nx * X + ny * Y + nz * Z); d[e + 4] = cut.di; d[e + 5] = 1; d[e + 6] = d[e + 7] = 0;
     });
   }
-  /** Returns the write offset for the next instance, or -1. D is its distance, z its size. */
-  next(D = 0, z = 1) { if (this.n >= this.cap) return -1; this.D[this.n] = D; this.Z[this.n] = z; return this.n++ * this.w * 4; }
+  /** Returns the write offset for the next instance, or -1. D is its distance, z its size, p where it stands. */
+  next(D = 0, z = 1, p = null) { if (this.n >= this.cap) return -1; this.D[this.n] = D; this.Z[this.n] = z; const o = this.n * 3; if (p) { this.P[o] = p.x; this.P[o + 1] = p.y; this.P[o + 2] = p.z; } else this.P[o] = NaN; return this.n++ * this.w * 4; }
   end() {
-    const { hi, lo, sh, fur, n, D, Z, shells } = this, ord = this.ord ||= []; ord.length = n; for (let i = 0; i < n; i++) ord[i] = i; ord.sort((a, b) => D[a] / Z[a] - D[b] / Z[b]); hi.n = lo.n = 0; let f = 0; for (let k = 0; k < n; k++) { const i = ord[k], near = k < this.maxHi && D[i] < 7 + Z[i] * 11, q = near ? hi : lo; q.a.array[q.n++ * 2] = i; sh.a.array[k * 2] = i; if (fur && k < this.maxFur && D[i] < 4 + Z[i] * 7) for (let j = 1; j <= shells; j++, f++) { fur.a.array[f * 2] = i; fur.a.array[f * 2 + 1] = j / shells; } } sh.n = n; if (fur) fur.n = f;
-    for (const q of fur ? [hi, lo, sh, fur] : [hi, lo, sh]) { q.g.instanceCount = q.n; q.m.visible(q.n > 0); if (q.n) q.a.needsUpdate = true; } if (n) this.tex.needsUpdate = true;
+    const { hi, lo, fur, n, D, Z, shells } = this, ord = this.ord ||= []; ord.length = n; for (let i = 0; i < n; i++) ord[i] = i; ord.sort((a, b) => D[a] / Z[a] - D[b] / Z[b]); hi.n = lo.n = 0; let f = 0; for (let k = 0; k < n; k++) { const i = ord[k], near = k < this.maxHi && D[i] < 7 + Z[i] * 11, q = near ? hi : lo; q.a.array[q.n++ * 2] = i; if (fur && k < this.maxFur && D[i] < 4 + Z[i] * 7) for (let j = 1; j <= shells; j++, f++) { fur.a.array[f * 2] = i; fur.a.array[f * 2 + 1] = j / shells; } } if (fur) fur.n = f;
+    for (const q of fur ? [hi, lo, fur] : [hi, lo]) { q.g.instanceCount = q.n; q.m.visible(q.n > 0); if (q.n) q.a.needsUpdate = true; } if (n) this.tex.needsUpdate = true;
+  }
+  /** Which of them throw a shadow into cascade c. */
+  cast(c, R) {
+    const q = this.sh[c], P = this.P; let n = 0; for (let i = 0; i < this.n; i++) { const z = this.Z[i], o = i * 3; if (P[o] === P[o] && (c === 2 && this.D[i] < 22 || !R.casts(P[o], P[o + 1] + z * 0.5, P[o + 2], z * 1.1 + 0.2))) continue; q.a.array[n++ * 2] = i; }
+    q.g.instanceCount = n; q.m.visible(n > 0); if (n) { q.a.clearUpdateRanges(); q.a.addUpdateRange(0, n * 2); q.a.needsUpdate = true; }
   }
 }

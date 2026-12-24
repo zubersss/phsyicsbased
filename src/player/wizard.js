@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { V3, TAU, clamp, lerp, smooth, damp, dampAngle, wrapAngle, lin } from '../core/util.js';
 import { loadModel, modelSurface } from '../render/model.js';
 import { Cloth } from './cloth.js';
+import { crude } from '../life/rig.js';
 
 export const POWERS = [
   { id: 'wind', name: 'Wind', tool: 'Zephyr Fan', hex: '#6dffc0' }, { id: 'storm', name: 'Storm', tool: 'Stormcaller Rod', hex: '#6ab4ff' }, { id: 'time', name: 'Time', tool: 'Meridian Hourglass', hex: '#ffc24a' },
@@ -71,7 +72,8 @@ export class Wizard {
   constructor(R, shared) {
     this.R = R; const mk = n => Array.from({ length: n }, () => new THREE.Matrix4()); this.bones = mk(NB); this.sk = mk(BODY.length); this.gk = mk(GEAR.length); const { body, gear } = this.model = shared.magus; this.u = { uGem: { value: lin(POWERS[0].hex) }, uGlow: { value: 1 } };
     this.fb = ['L', 'R'].map(k => { const h = V3(...body.at['ha' + k]), f = V3(...body.at['fg' + k]), d = V3(...body.at['dg' + k]); return [f.clone().sub(h), d.sub(f)]; }); this.curl = [V3(0.3, 0.35, 0), V3(0.3, 0.35, 0)];
-    this.rig = R.add(body.geom, modelSurface(R, 'magus', this.sk, body, { uniforms: this.u })); this.kit = R.add(gear.geom, modelSurface(R, 'gear', this.gk, gear, { uniforms: this.u }));
+    const dress = (g, surf) => { const far = new THREE.BufferGeometry(); for (const k in g.attributes) far.setAttribute(k, g.attributes[k]); far.setIndex(crude(g, 0.035)); const A = R.add(g, surf, { cascades: [0] }), B = R.add(far, surf, { main: false, cascades: [1] }); return { visible: v => { A.visible(v); B.visible(v); } }; };
+    this.rig = dress(body.geom, modelSurface(R, 'magus', this.sk, body, { uniforms: this.u })); this.kit = dress(gear.geom, modelSurface(R, 'gear', this.gk, gear, { uniforms: this.u }));
     // --- cloth
     const cloth = this.clothSurf = R.surface({
       name: 'robe', uni: 'uniform vec3 uGem; uniform float uGlow,uKind,uFold; uniform vec2 uCl;', vary: 'V vec2 vU; V vec3 vP;', side: THREE.DoubleSide, flip: true, uniforms: { ...this.u, uKind: { value: 0 }, uFold: { value: 0 }, uCl: { value: null } }, vert: 'wnor=normal; vU=uv; vP=position;',

@@ -41,7 +41,7 @@ export class Renderer {
     this.cam = new THREE.PerspectiveCamera(58, 1, NEAR, FAR);
     this.scene = new THREE.Scene(); this.fxScene = new THREE.Scene(); this.shScenes = [0, 1, 2].map(() => new THREE.Scene());
     for (const s of [this.scene, this.fxScene, ...this.shScenes]) s.matrixWorldAutoUpdate = false;
-    this.qname = qualityName; this.q = QUALITY[qualityName]; this.dyn = 1; this.paintAmount = 0;
+    this.qname = qualityName; this.q = QUALITY[qualityName]; this.dyn = 1; this.gpuMs = 0; this.paintAmount = 0;
     this.frame = 0; this.frustum = new THREE.Frustum(); this.pm = new THREE.Matrix4();
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
@@ -58,7 +58,7 @@ export class Renderer {
     this.fsMesh = new THREE.Mesh(tri); this.fsMesh.frustumCulled = false; this.fsScene.add(this.fsMesh);
     this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = new THREE.Matrix4(); this.nj = new THREE.Matrix4(); this.actor = { p: V3(0, -999, 0), was: V3(0, -999, 0) };
     this.cascades = [16, 52, 165].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
-    this.onShadow = null;
+    this.onShadow = null; this.casters = new Set(); this._cs = { L: V3(), u: [], r: 0, lean: 0 };
     this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.buildPasses(); this.buildShadows();
   }
@@ -263,7 +263,7 @@ export class Renderer {
       void main(){
         float z=texture(tLn,uv0).r; vec3 d=worldAt(uv0,.5)-uCam; d=normalize(d); vec4 c0=uVP*vec4(uCam+d,1.); float len=min(z/max(c0.w,.05),150.);
         float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.58, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.078+.034; vec3 L=vec3(0); float a=0.;
-        for(int i=0;i<VSTEPS;i++){ vec3 p=uCam+d*t, q; float s=1.; int c=cascadeOf(p,q); if(c>=0) s=shTap(c,vec3(q.xy,q.z-.001)); s*=cloudShade(p);
+        for(int i=0;i<VSTEPS;i++){ vec3 p=uCam+d*t, q; float s=1.; int c=cascadeOf(p,q,.485); if(c>=0) s=shTap(c,vec3(q.xy,q.z-.001)); s*=cloudShade(p);
           float n=.55+.9*vnoise3(vec3(p.x*.09-uWindOff.x*.05,p.y*.14,p.z*.09-uWindOff.y*.05)); float de=uMist*n*exp(-max(p.y-uFogP.y,0.)*.028);
           a+=s*de*st; t+=st; }
         L=uKeyCol*a*ph;
@@ -356,6 +356,7 @@ export class Renderer {
       if (i >= this.q.cascades) { this.u.uShM.value[i].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
       const every = [1, 2, 4][i]; if (!force && !c.dirty && (this.frame + i) % every) return; c.dirty = false;
       const lc = c.cam, centre = this.focus.clone().addScaledVector(fwd, c.r * 0.55);
+      lc.matrixWorldAutoUpdate = true; // three leaves the world matrix alone while this is off
       lc.position.copy(centre).addScaledVector(L, 330); lc.up.copy(up); lc.lookAt(centre); lc.updateMatrixWorld();
       // snap to whole texels so shadows do not crawl
       const inv = lc.matrixWorldInverse.copy(lc.matrixWorld).invert(), p = centre.clone().applyMatrix4(inv), tx = 2 * c.r / S;
@@ -363,9 +364,35 @@ export class Renderer {
       const o = V3(0, 0, 0).applyMatrix4(inv); const sx = o.x - Math.round(o.x / tx) * tx, sy = o.y - Math.round(o.y / tx) * tx;
       lc.position.addScaledVector(r, sx).addScaledVector(u, sy); lc.updateMatrixWorld(); lc.matrixWorldInverse.copy(lc.matrixWorld).invert(); lc.updateProjectionMatrix();
       this.u.uShM.value[i].copy(bias).multiply(lc.projectionMatrix).multiply(lc.matrixWorldInverse); this.u.uShR.value.setComponent(i, tx);
-      this.onShadow?.(i, centre, c.r);
+      this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.18, 0.3][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
       this.gl.setRenderTarget(c.rt); this.gl.clear(true, true, false); lc.matrixWorldAutoUpdate = false; this.gl.render(this.shScenes[i], lc);
     });
+  }
+  /** Could a ball at this place throw a shadow, into the cascade being drawn, that the eye would see? The ball is swept
+   *  along the light and tested against the view, which is widened a little for cascades that are not redrawn every frame. */
+  casts(x, y, z, r) {
+    const q = this._cs, m = q.m, u = m[0] * x + m[4] * y + m[8] * z + m[12]; if (u > q.r + r || u < -q.r - r || r < q.tx * 3) return false; const v = m[1] * x + m[5] * y + m[9] * z + m[13]; if (v > q.r + r || v < -q.r - r) return false;
+    if (this.reset > 0) return true; const c = this.cam.position, w = r + 3 + q.lean * Math.hypot(x - c.x, y - c.y, z - c.z), P = this.frustum.planes, L = q.L, S = 240;
+    for (let i = 0; i < 4; i++) { const n = P[i].normal, d = n.x * x + n.y * y + n.z * z + P[i].constant; if (d < -w && d - (n.x * L.x + n.y * L.y + n.z * L.z) * S < -w) return false; }
+    return true;
+  }
+  /** The same for a box, which hugs a hillside better. A hill far up the light can still shade what is close by. */
+  castsBox(b) {
+    const q = this._cs, m = q.m, x = (b.min.x + b.max.x) / 2, y = (b.min.y + b.max.y) / 2, z = (b.min.z + b.max.z) / 2, X = b.max.x - x, Y = b.max.y - y, Z = b.max.z - z;
+    for (let k = 0; k < 2; k++) if (Math.abs(m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]) > q.r + Math.abs(m[k]) * X + Math.abs(m[4 + k]) * Y + Math.abs(m[8 + k]) * Z) return false;
+    const d = m[2] * x + m[6] * y + m[10] * z + m[14], e = Math.abs(m[2]) * X + Math.abs(m[6]) * Y + Math.abs(m[10]) * Z; if (d - e > 0 || d + e < -700) return false; if (this.reset > 0) return true;
+    const c = this.cam.position, w = 3 + q.lean * Math.hypot(x - c.x, y - c.y, z - c.z), P = this.frustum.planes, L = q.L; for (let i = 0; i < 4; i++) { const n = P[i].normal, a = n.x * x + n.y * y + n.z * z + P[i].constant, r = w + Math.abs(n.x) * X + Math.abs(n.y) * Y + Math.abs(n.z) * Z; if (a < -r && a - (n.x * L.x + n.y * L.y + n.z * L.z) * 330 < -r) return false; }
+    return true;
+  }
+  /** Is any of this ball in the picture, and is it bigger than a dot? */
+  sees(x, y, z, r) {
+    const P = this.frustum.planes; for (let i = 0; i < 6; i++) { const n = P[i].normal; if (n.x * x + n.y * y + n.z * z + P[i].constant < -r) return false; }
+    const c = this.cam.position, a = x - c.x, b = y - c.y, d = z - c.z; return a * a + b * b + d * d < r * r * 360000;
+  }
+  /** Time one picture from the outside: from its first command until the graphics chip says that it is done. */
+  stopwatch() {
+    if (this.sw) return; const g = this.gl.getContext(), t0 = this.t0, f = this.sw = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!f) return; g.flush();
+    const poll = () => { const s = g.clientWaitSync(f, 0, 0), ms = performance.now() - t0; if (s === g.TIMEOUT_EXPIRED && ms < 500) { setTimeout(poll, 2); return; } g.deleteSync(f); this.sw = null; this.gpuMs = this.gpuMs ? this.gpuMs * 0.7 + ms * 0.3 : ms; }; setTimeout(poll, 2);
   }
   setCam(cam, w, h) {
     const u = this.u; if (cam === this.cam) { cam.matrixWorldAutoUpdate = true; cam.updateMatrixWorld(true); } cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
@@ -384,37 +411,37 @@ export class Renderer {
     this.gl.setRenderTarget(v.scene); this.gl.render(this.fxScene, cam);
   }
   render() {
-    const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame;
+    this.t0 = performance.now(); const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame;
     cam.matrixWorldAutoUpdate = true; cam.updateMatrixWorld(true); const cp = V3().setFromMatrixPosition(cam.matrixWorld);
     // the nearest lights win the 24 slots
     for (const l of this.lights) l.d = Math.hypot(l.x - cp.x, l.y - cp.y, l.z - cp.z) - l.radius * 1.5;
     this.lights.sort((a, b) => a.d - b.d); u.uLn.value = Math.min(24, this.lights.length);
     for (let i = 0; i < u.uLn.value; i++) { const l = this.lights[i]; u.uLp.value[i].set(l.x, l.y, l.z, l.radius); u.uLc.value[i].set(l.r, l.g, l.b, 0); } this.lights.length = 0;
-    cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); this.updateShadows(this.reset > 0);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); const at = this.prof; at?.gpu('Shadows'); this.updateShadows(this.reset > 0);
     // nudge the projection by part of a pixel so successive frames see between each other's samples
     const J = JIT[this.frame % (this.q.scale * this.dyn < 0.75 ? 16 : 8)]; this.setCam(cam, v.w, v.h); this.nj.copy(u.uVP.value); this.onView?.(cam); cam.projectionMatrix.elements[8] -= J[0] * 2 / v.w; cam.projectionMatrix.elements[9] -= J[1] * 2 / v.h; this.setCam(cam, v.w, v.h);
     const cur = v.lit[this.frame & 1], prv = v.lit[(this.frame + 1) & 1]; u.uPVP.value.copy(this.prev);
-    this.geometryPass(v, cam);
+    at?.gpu('Scene'); this.geometryPass(v, cam);
     let gi = null;
     if (this.q.gi) {
-      const g = this.pGI.uniforms, a = v.gi[this.frame & 1], b = v.gi[(this.frame + 1) & 1];
+      at?.gpu('Bounce light'); const g = this.pGI.uniforms, a = v.gi[this.frame & 1], b = v.gi[(this.frame + 1) & 1];
       g.tB.value = v.g.textures[1]; g.tD.value = v.depth; g.tPrev.value = prv.textures[0]; g.tPrevZ.value = prv.textures[1]; g.tHist.value = b.texture; g.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; this.fs(this.pGI, a);
       const bl = this.pBlur.uniforms; bl.tB.value = v.g.textures[1]; bl.tD.value = v.depth;
       bl.tI.value = a.texture; bl.uDir.value.set(2 / v.w * 1.5, 0); this.fs(this.pBlur, v.giB[0]); bl.tI.value = v.giB[0].texture; bl.uDir.value.set(0, 2 / v.h * 1.5); this.fs(this.pBlur, v.giB[1]); gi = v.giB[1].texture;
     }
-    if (this.frame % 4 === 0 || this.reset > 0) this.fs(this.pEnv, this.env); u.tEnv.value = this.env.texture; this.lightingPass(v, gi, cur); this.forwardPass(v, cam, cur);
+    at?.gpu('Sky and clouds'); if (this.frame % 4 === 0 || this.reset > 0) this.fs(this.pEnv, this.env); u.tEnv.value = this.env.texture; this.lightingPass(v, gi, cur); at?.gpu('Water and magic'); this.forwardPass(v, cam, cur); at?.gpu('Fog');
     const vo = this.pVol.uniforms; vo.tLn.value = cur.textures[1]; this.fs(this.pVol, v.vol[0]);
     const vb = this.pVolBlur.uniforms; vb.tI.value = v.vol[0].texture; vb.uDir.value.set(2 / v.w, 0); this.fs(this.pVolBlur, v.vol[1]); vb.tI.value = v.vol[1].texture; vb.uDir.value.set(0, 2 / v.h); this.fs(this.pVolBlur, v.vol[0]);
-    // bloom
+    at?.gpu('Glow and colour');
     const dn = this.pDown.uniforms, up = this.pUp.uniforms, bl = v.bloom; let src = v.scene.texture;
     bl.forEach(([t], i) => { dn.tI.value = src; dn.uFirst.value = i ? 0 : 1; dn.uPx.value.set(1 / t.width, 1 / t.height); this.fs(this.pDown, t); src = t.texture; });
     for (let i = bl.length - 2; i >= 0; i--) { up.tI.value = src; up.tHi.value = bl[i][0].texture; up.uPx.value.set(1 / bl[i + 1][0].width, 1 / bl[i + 1][0].height); this.fs(this.pUp, bl[i][1]); src = bl[i][1].texture; }
     const c = this.pComp.uniforms; c.tI.value = v.scene.texture; c.tVo.value = v.vol[0].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
-    // gather into the full-size picture
+    at?.gpu('Sharpening'); // gather into the full-size picture
     const t = this.pTaa.uniforms, A = this.actor, ho = this.hist[this.frame & 1]; u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tD.value = v.depth; t.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); t.uReset.value = this.reset > 0 ? 1 : 0;
     t.uActorD.value.subVectors(A.p, A.was); t.uActor.value.set(A.p.x, A.p.y + 1, A.p.z, A.p.y + 0.08); A.was.copy(A.p); this.fs(this.pTaa, ho); let last = ho;
     if (this.pPaint && this.paintAmount > 0.01) { const p = this.pPaint.uniforms; p.tI.value = last.texture; p.tLn.value = cur.textures[1]; p.uAmt.value = this.paintAmount; this.fs(this.pPaint, this.painted); last = this.painted; }
-    this.pFinal.uniforms.tI.value = last.texture; this.pFinal.uniforms.uAmt.value = this.paintAmount; this.fs(this.pFinal, null);
+    this.pFinal.uniforms.tI.value = last.texture; this.pFinal.uniforms.uAmt.value = this.paintAmount; this.fs(this.pFinal, null); at?.gpu(null);
     this.prev.copy(u.uVP.value); this.prevNJ.copy(this.nj); cam.projectionMatrix.elements[8] += J[0] * 2 / v.w; cam.projectionMatrix.elements[9] += J[1] * 2 / v.h; cam.matrixWorldAutoUpdate = true; if (this.reset > 0) this.reset--; if (this.fresh > 0) this.fresh--;
   }
 }

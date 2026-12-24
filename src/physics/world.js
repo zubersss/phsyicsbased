@@ -10,21 +10,35 @@ export { RAPIER };
 const _a = V3(), _b = V3(), _w = V3(), _acc = V3(), _f = V3(), _q = new THREE.Quaternion(), ONE = V3(1, 1, 1);
 export const HZ = 15;
 
-/** Instanced drawing for one prop shape. */
+/** Instanced drawing for one prop shape. What it holds is copied, piece by piece, into the picture and into each shadow
+ *  map only if it would show there: a village has thousands of parts and most are behind you or too far off to matter. */
 export class PropBatch {
-  constructor(R, geom, surf, cap, opts = {}) {
-    this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage);
-    const g = this.g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)));
-    this.geom = geom; this.max = 0; g.instanceCount = 0; this.mesh = R.add(g, surf, opts); this.n = 0;
+  constructor(R, geom, surf, cap, { shadow = true } = {}) {
+    this.R = R; this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.data = new Float32Array(cap * 16); this.geom = geom; this.max = 0; this.n = 0; this.now = false;
+    geom.boundingSphere || geom.computeBoundingSphere(); this.mid = geom.boundingSphere.center; this.rad = geom.boundingSphere.radius;
+    const lot = opts => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
+    this.view = lot({ shadow: false }); this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view.g; R.casters.add(this);
+    this.mesh = { remove: () => { for (const l of [this.view, ...this.sh]) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
-  slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); this.g.instanceCount = this.max; return s; }
-  release(s) { if (s < 0) return; this.buf.array.fill(0, s * 16, s * 16 + 16); this.buf.needsUpdate = true; this.free.push(s); }
-  set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.buf.array, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; this.buf.needsUpdate = true; }
-  hide(s) { this.buf.array.fill(0, s * 16, s * 16 + 12); this.buf.needsUpdate = true; }
+  slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); return s; }
+  release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.free.push(s); }
+  set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.data, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; }
+  hide(s) { this.data.fill(0, s * 16, s * 16 + 12); }
   /** Immediate mode: begin(), then push() each instance every frame. */
-  begin() { this.n = 0; }
+  begin() { this.n = 0; this.now = true; }
   push(m, t0, t1, t2, t3) { if (this.n < this.cap) this.set(this.n++, m, t0, t1, t2, t3); }
-  end() { this.g.instanceCount = this.n; this.mesh.visible(this.n > 0); }
+  end() { }
+  see(R) { this.sort(this.view, R, false); }
+  cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
+  sort(l, R, shade) {
+    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid; let n = 0;
+    for (let o = 0; o < e; o += 16) {
+      const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
+      const r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (!(shade ? R.casts(x, y, z, r) : R.sees(x, y, z, r))) continue;
+      for (let i = 0; i < 16; i++) b[n + i] = a[o + i]; n += 16;
+    }
+    l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; }
+  }
 }
 
 export class Body {
@@ -78,8 +92,10 @@ export class Physics {
   blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
 
   step(dt, sim, max = 3) {
-    const H = 1 / 60; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
+    // With a whole village in the air two small steps a frame cost more than a phone has. One wider step does, and in that much dust nobody can tell.
+    this.wide = dt > 1 / 45 && dt < 0.06 && this.load > (this.wide ? 6 : 10); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.world.timestep = H; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
     while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; this.forces(H, sim); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
+    if (n) this.load = (this.load || 0) * 0.9 + (performance.now() - t0) * (this.wide ? 2 : 1) * 0.1;
     for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const py = b.p.y, was = b.inWater; b.read(); this.keepIn(b); b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); void py; } }
     this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
   }
@@ -110,7 +126,7 @@ export class Physics {
   burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync || b.wood) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
   impact(e, sim) {
     const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); for (const [x, y] of [[a, b], [b, a]]) {
-      if (!x) continue; const j = f / 60; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
+      if (!x) continue; const j = f * this.H; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
       const sp = j / x.mass; if (sp > 1.3) { x.cool = this.clock.t + 0.12; sim.thud(x, sp); if (x.hp < Infinity && sp > x.hp) sim.breakBody(x); }
     }
   }

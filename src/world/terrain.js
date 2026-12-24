@@ -239,7 +239,8 @@ export class TerrainMesh {
       g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage));
       return g;
     });
-    this.sh = this.lods.map(g => { const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
+    this.sh = [0, 0, 1, 3, 4].map(l => this.lods[l]).map(g => { // skylines must agree between shadow maps, so all are cast from fine tiles
+      const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(T * T * 3), 3).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
     this.lods.forEach(g => R.add(g, surf, { shadow: false }));
     this.sh.forEach((g, c) => R.add(g, surf, { main: false, cascades: [c % 3] }));
   }
@@ -254,9 +255,9 @@ export class TerrainMesh {
     }
     this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
   }
-  updateShadow(c, centre, r) {
-    const half = this.size / 2, fine = this.sh[c + 3]; let n = 0, m = 0; const a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile;
-    for (const t of this.tiles) if (Math.abs(centre.x - t.x - half) < half + r && Math.abs(centre.z - t.z - half) < half + r) { if (t.dug && fine) b.array.set([t.x, t.z, 1], m++ * 3); else a.array.set([t.x, t.z, t.dug], n++ * 3); }
+  updateShadow(c, R) {
+    const fine = this.sh[c + 3]; let n = 0, m = 0; const a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile;
+    for (const t of this.tiles) if (R.castsBox(t.box)) { if (t.dug && fine) b.array.set([t.x, t.z, 1], m++ * 3); else a.array.set([t.x, t.z, t.dug], n++ * 3); }
     this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
   }
 }

@@ -84,8 +84,8 @@ export class Vegetation {
     this.species = SPECIES.map(([kind, seed]) => {
       const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, lods: [], sh: [], n: [0, 0, 0] };
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };
-      const pair = (l, opts, cap2) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap2 * 16), 16).setUsage(THREE.DynamicDrawUsage), gs = [inst(g.wood[l], buf)], ms = [R.add(gs[0], sf.wood, opts)]; if (g.leaves) { gs.push(inst(g.leaves[l], buf)); ms.push(R.add(gs[1], sf.leaf, opts)); } return { buf, gs, ms, cap: cap2 }; };
-      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(c === 2 ? 2 : c, { main: false, cascades: [c] }, 500));
+      const pair = (l, opts, cap2, w = l) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap2 * 16), 16).setUsage(THREE.DynamicDrawUsage), gs = [inst(g.wood[w] || g.wood[2], buf)], ms = [R.add(gs[0], sf.wood, opts)]; if (g.leaves) { gs.push(inst(g.leaves[l], buf)); ms.push(R.add(gs[1], sf.leaf, opts)); } return { buf, gs, ms, cap: cap2 }; };
+      sp.lods = [0, 1, 2].map(l => pair(l, { shadow: false }, l === 2 ? cap : 300)); sp.sh = [0, 1, 2].map(c => pair(Math.max(1, c), { main: false, cascades: [c] }, 500, c + 1)); // a shadow needs far less of the tree than the eye does
       return sp;
     });
     this.rockSurf = R.surface({
@@ -94,7 +94,7 @@ export class Vegetation {
       frag: ROCK_FRAG,
     });
     this.rockTypes = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => { const a = i > 5 ? buildColumn(500 + i * 3) : buildRock(100 + i * 7, 3, i > 3 ? 1.15 : 0.72), b = i > 5 ? a : buildRock(100 + i * 7, 1, i > 3 ? 1.15 : 0.72), mk = (g, o, c) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(c * 16), 16).setUsage(THREE.DynamicDrawUsage), q = new THREE.InstancedBufferGeometry(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, j) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, j * 4))); q.instanceCount = 0; return { buf, gs: [q], ms: [R.add(q, this.rockSurf, o)], cap: c }; }; return { hull: a.hull, geom: a.geom, lods: [mk(a.geom, { shadow: false }, 160), mk(b.geom, { shadow: false }, 400)], sh: [0, 1, 2].map(c => mk(c ? b.geom : a.geom, { main: false, cascades: [c] }, 300)) }; });
-    this.grid = new Map(); this.place();
+    this.haste = { low: 1.6, phone: 1.3, medium: 1.15 }[R.qname] || 1; this.grid = new Map(); this.place();
   }
   cell(x, z) { return ((x + HALF) / 12 | 0) + ((z + HALF) / 12 | 0) * 80; }
   /** Trees and rocks within r of a point. */
@@ -156,13 +156,13 @@ export class Vegetation {
   /** Sort everything visible into level-of-detail buffers. */
   update(cam, frustum) {
     const sph = this._s ||= new THREE.Sphere(); this.list(this.species, sp => sp.lods, (push) => {
-      for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H, x = e[12], z = e[14], d = Math.hypot(x - cam.x, z - cam.z); if (d > (FARCUT[t.kind] || 900)) continue; sph.center.set(x + e[4] * h * 0.5 / t.s, e[13] + e[5] * h * 0.5 / t.s, z + e[6] * h * 0.5 / t.s); sph.radius = Math.max(h * 0.62, this.species[t.sp].spread * t.s) + 1.5; if (!frustum.intersectsSphere(sph)) continue; const L = LODD[t.kind], l = d < L[0] ? 0 : d < L[1] ? 1 : 2; push(t.sp, l, t); }
+      for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H, x = e[12], z = e[14], d = Math.hypot(x - cam.x, z - cam.z); if (d > (FARCUT[t.kind] || 900)) continue; sph.center.set(x + e[4] * h * 0.5 / t.s, e[13] + e[5] * h * 0.5 / t.s, z + e[6] * h * 0.5 / t.s); sph.radius = Math.max(h * 0.62, this.species[t.sp].spread * t.s) + 1.5; if (!frustum.intersectsSphere(sph)) continue; const L = LODD[t.kind], D = d * this.haste, l = D < L[0] ? 0 : D < L[1] ? 1 : 2; push(t.sp, l, t); }
     });
     this.list(this.rockTypes, sp => sp.lods, push => { for (const t of this.rocks) { if (!t.alive) continue; const e = t.m.elements, d = Math.hypot(e[12] - cam.x, e[14] - cam.z); if (d > 60 + t.s * 260) continue; sph.center.set(e[12], e[13], e[14]); sph.radius = t.s * 1.5; if (!frustum.intersectsSphere(sph)) continue; push(t.ty, d < 14 + t.s * 16 ? 0 : 1, t); } });
   }
-  updateShadow(c, centre, r) {
-    const f = { [c]: true }; this.list(this.species, sp => sp.sh, push => { for (const t of this.items) if (t.alive && Math.hypot(t.m.elements[12] - centre.x, t.m.elements[14] - centre.z) < r * 1.35 + 12) push(t.sp, c, t); }, f);
-    this.list(this.rockTypes, sp => sp.sh, push => { for (const t of this.rocks) if (t.alive && Math.hypot(t.m.elements[12] - centre.x, t.m.elements[14] - centre.z) < r * 1.35 + t.s * 2) push(t.ty, c, t); }, f);
+  updateShadow(c, R) {
+    const f = { [c]: true }; this.list(this.species, sp => sp.sh, push => { for (const t of this.items) { if (!t.alive) continue; const e = t.m.elements, h = t.H * 0.5 / t.s; if (R.casts(e[12] + e[4] * h, e[13] + e[5] * h, e[14] + e[6] * h, Math.max(t.H * 0.62, this.species[t.sp].spread * t.s) + 0.5)) push(t.sp, c, t); } }, f);
+    this.list(this.rockTypes, sp => sp.sh, push => { for (const t of this.rocks) { const e = t.m.elements; if (t.alive && R.casts(e[12], e[13], e[14], t.s * 1.5)) push(t.ty, c, t); } }, f);
   }
   list(sets, pick, fill, only) {
     for (const s of sets) pick(s).forEach((p, i) => { if (!only || only[i]) p.n = 0; });

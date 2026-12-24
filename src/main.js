@@ -37,7 +37,7 @@ const mobile = matchMedia('(pointer: coarse)').matches;
 function strong() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno[^0-9]*(7[3-9]\d|8[2-9]\d)|Immortalis|Mali-G7(1[05]|2\d)|Xclipse 9|Apple/i.test(n); } catch { return false; } }
 
 class Game {
-  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
+  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.fps = store.get('fps', mobile ? 30 : 0); this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
@@ -52,7 +52,7 @@ class Game {
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
     const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
-    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); });
+    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.paintAmount = store.get('oil', 0); const t = store.get('tune', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, 0.5, this.sharpest()); });
     const R = this.R;
     await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); });
@@ -64,8 +64,8 @@ class Game {
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
     await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
-    R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, c, r); this.veg.updateShadow(i, c, r); };
-    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.grass.update(cam.position, R.frustum, this.terrain); };
+    R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
+    R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize());
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); });
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
@@ -74,29 +74,40 @@ class Game {
   setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; this.dirty = 3; }
 
   loop(t) {
-    requestAnimationFrame(q => this.loop(q)); const raw = Math.max(0, t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
+    requestAnimationFrame(q => this.loop(q)); if (this.bench) { this.last = t; this.bench.tick(t); return; }
+    const gap = this.fps ? 1000 / this.fps : 0; if (gap && t - this.last < gap - 4) return; // evenly spaced frames look smoother than more of them, unevenly, and keep a phone cool
+    const raw = Math.max(0, t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
     if (this.paused && !this.menu) { if (this.dirty > 0) { this.dirty--; this.render(); } return; } // a paused world costs nothing
-    this.update(dt); this.render(); this.adapt(raw);
+    const a = performance.now(); this.update(dt); this.render(); this.adapt(raw, performance.now() - a);
   }
-  /** Hold the frame rate by trading resolution, then quality tier. */
-  adapt(raw) {
-    if (raw > 0.5) return; const s = this.stats; s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; this.adT = (this.adT || 0) + raw; if (this.adT < 1.2) return; this.adT = 0; const R = this.R, tgt = mobile ? 30 : 48; let d = R.dyn;
-    if (s.fps < tgt * 0.86) d -= 0.09; else if (s.fps > tgt * 1.16) d += 0.05; d = clamp(d, 0.5, 1);
-    if (d <= 0.52 && s.fps < tgt * 0.6) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && !store.get('quality', null)) { const o = Object.keys(QUALITY), i = o.indexOf(this.quality); if (i > 0) { this.quality = o[i - 1]; R.setQuality(this.quality); this.water.setQuality(); this.fx.setQuality(); this.slow = 0; return; } } } else this.slow = 0;
-    if (mobile && this.quality === 'low' && !this.rose && d >= 1 && s.fps > tgt * 1.6 && !store.get('quality', null)) { if ((this.spare = (this.spare || 0) + 1) > 7) { this.rose = true; this.quality = 'phone'; R.setQuality('phone'); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; return; } } else this.spare = 0;
-    if (Math.abs(d - R.dyn) > 0.04) { R.dyn = d; this.resize(); }
+  /** The most detail worth drawing: past a full-size picture there is nothing left to see. */
+  sharpest() { return mobile && this.quality === 'phone' ? 1.2 : 1; }
+  tune(d) { store.set('tune', { q: this.quality, d }); this.ceil = this.wins = this.win = null; if (this.R.dyn !== d) { this.R.dyn = d; this.resize(); } }
+  /** Hold the frame rate by trading resolution, then quality tier. It looks at late frames and at how long each chip was busy,
+   *  gives way at once, and climbs back only when there was time to spare for a while. */
+  adapt(raw, cpu) {
+    if (raw > 0.5) return; const s = this.stats, R = this.R, W = this.win ||= { t: 0, n: 0, late: 0, cpu: 0 }, cap = this.fps, gap = 1000 / (cap || (mobile ? 30 : 48)); s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; if (W.n % 6 === 0) R.stopwatch();
+    W.t += raw; W.n++; W.cpu += cpu; if (raw * 1000 > gap * 1.22) W.late++; if (W.t < 1.5) return; const ms = W.t * 1000 / W.n, late = W.late / W.n, busy = W.cpu / W.n, gpu = R.gpuMs; this.win = null; s.cpu = busy; s.gpu = gpu;
+    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.ceil = null; }; let d = R.dyn;
+    if (this.ceil && (this.ceil.t -= 1) <= 0) this.ceil = null;
+    if (late > 0.12 && ms > gap * 1.06) { this.wins = 0; if (busy > gap * 0.9 && gpu < gap * 0.75) return; // the processor is behind, and fewer pixels would not help it
+      if (d <= 0.52) { this.slow = (this.slow || 0) + 1; if (this.slow > 4 && ms > gap * 1.35 && auto && at > 0) { this.slow = 0; tier(names[at - 1]); return; } } else this.slow = 0;
+      this.ceil = { d: d - 0.04, t: 30 }; d *= clamp(Math.sqrt(gap * 0.92 / ms), 0.8, 0.96);
+    } else if (late < 0.04 && (cap ? gpu < gap * 0.62 : ms < gap * 0.86)) { this.slow = 0; if (++this.wins > 2) { this.wins = 0; if (d < 1 || cap && gpu < gap * 0.5) d += 0.05; else if (mobile && this.quality === 'low' && !this.rose && auto && gpu < gap * 0.4) { this.rose = true; tier('phone'); return; } }
+    } else this.wins = 0;
+    d = clamp(d, 0.5, this.ceil ? Math.max(0.5, this.ceil.d) : this.sharpest()); if (Math.abs(d - R.dyn) > 0.025) { R.dyn = d; this.resize(); store.set('tune', { q: this.quality, d }); }
   }
 
   update(dt) {
     const { clock, fields } = this, live = !this.paused; if (this.paused && !this.menu) return; const cdt = dt * clock.rate; clock.t = Math.max(0, clock.t + cdt); clock.v = Math.max(0, clock.v + dt * clamp(clock.rate, -7, 7)); this.time += dt; this.shared.uniforms.uTime.value = clock.v; const rew = clock.rate < 0;
     // When time runs fast, whatever can keep up does; the sky, the crops and the forest take the whole of it.
     const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
-    this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
-    if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
-    this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
-    this.player.update(dt); this.life(dt, fast); this.ambience(dt); this.pushers();
-    this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
-    this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); this.audio?.tick(dt); this.ui.tick(dt);
+    const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
+    at?.cpu('Physics'); if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
+    at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
+    at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
+    this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); at?.cpu('Water'); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
+    at?.cpu('Particles'); this.lamps(); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
   /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
   life(dt, fast) {
@@ -123,7 +134,7 @@ class Game {
   shove(p, r, k) { for (const L of [this.fauna.list, this.folk.list]) for (const a of L) if (!a.gone && !a.inside && a.p.distanceTo(p) < r) { const d = V3().subVectors(a.p, p).setY(0).normalize(); a.fling(d.multiplyScalar(k).setY(k * 0.7)); } }
   breakBody(b, where, burnt) { this.destroy.breakBody(b, where, burnt); }
   lightningFromSky(x, z) { this.powers.skyStrike(x, z); }
-  note(id) { if (this.found.has(id)) return; this.found.add(id); this.ui.discover(id); this.folk?.news(id); }
+  note(id) { if (this.bench || this.found.has(id)) return; this.found.add(id); this.ui.discover(id); this.folk?.news(id); }
   say(who, text) { this.ui.say(who, text); }
 }
 

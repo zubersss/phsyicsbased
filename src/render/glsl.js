@@ -153,11 +153,11 @@ float cloudShade(vec3 p){
   float c=texture(tCloudMap,q/uCloud.x+.5).r;
   return 1.-.82*smoothstep(.34,.72,c);
 }
-int cascadeOf(vec3 p,out vec3 q){
-  for(int c=0;c<3;c++){ q=(uShM[c]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(.485)))) return c; } return -1;
+int cascadeOf(vec3 p,out vec3 q,float lim){
+  for(int c=0;c<3;c++){ q=(uShM[c]*vec4(p,1.)).xyz; if(all(lessThan(abs(q-.5),vec3(c<2?lim:.485,c<2?lim:.485,.485)))) return c; } return -1;
 }
 float sunShadow(vec3 p,vec3 n,float rot,int taps){
-  float nl=max(dot(n,uKeyDir),0.); vec3 q; int c=cascadeOf(p,q); if(c<0) return 1.;
+  float nl=max(dot(n,uKeyDir),0.); vec3 q; int c=cascadeOf(p,q,.485-.07*fract(rot*.1591549)); if(c<0) return 1.; // each map fades into the next, pixel by pixel
   float tx=c==0?uShR.x:c==1?uShR.y:uShR.z;
   p+=n*tx*(1.2+2.2*(1.-nl)); q=(uShM[c]*vec4(p,1.)).xyz; q.z-=.0006;
   float s=0., px=(c==0?1.6:1.2)/float(textureSize(tSh0,0).x)*uShR.w;

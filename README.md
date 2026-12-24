@@ -16,11 +16,19 @@ There is no build step and nothing to install. It needs a browser with WebGL 2. 
 | Look | Mouse | Drag on the right |
 | Jump, glide | `Space`, hold in the air to glide on the robe | Jump |
 | Fly, land | `T`, then `Space` to climb, `B` to sink, `Shift` for speed | Fly, then Rise |
-| Choose a tool | `1` to `6`, or `Q` and `R` | Tap a tool |
+| Choose a tool | `1` to `6`, or `Q` and `R` | Hold the round tool button, slide to one of the six, let go |
 | Use it | Left click, right click, `F`, `G` | The four round buttons |
-| Bubble size, strength | `Z` `X` and `C` `V` | The two dials |
+| Bubble size, strength | `Z` `X` and `C` `V` | Slide up or down on the two gauges |
 | Talk | `E` | Tap the prompt |
-| Field notes, hide interface, pause | `J`, `H`, `Esc` | Menu button |
+| Map, powers, hide interface, pause | `M`, `J`, `H`, `Esc` | Menu button |
+
+The game takes the whole screen on the first touch, click or key, and takes it back after you leave it. Settings can turn that off. Tap a place on the map to travel there.
+
+## Speed
+
+Phones run at a steady 30 frames a second, and Settings has 60 and no limit as well. When frames come late the game lowers resolution first, then quality, and it climbs back when there is time to spare.
+
+**Settings, Speed test** plays seven scenes, four calm places and three heavy powers, in about 45 seconds. It shows the frame rate of each, what every part of the picture costs the graphics chip and what every system costs the processor, sets the sharpness that holds your frame rate, and puts the valley back as it was. *Copy results* gives you the whole table as text.
 
 ## The tools
 

@@ -62,7 +62,7 @@ export class Particles {
         else if(ty==13){ s*=(1.-n*.75)*inn; c=vec4(mix(vec3(1.,.62,.14),vec3(1.,.16,.02),n)*4.6*(1.-n*.8),.12*(1.-n)); }
         else if(ty==14){ c=vec4(uKeyCol*vec3(1.,.92,.7)*.75*inn*out1,0.); }
         if(ty==12){ s*=.75+.5*fract(m.w*17.); float an=n*m.x*(4.+m.w*7.)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); X=normalize(cross(ax,vec3(.31,.2,.9))); Y=cross(ax,X); vec3 X0=X*cos(an)+Y*sin(an), Z0=ax; Y=normalize(Y*cos(an)-X*sin(an)+Z0*.35); X=X0; c.rgb*=.55+.75*sat(dot(normalize(cross(X,Y)),uKeyDir)*sign(dot(cross(X,Y),uCam-a.xyz))*.5+.5); }
-        bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; c.rgb*=uAmbSky*.9+uKeyCol*.42*sh+uFlash*.6; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }
+        bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q,.485); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; c.rgb*=uAmbSky*.9+uKeyCol*.42*sh+uFlash*.6; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q,.485); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }
         if(st>0.&&sp>.4){ vec3 d=v/sp; Y=d*(1.+sp*st/max(s,.001)); X=normalize(cross(d,a.xyz-uCam)); }
         vec4 f=fogAt(a.xyz); c.rgb=mix(c.rgb,f.rgb*c.a,f.a*step(.01,c.a)); c*=mix(1.,1.-f.a,1.-step(.01,c.a)); vC=c; wpos=a.xyz+X*position.x*s+Y*position.y*s;`,
       frag: /* glsl */`
