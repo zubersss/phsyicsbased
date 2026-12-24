@@ -34,7 +34,7 @@ export class Powers {
   /** Diameter of the bubble, and the force inside it, for the tool in hand. */
   get size() { return DIALS[this.i][0].at(this.dials[this.i][0]); }
   get force() { return DIALS[this.i][1].at(this.dials[this.i][1]); }
-  dial(k, u) { u = clamp(u, 0, 1); if (u === this.dials[this.i][k]) return; this.dials[this.i][k] = u; if (!k) this.preview = this.s.time + 1.1; this.s.ui.dialled(); this.saveT = this.s.time + 0.5; }
+  dial(k, u) { u = clamp(u, 0, 1); if (u === this.dials[this.i][k]) return; this.dials[this.i][k] = u; if (!k) this.preview = this.s.time + 1.1; this.s.ui.dialled(k); this.saveT = this.s.time + 0.5; }
   select(i) { if (i === this.i || i < 0 || i > 5) return; this.release(); this.i = i; this.s.player.w.select(i); this.s.audio?.ui('select', i); this.s.ui.power(i); }
   ready(k, t) { if ((this.cd[k] || 0) > this.s.time) return false; this.cd[k] = this.s.time + t; return true; }
   act(name, hold) { this.s.player.w.play(name, { hold }); this.s.folk?.witness(name === 'tornado' ? 'tornado' : name === 'callstorm' ? 'storm' : ACTS[this.i], this.s.player.p); this.castT = this.s.time + (hold ? 0.25 : 0.55); this.s.ui.buzz(hold ? 8 : 14); }

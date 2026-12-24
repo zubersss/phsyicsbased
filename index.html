@@ -26,27 +26,35 @@
 </div>
 
 <div id="hud" hidden>
+  <button id="peek" aria-label="Show the compass and the time"><i></i></button>
   <div id="compass" aria-hidden="true"><div id="marks"></div></div>
   <div id="clock"><svg viewBox="0 0 64 34" aria-hidden="true"><path d="M4 30a28 28 0 0 1 56 0" /><circle id="orb" r="5" /></svg><span><b id="where">Amberwood</b><span id="hour">4:24 pm</span></span></div>
-  <button id="full" aria-label="Fill the screen" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="o" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="c" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg></button>
-  <button id="menu" aria-label="Pause and menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg></button>
+  <button id="menu" aria-label="Pause, map and menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9" /></svg></button>
   <div id="cross" aria-hidden="true"><i></i></div>
   <div id="arrive" aria-hidden="true"></div>
   <div id="read" aria-live="off"></div>
   <div id="bubbles"></div>
   <button id="talk" hidden></button>
   <div id="toasts" aria-live="polite"></div>
-  <div id="dials">
-    <div class="dial" role="slider" aria-valuemin="0" aria-valuemax="100"><b></b><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div><span class="name"></span><small><kbd>Z</kbd><kbd>X</kbd></small></div>
-    <div class="dial" role="slider" aria-valuemin="0" aria-valuemax="100"><b></b><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div><span class="name"></span><small><kbd>C</kbd><kbd>V</kbd></small></div>
+  <div id="acts"></div>
+  <div id="belt">
+    <button id="tool" aria-label="Change power" aria-expanded="false" aria-controls="tools"></button>
+    <div class="dial" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><b></b><span class="name"></span><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div></div>
+    <div id="tools" role="group" aria-label="Powers"></div>
+    <div class="dial" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><b></b><span class="name"></span><div class="track"><i class="fill"></i><i class="knob"></i><div class="ticks"></div></div></div>
+    <div id="pick" aria-hidden="true"></div>
   </div>
-  <div id="belt"><div id="tools" role="group" aria-label="Powers"></div><div id="acts"></div></div>
-  <div id="pad"><button id="td"></button><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button><button id="tf" aria-label="Fly" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2.500 13.500C6 7 9.500 7 12 11.500 14.500 7 18 7 21.500 13.500M12 11.500V18M8.500 21l3.500-3 3.500 3" /></svg><span>Fly</span></button></div>
+  <div id="pad"><button id="td"></button><button id="tc"></button><button id="tb"></button><button id="ta"></button><button id="tj" aria-label="Jump, hold in the air to glide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 12l6-6 6 6" /></svg><span>Jump</span></button><button id="tf" aria-label="Fly" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 13.500C6 7 9.500 7 12 11.500 14.500 7 18 7 21.500 13.500M12 11.500V18M8.500 21l3.500-3 3.500 3" /></svg><span>Fly</span></button></div>
   <div id="stick" hidden><i></i></div>
 </div>
 
 <div id="panel" hidden role="dialog" aria-label="Paused">
-  <nav><button id="resume" class="main">Resume</button><button data-tab="notes">Field notes</button><button data-tab="travel">Travel</button><button data-tab="help">Controls</button><button data-tab="set">Settings</button></nav>
+  <nav>
+    <button data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14" /></svg>Map</button>
+    <button data-tab="powers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200Z" /></svg>Powers</button>
+    <button data-tab="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" /></svg>Settings</button>
+    <button id="resume" class="main">Resume</button>
+  </nav>
   <div class="scroll" id="page"></div>
 </div>
 <script src="./src/poster.js"></script>
