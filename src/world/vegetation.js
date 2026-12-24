@@ -63,7 +63,7 @@ export class Vegetation {
           c*=.42+tx.r*.95; c=mix(c,uBk[0],tx.b*.85); float dc=length(vW-uCam); if(dc<1.4&&ign(gl_FragCoord.xy)>dc/1.4) discard;
           albedo=c*(.72+.4*vD.x); trans=.85*(1.-tx.b); if(vD.w>1.5) trans=.35;
           if(vD.w>3.5){ if(tx.g>.9) albedo=(vHue<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
-          else if(vD.w>2.5){ albedo=mix(S(58.,74.,64.),S(150.,164.,134.),tx.r); trans=.75; }
+          else if(vD.w>2.5){ albedo=mix(S(54.,72.,64.),S(134.,152.,130.),tx.r); trans=.38; }
           vec4 bio=texture(tBiome,wuv(vW.xz)); float sn=max(bio.w,texture(tState,vW.xz/WORLD+.5).w)*smoothstep(.05,.7,N.y+(tx.r-.5)*.9); albedo=mix(albedo,S(226.,236.,250.),sn*.92); trans*=1.-sn;
           albedo=mix(albedo,S(48.,34.,26.)*tx.r,smoothstep(0.,.4,vBurn)); float em=smoothstep(.05,.3,vBurn)*smoothstep(.95,.5,vBurn)*smoothstep(.45,.7,vnoise3(vW*2.+uTime)); albedo=mix(albedo,S(255.,120.,30.),em); emis=em*6.;`,
       });
@@ -179,7 +179,7 @@ export const ROCK_FRAG = /* glsl */`
   vec4 bio=texture(tBiome,wuv(vW.xz)); vec4 st=texture(tState,vW.xz/WORLD+.5);
   albedo=mix(S(82.,78.,90.),S(186.,170.,162.),t)*bio.x+mix(mix(S(186.,98.,58.),S(246.,176.,112.),t),mix(S(112.,78.,62.),S(206.,156.,116.),t),smoothstep(60.,130.,vW.z))*bio.y+mix(S(74.,76.,70.),S(170.,150.,122.),t)*bio.z+mix(S(78.,92.,120.),S(156.,172.,198.),t)*bio.w;
   N=normalize(N+(s.gba-.5)*.42); { vec3 fk=floor(normalize(vLn)*2.2+.5); float ft=h31(fk+floor(vT.z*50.)); albedo*=vec3(.86,.88,.94)+vec3(.30,.24,.14)*ft; }
-  float up=N.y+(s.a-.5)*.7; float moss=smoothstep(.45,.8,up)*(bio.x+bio.z); if(vT.x>.5){ albedo=mix(S(40.,34.,44.),S(122.,108.,120.),t*.7+.3*fract(vT.z*17.)); albedo=mix(albedo,S(206.,140.,70.),smoothstep(.75,1.05,up)*.55); moss*=.2; } albedo=mix(albedo,mix(S(70.,84.,26.),S(176.,172.,54.),s.a),moss);
+  float up=N.y+(s.a-.5)*.7; float moss=smoothstep(.45,.8,up)*(bio.x+bio.z); if(vT.x>.5){ albedo=mix(S(40.,34.,44.),S(122.,108.,120.),t*.7+.3*fract(vT.z*17.)); albedo=mix(albedo,S(206.,140.,70.),smoothstep(.75,1.05,up)*.55); moss*=.2; } albedo=mix(albedo,mix(S(70.,84.,26.),S(132.,146.,56.),s.a),moss);
   float sn=max(bio.w,st.w)*smoothstep(.35,.6,up); albedo=mix(albedo,S(232.,240.,252.),sn);
   float wl=landAt(vW.xz).g; float wet=max(st.z*.8,smoothstep(.25,.0,vW.y-wl)*step(-50.,wl)); albedo*=1.-.45*wet; gloss=wet*.6;
   albedo*=.78+.22*smoothstep(-1.,.4,vN.y);`;

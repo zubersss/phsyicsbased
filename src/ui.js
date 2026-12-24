@@ -26,9 +26,9 @@ const NOTES = [
 const ALL = Object.fromEntries(NOTES.flatMap(([, l]) => l.map(n => [n[0], n]))), TOTAL = Object.keys(ALL).length;
 const PLACES = [
   ['Hollowford', 'The village, its market and the people who rebuild it.', 12, 199, 12, 168], ['The river bridge', 'Fish, a bear, and the mill upstream.', 24, 140, 20, 110], ['The clear brook', 'Giant trees and a stream over bright pebbles.', -46, 208, -62, 176], ['The elder oak', 'Dead for a century. Still standing.', -128, -40, -158, -62],
-  ['Emberstone Canyon', 'Red walls, loose boulders, an eagle.', 246, -60, 264, -100], ['The gold plain', 'Antelope, and the lions watching them.', 222, 128, 262, 160], ['The sea cove', 'Cliffs, gulls and a small beach.', 292, 226, 330, 250],
-  ['The mere', 'A boardwalk through a drowned cypress forest.', -291, 141, -289, 129], ['The falls', 'A waterfall in two drops, deep in the jungle.', -312, -86, -345, -118],
-  ['Moonveil Heights', 'Snow, wolves, a frozen tarn and the observatory.', 34, -250, 74, -262], ['The hot springs', 'Turquoise pools under a wall of basalt.', -96, -232, -128, -268],
+  ['Emberstone Canyon', 'Red walls, loose boulders, an eagle.', 288, -66, 328, -66], ['The gold plain', 'Antelope, and the lions watching them.', 222, 128, 262, 160], ['The sea cove', 'Cliffs, gulls and a small beach.', 292, 226, 330, 250],
+  ['The mere', 'A boardwalk through a drowned cypress forest.', -289.6, 126.5, -303, 111], ['The falls', 'A waterfall in two drops, deep in the jungle.', -306, -96, -345, -118],
+  ['Moonveil Heights', 'Snow, wolves and a frozen tarn under the peaks.', -48, -264, -28, -299], ['The hot springs', 'Turquoise pools under a wall of basalt.', -110, -244, -132, -272],
 ];
 const MARKS = [['Hollowford', 12, 168], ['Emberstone', 262, -60], ['Gold plain', 254, 160], ['Mossmere', -290, 60], ['The falls', -345, -118], ['Hot springs', -126, -262], ['Moonveil', 60, -270], ['Elder oak', -158, -62]];
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
@@ -103,6 +103,6 @@ export class UI {
       $('s-paint').oninput = e => { st.set('paint', +e.target.value); g.R.paintAmount = +e.target.value; g.dirty = 3; }; $('s-sens').oninput = e => { st.set('sens', +e.target.value); g.player.in.sens = +e.target.value; }; $('s-vol').oninput = e => g.audio.setVol(+e.target.value); $('s-full').onclick = () => { try { const d = document; if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen?.()?.catch?.(() => { $('s-full').textContent = 'Not allowed here'; }); } catch { $('s-full').textContent = 'Not allowed here'; } };
     }
   }
-  go([, , x, z, tx, tz]) { const g = this.g, T = g.terrain, y = Math.max(T.height(x, z), T.waterLevel(x, z)) + 0.3; for (const f of [...g.fields.list]) if (f.type === F.LIFT || f.type === F.WELL) g.fields.end(f); g.player.v.set(0, 0, 0); g.player.teleport(V3(x, y, z), Math.atan2(tx - x, tz - z) - g.player.cy); g.player.pivot?.set(x, y + 1.6, z); g.player.cp = -0.05; this.biome = -1; this.bT = 9; this.bNext = g.terrain.biomeId(x, z); }
+  go([, , x, z, tx, tz]) { const g = this.g, T = g.terrain, y = Math.max(T.height(x, z), T.waterLevel(x, z), g.village.floor(x, z)) + 0.2; for (const f of [...g.fields.list]) if (f.type === F.LIFT || f.type === F.WELL) g.fields.end(f); g.player.v.set(0, 0, 0); g.player.teleport(V3(x, y, z), Math.atan2(tx - x, tz - z) - g.player.cy); g.player.pivot?.set(x, y + 1.6, z); g.player.cp = -0.05; this.biome = -1; this.bT = 9; this.bNext = g.terrain.biomeId(x, z); }
 }
 void damp;

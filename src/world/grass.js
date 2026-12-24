@@ -54,7 +54,7 @@ export class Grass {
         float k=vnoise(xz*.10+20.), f2=vnoise(xz*.16+50.); float tile=${TILE.FERN}.,sz=.5; vC=S(74.,104.,42.); float on=0.;
         if(bio.x>.5){ on=smoothstep(.5,.66,k); if(aV.x<.70){tile=${TILE.DAISY}.;vC=mix(S(255.,206.,54.),S(250.,244.,226.),step(.5,f2));sz=mix(.20,.30,aV.y);} else {on=smoothstep(.45,.6,f2)*.9;sz=.46;vC=mix(S(62.,96.,38.),S(120.,122.,44.),aV.y*aV.y);} }
         else if(bio.y>.5){ on=smoothstep(.62,.72,k)*.7; tile=${TILE.DAISY}.; vC=mix(S(255.,190.,60.),S(250.,120.,60.),aV.y); sz=.4; }
-        else if(bio.z>.5){ if(aV.x<.62){ on=smoothstep(.34,.5,f2); sz=.72; vC=mix(S(38.,84.,40.),S(96.,134.,52.),aV.y); } else { on=smoothstep(.58,.7,k); tile=${TILE.DAISY}.; vC=f2<.4?S(255.,206.,70.):f2<.58?S(250.,240.,250.):S(228.,96.,168.); sz=.3; } }
+        else if(bio.z>.5){ if(aV.x<.62){ on=smoothstep(.34,.5,f2); tile=${TILE.FROND}.; sz=.62; vC=mix(S(28.,66.,34.),S(72.,108.,44.),aV.y); } else { on=smoothstep(.58,.7,k); tile=${TILE.DAISY}.; vC=f2<.4?S(255.,206.,70.):f2<.58?S(250.,240.,250.):S(228.,96.,168.); sz=.3; } }
         else { on=smoothstep(.7,.8,k)*.6; tile=${TILE.DAISY}.; vC=mix(S(150.,190.,255.),S(220.,200.,255.),aV.y); sz=.3; }
         on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; vK=tile; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w), tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
         vec3 lean=w*(.05+.02*sin(tl*3.+xz.x+xz.y))+vec3(ac.x,0.,ac.z)*.05; for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float kk=smoothstep(uPush[i].w,0.,length(e)); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*kk*1.4; } lean*=min(1.,1.2/max(length(lean),.001));

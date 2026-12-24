@@ -1,7 +1,7 @@
 // River, mere, hot pools and sea: a flowing surface with a wave-equation ripple sim and ray-traced
 // reflections, plus the sheets of falling water between levels.
 import * as THREE from 'three';
-import { V3, TAU, rand, rng, noise2 } from '../core/util.js';
+import { V3, TAU, lerp, rand, rng, noise2, smooth } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { N, CELL, HALF, SEA, SPRINGS, CASCADE, LAKE } from './terrain.js';
 
@@ -92,7 +92,7 @@ export class Water {
   }
   /** Spray at the foot of the falls and steam off the hot pools. */
   mist(dt, sim) {
-    const f = sim.focus, fx = sim.fx, v = V3(), p = V3(); if (sim.clock.rate <= 0) return; for (const F of this.list) { const D = F.p.y - F.y1, d = F.foot.distanceTo(f), far = D > 6 ? 190 : 60; if (d > far) continue; if (D > 6 && sim.fields.list.length) { p.set(F.p.x, (F.p.y + F.y1) / 2, F.p.z); if (sim.fields.timeAt(p) < 0.2) { sim.note('stillfall'); continue; } if (sim.fields.accelAt(p, v) < 0.5 || v.y > 5) { sim.note('upstream'); continue; } } const big = D > 6, n = big ? 26 : 4; if (rand() < dt * n) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.3, F.foot.z + F.dx * u); if (big) fx.emit(PT.SMOKE, p, v.set((rand() - 0.5) * 2 + F.dx * 1.4, 1.4 + rand() * 2.2, (rand() - 0.5) * 2 + F.dz * 1.4), 2.6 + rand() * 2.4, 1.1 + rand() * 1.4, 2.7); } if (d < 70 && rand() < dt * n * 2) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.15, F.foot.z + F.dx * u); fx.emit(PT.SPLASH, p, v.set((rand() - 0.5) * 3 + F.dx, 1.5 + rand() * (big ? 4 : 1.4), (rand() - 0.5) * 3 + F.dz), 0.9, 0.05 + rand() * 0.05); if (d < 26) this.splash(p, 0.5, -0.5); } }
+    const f = sim.focus, fx = sim.fx, v = V3(), p = V3(); if (sim.clock.rate <= 0) return; for (const F of this.list) { const D = F.p.y - F.y1, d = F.foot.distanceTo(f), far = D > 6 ? 190 : 60; if (d > far) continue; if (D > 6 && sim.fields.list.length) { let q = 0; for (let k = 0.1; k < 1 && !q; k += 0.2) { p.set(lerp(F.p.x, F.foot.x, k), lerp(F.p.y, F.y1, k), lerp(F.p.z, F.foot.z, k)); q = sim.fields.timeAt(p) < 0.2 ? 'stillfall' : sim.fields.accelAt(p, v) < 0.5 || v.y > 5 ? 'upstream' : 0; } if (q) { sim.note(q); continue; } } const big = D > 6, n = big ? 4 + 12 * smooth(24, 90, d) : 3; if (rand() < dt * n) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.3, F.foot.z + F.dx * u); if (big) fx.emit(PT.SMOKE, p, v.set((rand() - 0.5) * 2 + F.dx * 1.4, 1.4 + rand() * 2.2, (rand() - 0.5) * 2 + F.dz * 1.4), 2.6 + rand() * 2.4, 1.1 + rand() * 1.4, 2.7); } if (d < 70 && rand() < dt * n * 2) { const u = (rand() - 0.5) * F.w; p.set(F.foot.x - F.dz * u, F.y1 + 0.15, F.foot.z + F.dx * u); fx.emit(PT.SPLASH, p, v.set((rand() - 0.5) * 3 + F.dx, 1.5 + rand() * (big ? 4 : 1.4), (rand() - 0.5) * 3 + F.dz), 0.9, 0.05 + rand() * 0.05); if (d < 26) this.splash(p, 0.5, -0.5); } }
     const d = Math.hypot(f.x - SPRINGS.x, f.z - SPRINGS.z); if (d < 170) for (let i = 0; i < 2; i++) if (rand() < dt * (d < 80 ? 11 : 6)) { const P = SPRINGS.pools[rand() * SPRINGS.pools.length | 0], a = rand() * TAU, r = P[2] * Math.sqrt(rand()) * 0.85; fx.emit(PT.SMOKE, p.set(SPRINGS.x + P[0] + Math.cos(a) * r, SPRINGS.y + P[3] + 0.2, SPRINGS.z + P[1] + Math.sin(a) * r), v.set(0, 0.7 + rand() * 0.7, 0), 5 + rand() * 4, 0.9 + rand() * 1.3, 2.3); } for (const m of this.lily) m.visible(Math.hypot(f.x - LAKE.x, f.z - LAKE.z) < 330);
   }
   setQuality() { this.mat.defines.STEPS = this.R.q.water; this.mat.defines.SSR = this.R.q.ssr; this.mat.needsUpdate = true; }

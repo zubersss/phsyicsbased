@@ -118,7 +118,7 @@ export class Wizard {
     const cloth = this.clothSurf = R.surface({
       name: 'robe', uni: 'uniform vec3 uGem; uniform float uGlow,uKind;', vary: 'V vec2 vU; V vec3 vP;', side: THREE.DoubleSide, flip: true, uniforms: { ...this.u, uKind: { value: 0 } }, vert: 'wnor=normal; vU=uv; vP=position;',
       frag: /* glsl */`
-        vec4 s=texture(tStroke,vU*vec2(5.,2.2)), wv=texture(tStroke,vU*vec2(1.3,.7)); vec3 g=mix(S(14.,58.,36.),S(44.,124.,76.),s.r*.6+wv.r*.4); bool back=!gl_FrontFacing; if(back) g=mix(S(12.,40.,40.),S(26.,78.,70.),s.r);
+        vec4 s=texture(tStroke,vU*vec2(5.,2.2)), wv=texture(tStroke,vU*vec2(1.3,.7)); vec3 g=mix(S(16.,56.,38.),S(48.,106.,70.),s.r*.6+wv.r*.4); bool back=!gl_FrontFacing; if(back) g=mix(S(12.,40.,40.),S(26.,78.,70.),s.r);
         float fx=pow(1.-abs(dot(normalize(uCam-vW),N)),2.5); g*=1.+fx*.9; N=normalize(N+(s.gba-.5)*.22);
         float hem=1.-vU.y, side=min(vU.x,1.-vU.x); float w=uKind>1.5?.10:.055; float ed=min(hem*1.0,uKind>.5?side*1.2:9.);
         float band=smoothstep(w*.98,w*.90,ed)*smoothstep(w*.10,w*.2,ed); vec2 q=vec2(ed<side*1.2?vU.x*34.:vU.y*30.,ed/w); float lf=abs(fract(q.x)-.5)*2.; float mot=smoothstep(.18,.08,abs(q.y-.55-.28*sin(q.x*3.1416*2.)*.8))+smoothstep(.34,.22,length(vec2(lf-.5,(q.y-.55)*1.4)));
