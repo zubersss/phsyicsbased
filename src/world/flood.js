@@ -67,7 +67,7 @@ export class Flood {
   moved() { for (const [key, k] of this.kept) { const x = Math.floor(key / 1000) - ST.ox, z = key % 1000 - ST.oz; if (x < 1 || z < 1 || x > TN - 2 || z > TN - 2) continue; const q = this.wake(z * TN + x); this.kept.delete(key); if (!q) continue; for (let j = 0; j < K; j++) { const r = q.i0 + j * FN; this.w.set(k.w.subarray(j * K, j * K + K), r); this.qx.set(k.x.subarray(j * K, j * K + K), r); this.qz.set(k.z.subarray(j * K, j * K + K), r); } } }
   /** Read the ground under a tile, and where the river already is. */
   bed(q) {
-    const T = this.sim.terrain, E = T.earth, cx = [], cw = [], nat = new Uint8Array(K * K); let any = 0; for (let z = 0; z < K; z++) for (let x = 0; x < K; x++) { const i = q.i0 + z * FN + x, X = ST.x0 + ((i & (FN - 1)) + 0.5) * DX, Z = ST.z0 + ((i >> 10) + 0.5) * DX, y = T.height(X, Z), nl = T.natural(X, Z), dig = E?.any ? E.at(X, Z) : 0; this.b[i] = y; if (nl > -50 && nl > y - dig + 0.05) { if (T.isIce?.(X, Z)) this.b[i] = nl; else { cx.push(i); cw.push(nl); nat[z * K + x] = 1; any = 1; } } }
+    const T = this.sim.terrain, E = T.earth, cx = [], cw = [], nat = new Uint8Array(K * K); let any = 0; for (let z = 0; z < K; z++) for (let x = 0; x < K; x++) { const i = q.i0 + z * FN + x, X = ST.x0 + ((i & (FN - 1)) + 0.5) * DX, Z = ST.z0 + ((i >> 10) + 0.5) * DX, y = T.height(X, Z), nl = T.natural(X, Z), dig = nl > -50 && E?.any ? E.at(X, Z) : 0; this.b[i] = y; if (nl > -50 && nl > y - dig + 0.05) { if (T.isIce?.(X, Z)) this.b[i] = nl; else { cx.push(i); cw.push(nl); nat[z * K + x] = 1; any = 1; } } }
     q.res = Int32Array.from(cx); q.lev = Float32Array.from(cw); q.nat = any ? nat : null; for (let k = 0; k < cx.length; k++) this.w[cx[k]] = Math.max(0, cw[k] - this.b[cx[k]]);
   }
   /** Ground was dug: running water has a new bed, and a ditch cut into the river's bank fills. */
@@ -127,6 +127,10 @@ export class Flood {
   step(h) {
     // No tiles are added or removed within a substep.
     const { b, w, qx, qz, k, fz } = this, L = this.active ||= [], r = h / DX;
+    // Reuse a flat list of nonempty rows in transfer order. Sparse tiles
+    // no longer need two additional passes over their empty rows.
+    const spans = this.spans ||= new Int32Array(this.cap * K * 2);
+    let count = 0;
     L.length = 0;
     for (const t of this.on.values()) {
       L.push(t);
@@ -134,7 +138,6 @@ export class Flood {
       // A cell and its four neighbours must all be dry to skip the flow solve.
       // Include the border of adjacent tiles. Row spans are in the same order
       // as the original grid, so transfers round to Float32 in that order too.
-      const spans = t.spans ||= new Int32Array(K * 2);
       const left = this.left ||= new Int32Array(K + 2), right = this.right ||= new Int32Array(K + 2);
       for (let z = -1; z <= K; z++) {
         const row = t.i0 + z * FN;
@@ -149,8 +152,18 @@ export class Flood {
         const last = row + Math.min(K, Math.max(right[z], right[z + 1] + 1, right[z + 2]) + 1);
         for (let i = row; i < first; i++) { qx[i] = qz[i] = 0; k[i] = 1; }
         for (let i = Math.max(last, first); i < row + K; i++) { qx[i] = qz[i] = 0; k[i] = 1; }
-        spans[z * 2] = first; spans[z * 2 + 1] = last;
+        if (first >= last) continue;
+        spans[count++] = first; spans[count++] = last;
         const south = z !== K - 1 || s;
+        // Interior rows in unfrozen tiles have no blocked faces.
+        if (!m && south && (e || last < row + K)) {
+          for (let i = first; i < last; i++) {
+            const wi = w[i], bi = b[i], east = w[i + 1], below = w[i + FN];
+            qx[i] = wi + east < 0.002 ? 0 : flux(qx[i], wi, east, bi, b[i + 1], g, ax, wx, fr);
+            qz[i] = wi + below < 0.002 ? 0 : flux(qz[i], wi, below, bi, b[i + FN], g, az, wz, fr);
+          }
+          continue;
+        }
         for (let i = first; i < last; i++) {
           const wi = w[i], bi = b[i], east = w[i + 1], below = w[i + FN];
           if (m && fz[i]) { qx[i] = qz[i] = 0; continue; }
@@ -160,8 +173,8 @@ export class Flood {
       }
     }
     // no cell may give more than it holds
-    for (const t of L) for (let z = 0; z < K; z++) for (let i = t.spans[z * 2], end = t.spans[z * 2 + 1]; i < end; i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = (Math.max(a, 0) + Math.max(-c, 0) + Math.max(d, 0) + Math.max(-e, 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
-    for (const t of L) for (let z = 0; z < K; z++) for (let i = t.spans[z * 2], end = t.spans[z * 2 + 1]; i < end; i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
+    for (let j = 0; j < count; j += 2) for (let i = spans[j], end = spans[j + 1]; i < end; i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = (Math.max(a, 0) + Math.max(-c, 0) + Math.max(d, 0) + Math.max(-e, 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
+    for (let j = 0; j < count; j += 2) for (let i = spans[j], end = spans[j + 1]; i < end; i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
     for (const t of L) for (let n = 0; n < t.res.length; n++) { const i = t.res[n]; w[i] = Math.max(0, t.lev[n] - b[i]); }
   }
   tick(dt) {

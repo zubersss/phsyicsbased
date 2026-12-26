@@ -8,6 +8,9 @@ export * from './shape.js';
 
 const M = N - 1, tex = (a, n, format, type, f, o = {}) => { const t = new THREE.DataTexture(a, n, n, format, type); t.minFilter = t.magFilter = f; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; Object.assign(t, o); t.needsUpdate = true; return t; };
 export const BN = 497;
+function sampleLand(L, o, fx, fz) {
+  return lerp(lerp(L[o], L[o + 1], fx), lerp(L[o + BN], L[o + BN + 1], fx), fz) / 255;
+}
 export class Terrain {
   /** Fetch and read the land. */
   async load(progress) {
@@ -51,11 +54,24 @@ export class Terrain {
   bank(x, z) { return this.riv[this.idx(x, z)] / 4; }
   /** One of the four countries' shares of a place; 4 asks how much of it is open golden plain. */
   land(x, z, k) {
-    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands, i = iz * BN + ix, one = q => { const o = q * m + i; return (lerp(lerp(L[o], L[o + 1], fx), lerp(L[o + BN], L[o + BN + 1], fx), fz)) / 255; };
-    return k === 4 ? one(3) : k === 3 ? Math.max(0, 1 - one(0) - one(1) - one(2)) : one(k);
+    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0;
+    const i = iz * BN + ix, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands;
+    if (k === 3) return Math.max(0, 1 - sampleLand(L, i, fx, fz) - sampleLand(L, i + m, fx, fz) - sampleLand(L, i + 2 * m, fx, fz));
+    return sampleLand(L, i + (k === 4 ? 3 : k) * m, fx, fz);
   }
-  biome(x, z) { const a = this.land(x, z, 0), b = this.land(x, z, 1), c = this.land(x, z, 2); return [a, b, c, Math.max(0, 1 - a - b - c)]; }
-  biomeId(x, z) { if (Math.hypot(x - SPRINGS.x, z - SPRINGS.z) < SPRINGS.r + 14) return 3; const b = this.biome(x, z); return b.indexOf(Math.max(...b)); }
+  // Reuse the same four corners and interpolation weights for all three layers.
+  biome(x, z, out = []) {
+    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0;
+    const i = iz * BN + ix, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands;
+    out[0] = sampleLand(L, i, fx, fz); out[1] = sampleLand(L, i + m, fx, fz); out[2] = sampleLand(L, i + 2 * m, fx, fz);
+    out[3] = Math.max(0, 1 - out[0] - out[1] - out[2]); return out;
+  }
+  biomeId(x, z) {
+    const r = SPRINGS.r + 14, dx = x - SPRINGS.x, dz = z - SPRINGS.z;
+    if (Math.abs(dx) < r && Math.abs(dz) < r && Math.hypot(dx, dz) < r) return 3;
+    const b = this.biome(x, z, this.weights ||= []);
+    return b.indexOf(Math.max(b[0], b[1], b[2], b[3]));
+  }
   /** How far a place belongs to one of the smaller landscapes inside each country, 0 to 1. */
   zone(x, z) {
     const s = coast(x, z), d = Math.hypot(x - SPRINGS.x, z - SPRINGS.z), f = Math.hypot(x - CASCADE.x - 24, z - CASCADE.z - 26);

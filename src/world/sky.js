@@ -41,9 +41,22 @@ export class Sky {
     this.off = [0, 0]; this.data = new Uint8Array(n * 4); const t = this.tex = new THREE.DataTexture(this.data, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter;
     this.flash = 0; this.flashDir = V3(0, 1, 0); this.rain = 0; this.storm = 0; this.strikeT = 3; this.w = [1, 0, 0, 0]; this.day = 1; this.night = 0; this.cur = P(PAL[0].day.c.map(() => '#000000'), [0, 0, 0, 0], [1, 0]);
     const v = () => ({ value: V3() }); Object.assign(this.u, { uSunDir: v(), uSunCol: v(), uKeyDir: v(), uKeyCol: v(), uSkyTop: v(), uSkyMid: v(), uSkyHor: v(), uFogA: v(), uFogB: v(), uAmbSky: v(), uAmbGnd: v(), uFogP: { value: new THREE.Vector4() }, uNight: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 }, uFlashDir: { value: this.flashDir }, uAurora: { value: 0 }, tCloudMap: { value: t }, uCloud: { value: V3(SIZE, CLOUD_BASE, CLOUD_TOP) }, uCloudT: { value: 0 }, tVol: { value: volumeNoise() }, uFlood: { value: 0 } });
-    for (let i = 0; i < n; i++) this.d[i] = this.target(i); this.upload();
+    this.profile = new Float64Array(n);
+    this.left = new Int16Array(N); this.right = new Int16Array(N); this.frac = new Float64Array(N);
+    this.d.set(this.weather()); this.upload();
   }
-  target(i, ox = Math.round(this.off[0]) % N, oz = Math.round(this.off[1]) % N) { const x = i % N, y = i / N | 0, q = this.base[((y - oz + N * 4) % N) * N + (x - ox + N * 4) % N]; return smooth(1 - this.cover - 0.13, 1 - this.cover + 0.22, q) * 0.86; }
+  // The wind moves this immutable map by whole cells. Only changing the
+  // cloud cover changes its values. Keep them in double precision for lerp.
+  weather() {
+    if (this.lastCover !== this.cover) {
+      this.lastCover = this.cover;
+      for (let i = 0; i < this.base.length; i++) this.profile[i] = smooth(1 - this.cover - 0.13, 1 - this.cover + 0.22, this.base[i]) * 0.86;
+    }
+    return this.profile;
+  }
+  target(i, ox = Math.round(this.off[0]) % N, oz = Math.round(this.off[1]) % N) {
+    return this.weather()[((Math.floor(i / N) - oz + N * 4) % N) * N + (i % N - ox + N * 4) % N];
+  }
   ci(x, z) { const a = (((x / SIZE + 0.5) * N | 0) % N + N) % N, b = (((z / SIZE + 0.5) * N | 0) % N + N) % N; return b * N + a; }
   /** Rain intensity falling on a point. */
   rainAt(x, z) { const i = this.ci(x, z); return smooth(0.32, 0.8, this.ch[i]) * clamp(this.d[i] * 1.4); }
@@ -55,7 +68,8 @@ export class Sky {
   clear(x, z, r, a) { this.disc(x, z, r, (i, f) => { const k = Math.min(1, a * f * 2.2); this.cut[i] = Math.max(this.cut[i], k); this.d[i] *= 1 - k; this.ch[i] *= 1 - k; }); }
   /** Split the clouds along a line, folding the cut material into two banks. */
   slice(x, z, dx, dz, len, w) {
-    for (let t = -len; t <= len; t += 9) for (let s = -w * 2.6; s <= w * 2.6; s += 9) { const e = 1 - smooth(len * 0.75, len, Math.abs(t)), i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s), a = Math.abs(s) / (w * (0.35 + 0.65 * e)); if (a < 1) { this.cut[i] = Math.max(this.cut[i], 1.6 * e); this.d[i] *= 1 - e; this.ch[i] *= 1 - e; } else if (a < 2) this.d[i] = Math.min(1, this.d[i] + 0.1 * e); }
+    const c = SIZE / N, seen = new Set(), W = Math.max(w, c * 1.5); // never narrower than the map can draw: cells are asked how far they lie from the line, so a slanting cut has clean edges
+    for (let t = -len; t <= len; t += c * 0.7) for (let s = -W * 2.4; s <= W * 2.4; s += c * 0.7) { const i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s); if (seen.has(i)) continue; seen.add(i); let X = ((i % N) + 0.5) * c - SIZE / 2 - x, Z = ((i / N | 0) + 0.5) * c - SIZE / 2 - z; X -= Math.round(X / SIZE) * SIZE; Z -= Math.round(Z / SIZE) * SIZE; const T = X * dx + Z * dz, a = Math.abs(Z * dx - X * dz) / W, e = 1 - smooth(len * 0.72, len, Math.abs(T)), q = e * (1 - smooth(0.55, 1.35, a)); if (q > 0.01) { this.cut[i] = Math.max(this.cut[i], 1.6 * q); this.d[i] *= 1 - q; this.ch[i] *= 1 - q; } else if (a < 2.3) this.d[i] = Math.min(1, this.d[i] + 0.08 * e); }
   }
   /** Where a ray meets the cloud deck. */
   aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (CLOUD_BASE + 40 - o.y) / d.y); return V3(o.x + d.x * t, CLOUD_BASE + 20, o.z + d.z * t); }
@@ -65,14 +79,45 @@ export class Sky {
     const cdt = dt * this.clock.rate; this.hour = (this.hour + cdt * 24 / this.dayLen + this.scrub * dt + 48) % 24; this.u.uCloudT.value += cdt * (1 + Math.abs(this.scrub) * 90);
     // --- cloud map: advect, relax toward the weather, decay charge
     this.acc = (this.acc || 0) + dt; if (this.acc > 0.045) {
-      const h = this.acc * clamp(this.clock.rate, -30, 30) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
+      const h = this.acc * clamp(this.clock.rate, -30, 30) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 && f.p.y > 60 || f.type === 6);
       this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H);
       const ox = Math.round(this.off[0]) % N, oz = Math.round(this.off[1]) % N;
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        const i = y * N + x; let vx = gx, vz = gz;
-        for (const f of F) { const px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; if (Math.abs(px) > 420 || Math.abs(pz) > 420) continue; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
-        const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N;
-        const cut = sample(this.cut, a, b2, p, q, fx, fz) * heal, ch = sample(this.ch, a, b2, p, q, fx, fz) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(this.target(i, ox, oz), Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(sample(this.d, a, b2, p, q, fx, fz), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
+      const { left, right, frac } = this, profile = this.weather(), row = [];
+      // Uniform wind samples the same pair of columns in every row and
+      // vice versa. Only cells in a field's footprint need a new sample.
+      for (let x = 0; x < N; x++) {
+        const sx = x - gx + N, ix = Math.floor(sx);
+        left[x] = ix % N; right[x] = (ix + 1) % N; frac[x] = sx - ix;
+      }
+      for (let y = 0; y < N; y++) {
+        const sz = y - gz + N, iz = Math.floor(sz), top = (iz % N) * N, bottom = ((iz + 1) % N) * N;
+        const target = ((y - oz + N * 4) % N) * N, z = (y + 0.5) * c - SIZE / 2;
+        row.length = 0;
+        for (const f of F) if (Math.abs(z - f.p.z) <= 420) row.push(f);
+        for (let x = 0; x < N; x++) {
+          const i = y * N + x;
+          let a = top, b2 = bottom, p = left[x], q = right[x], fx = frac[x], fz = sz - iz;
+          if (row.length) {
+            let vx = gx, vz = gz;
+            for (let k = 0; k < row.length; k++) {
+              const f = row[k], px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = z - f.p.z;
+              if (Math.abs(px) > 420) continue;
+              const r = Math.hypot(px, pz); if (r > 420) continue;
+              const e = Math.exp(-r * r / 30000) * f.k;
+              if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; }
+              else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; }
+              else { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; }
+            }
+            if (vx !== gx || vz !== gz) {
+              const sx = x - vx + N, sy = y - vz + N, ix = Math.floor(sx), iy = Math.floor(sy);
+              fx = sx - ix; fz = sy - iy; a = (iy % N) * N; b2 = ((iy + 1) % N) * N; p = ix % N; q = (ix + 1) % N;
+            }
+          }
+          const cut = sample(this.cut, a, b2, p, q, fx, fz) * heal, ch = sample(this.ch, a, b2, p, q, fx, fz) * dec;
+          C[i] = cut; B[i] = ch;
+          const tg = Math.max(profile[target + (x - ox + N * 4) % N], Math.min(1, ch * 1.5)) * (1 - clamp(cut));
+          A[i] = lerp(sample(this.d, a, b2, p, q, fx, fz), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
+        }
       }
       this.b = [this.d, this.ch, this.cut]; this.d = A; this.ch = B; this.cut = C; this.upload();
     }

@@ -41,12 +41,17 @@ const VERT = /* glsl */`
 
 // Pieces of a cut tree: every fragment outside the cutting planes is dropped, and where the eye then looks
 // into the hollow mesh, the cut face itself is worked out and drawn there: rings, sapwood and all.
-const CUT_VARY = 'V vec3 vLp; flat V int vId; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vId=int(iT.w+.5); vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
-const CUT_ALPHA = 'for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)<cp.w) discard; }';
+const CUT_VARY = 'V vec3 vLp; flat V float vIx; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vIx=iT.w; vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
+// Where wood was torn and not cut, the plane is only where the break runs on average: splinters stand up from it, along the grain.
+const JAG = p => `ja*((vnoise(${p}.xz*jk*1.9+jo.x)-.5)*1.3+pow(vnoise(${p}.xz*jk*6.1+jo.x*1.7),3.)*1.5-.22)`, JAG0 = 'vec4 jo=texelFetch(tCut,ivec2(11,int(vIx+.5)),0); int jp=int(jo.z), jn=int(jo.w); float ja=fract(jo.z)*2., jk=1./max(jo.y,.05);';
+const CUT_ALPHA = `{ ${JAG0} float jh=ja>.02?${JAG('vLp')}:0.; for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)-cp.w+jh*float(((jp>>i)&1)-((jn>>i)&1))<0.) discard; } }`;
 const CUT_FACE = /* glsl */`
-  gl_FragDepth=gl_FragCoord.z; if(!gl_FrontFacing){ vec3 e=uCam-vB, C=vRa*e.x+vRb*e.y+vRc*e.z; float te=0.; vec3 pn=vec3(0); for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; float a=dot(cp.xyz,C)-cp.w, b=dot(cp.xyz,vLp)-cp.w; if(a<0.&&b>=0.){ float t=a/(a-b); if(t>te){ te=t; pn=cp.xyz; } } }
-    if(te>0.){ vec3 H=C+(vLp-C)*te, wH=uCam+(vW-uCam)*te; vec4 q=uVP*vec4(wH,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.); N=-vec3(dot(vRa,pn),dot(vRb,pn),dot(vRc,pn)); vec4 g=texelFetch(tCut,ivec2(11,vId),0); float ay=clamp(H.y/g.x,0.,.9999)*7.; int k=int(ay); vec4 a0=texelFetch(tCut,ivec2(12+k/2,vId),0), a1=texelFetch(tCut,ivec2(12+(k+1)/2,vId),0); vec2 c0=(k&1)==0?a0.xy:a0.zw, c1=((k+1)&1)==0?a1.xy:a1.zw; vec2 rv=H.xz-mix(c0,c1,fract(ay)); float r=length(rv)+(vnoise(rv*5.+3.)-.5)*.05;
-      float ring=.5+.5*sin(r*mix(150.,60.,smoothstep(.2,.9,g.y))+vnoise(rv*9.)*2.), gr=vnoise(vec2(atan(rv.y,rv.x)*18.,H.y*3.)); vec3 wd=mix(S(236.,192.,132.),S(198.,138.,82.),ring*.55+gr*.25); wd=mix(S(168.,104.,62.),wd,smoothstep(.0,g.y*.55,r)); albedo=wd*(.86+.2*vnoise3(H*3.)); albedo=mix(albedo,S(30.,22.,20.),smoothstep(.1,.7,vBurn)*.9); gloss=.08; emis=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*3.*step(.6,vnoise3(H*4.+uTime*.4)); if(emis>0.) albedo=S(255.,96.,20.); }
+  // how round the limb is here, and which way it runs: a cut face lies inside the wood, never in the air in front of it
+  vec3 px=dFdx(vW),py=dFdy(vW),on=normalize(vN),nx=dFdx(on),ny=dFdy(on),cc=dot(nx,nx)>dot(ny,ny)?nx:ny; float ar=dot(cross(px,py),on), cu=(dot(cross(nx,py),on)+dot(cross(px,ny),on))/(abs(ar)>1e-12?ar:1e-12);
+  gl_FragDepth=gl_FragCoord.z; if(!gl_FrontFacing){ vec3 e=uCam-vB, C=vRa*e.x+vRb*e.y+vRc*e.z; float te=0., torn=0.; vec3 pn=vec3(0); ${JAG0} for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; float a=dot(cp.xyz,C)-cp.w, b=dot(cp.xyz,vLp)-cp.w; float sg=ja>.02?float(((jp>>i)&1)-((jn>>i)&1)):0.; if(sg==0.){ if(a<0.&&b>=0.){ float t=a/(a-b); if(t>te){ te=t; pn=cp.xyz; torn=0.; } } } else { float t=clamp(a/(a-b),0.,1.); vec3 J; for(int k=0;k<4;k++){ J=C+(vLp-C)*t; float o=sg*${JAG('J')}; t=mix(t,clamp((a+o)/(a-b),0.,1.),.8); } if(a<0.&&t>te){ te=t; torn=1.; J=C+(vLp-C)*t; float e0=.05/jk, h0=${JAG('J')}; vec3 Jx=J+vec3(e0,0,0), Jz=J+vec3(0,0,e0); pn=normalize(cp.xyz+sg*vec3(${JAG('Jx')}-h0,0.,${JAG('Jz')}-h0)/e0*.7); } } }
+    vec3 H=C+(vLp-C)*te, wH=uCam+(vW-uCam)*te; if(te>0.&&abs(cu)>.25){ float rr=1./abs(cu); vec3 ax=px*dot(ny,cc)-py*dot(nx,cc), qq=wH-vW+on*rr; if(dot(ax,ax)>0.){ ax=normalize(ax); qq-=ax*dot(qq,ax); if(length(qq)>rr*1.25+.02) te=0.; } }
+    if(te>0.){ vec4 q=uVP*vec4(wH,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.); N=-vec3(dot(vRa,pn),dot(vRb,pn),dot(vRc,pn)); vec4 g=texelFetch(tCut,ivec2(11,int(vIx+.5)),0); float ay=clamp(H.y/g.x,0.,.9999)*7.; int k=int(ay); vec4 a0=texelFetch(tCut,ivec2(12+k/2,int(vIx+.5)),0), a1=texelFetch(tCut,ivec2(12+(k+1)/2,int(vIx+.5)),0); vec2 c0=(k&1)==0?a0.xy:a0.zw, c1=((k+1)&1)==0?a1.xy:a1.zw; vec2 rv=H.xz-mix(c0,c1,fract(ay)); float r=length(rv)+(vnoise(rv*5.+3.)-.5)*.05;
+      float ring=.5+.5*sin(r*mix(150.,60.,smoothstep(.2,.9,g.y))+vnoise(rv*9.)*2.), gr=vnoise(vec2(atan(rv.y,rv.x)*18.,H.y*3.)); vec3 wd=mix(S(236.,192.,132.),S(198.,138.,82.),ring*.55+gr*.25); wd=mix(S(168.,104.,62.),wd,smoothstep(.0,g.y*.55,r)); if(torn>.5){ float fb=vnoise(rv*jk*17.), f2=vnoise(vec2(atan(rv.y,rv.x)*31.,H.y*5.+r*20.)); wd=mix(S(238.,206.,150.),S(176.,112.,62.),fb*.55+f2*.35); wd=mix(wd,S(120.,70.,42.),smoothstep(g.y*.8,g.y*1.08,r)*.6); ao*=.6+.4*fb; } albedo=wd*(.86+.2*vnoise3(H*3.)); albedo=mix(albedo,S(30.,22.,20.),smoothstep(.1,.7,vBurn)*.9); gloss=.08; emis=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*3.*step(.6,vnoise3(H*4.+uTime*.4)); if(emis>0.) albedo=S(255.,96.,20.); }
     else { albedo*=.35; N=-N; } }`;
 
 export class Vegetation {
@@ -88,7 +93,7 @@ export class Vegetation {
           albedo=mix(albedo,S(48.,34.,26.)*tx.r,smoothstep(0.,.4,vBurn)); float em=smoothstep(.05,.3,vBurn)*smoothstep(.95,.5,vBurn)*smoothstep(.45,.7,vnoise3(vW*2.+uTime)); albedo=mix(albedo,S(255.,120.,30.),em); emis=em*6.;`,
       });
       return { wood, leaf };
-    }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true);
+    }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true); this.sawn = () => { const s = this.cutFor(Object.keys(surfs)[0]); return [s.wood.main, s.wood.shadow, s.leaf.main, s.leaf.shadow]; }; // for the loading bar: any sort will do, they share their shaders
     this.species = KINDS.map(([kind, seed]) => {
       const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, high: g.H > 4.5, lods: [], sh: [], n: [0, 0, 0] }; // the shade of a high crown is soft: the finest shadow map does without it
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };
@@ -109,7 +114,24 @@ export class Vegetation {
   farcut(kind) { return FARCUT[kind] * this.keen || 900; }
   cell(x, z) { return Math.floor((x + EDGE) / 12) + Math.floor((z + EDGE) / 12) * 300; }
   /** Trees and rocks within r of a point. */
-  near(x, z, r, fn) { const c = Math.ceil(r / 12); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) { const l = this.grid.get(this.cell(x + i * 12, z + j * 12)); if (l) for (const t of l) if (Math.hypot(t.x - x, t.z - z) < r) fn(t); } }
+  near(x, z, r, fn) {
+    if (!(r > 0)) return;
+    const c = Math.ceil(r / 12), rr = r * r;
+    // Trees are visited in grid order. Keep the original length comparison
+    // at the rim, where rounding of a squared distance can affect inclusion.
+    const inner = rr * (1 - 1e-12), outer = rr * (1 + 1e-12);
+    for (let j = -c; j <= c; j++) {
+      const row = Math.floor((z + j * 12 + EDGE) / 12) * 300;
+      for (let i = -c; i <= c; i++) {
+        const l = this.grid.get(Math.floor((x + i * 12 + EDGE) / 12) + row);
+        if (!l) continue;
+        for (const t of l) {
+          const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+          if (d2 < inner || d2 <= outer && Math.hypot(dx, dz) < r) fn(t);
+        }
+      }
+    }
+  }
   lift(o) { const l = this.grid.get(this.cell(o.x, o.z)), i = l ? l.indexOf(o) : -1; if (i >= 0) l.splice(i, 1); const b = o.block; if (b) { b.list.splice(b.list.indexOf(o), 1); o.block = null; } this.away.add(o); o.touched = true; this.far?.mark(o); }
   put(o) {
     const k = this.cell(o.x, o.z); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(o); this.away.delete(o); this.fit(o);
