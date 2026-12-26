@@ -96,11 +96,17 @@ export class Timber {
     // keep the solver's share of wood within what the device can carry
     if (this.q % 20 === 0) { const on = this.list.filter(x => x.body && !x.body.fixed); this.nb = on.length + [...S.destroy.felled].filter(t => t.body && t.body.enabled && !t.body.gone).length; if (on.length > this.cap) { let k = on.length - this.cap; for (const x of on) { if (k <= 0) break; if (x.body.rb.isSleeping() && !x.body.held && x.p.distanceToSquared(f) > 60) { const b = x.body; x.body = null; S.phys.remove(b); k--; } } } if (F.length && !rew && this.nb < this.cap) for (const x of this.list) if (!x.body && !x.loose && F.some(q => q.p.distanceTo(x.p) < q.r)) { this.solid(x); if (this.nb > this.cap) break; } }
   }
+  /** What the pieces of one kind of tree are drawn with: three stages for the eye, and a fourth, plain, for the shadow maps alone. */
+  batch(sp, t, l) {
+    const key = t.sp * 4 + l; let B = this.batches.get(key); if (B) return B; const sf = this.sim.veg.cutFor(t.kind), at = G => G[Math.min(l, 2, G.length - 1)], o = l > 2 ? { main: false } : { shadow: false }, w = l > 2 ? sp.wood[Math.min(sp.wood.length - 1, 2)] : at(sp.wood); B = [new PropBatch(this.sim.R, w, sf.wood, l > 2 ? 240 : 120, o), sp.leaves ? new PropBatch(this.sim.R, l > 2 ? sp.leaves[1] : at(sp.leaves), sf.leaf, l > 2 ? 240 : 120, o) : null]; B.forEach(p => p?.begin()); this.batches.set(key, B); return B;
+  }
   /** Draw every piece at a level of detail that suits its distance. */
   draw(cam, frustum) {
     const V = this.sim.veg; for (const B of this.batches.values()) for (const p of B) p?.begin();
-    for (const x of this.list) { const d = x.p.distanceTo(cam); _s.center.copy(x.p); _s.radius = x.rad; if (d > 320 || !frustum.intersectsSphere(_s) && d > 45) continue; const sp = V.species[x.t.sp], l = d < 42 ? 0 : 1, key = x.t.sp * 2 + l; let B = this.batches.get(key); if (!B) { const sf = V.cutFor(x.t.kind); B = [new PropBatch(this.sim.R, sp.wood[l], sf.wood, 120), sp.leaves ? new PropBatch(this.sim.R, sp.leaves[l], sf.leaf, 120) : null]; B.forEach(p => p?.begin()); this.batches.set(key, B); }
-      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); const w = x.was; B[0].push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); if (x.leafy) B[1]?.push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); const e = M.elements, k = x.was ||= new Float32Array(12); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) k[r * 4 + c] = e[c * 4 + r]; }
+    for (const x of this.list) { const d = x.p.distanceTo(cam); _s.center.copy(x.p); _s.radius = x.rad; if (d > 320 || !frustum.intersectsSphere(_s) && d > 45 || x.rad < d * 0.003) continue;
+      // Every piece is drawn as its whole tree, cut off where it was cut, so a wood full of pieces is many times the wood: they thin out with distance as standing trees do, the small ones sooner, and their shadows come from a plain one.
+      const sp = V.species[x.t.sp], lod = x.t.lod || [36, 100], near = clamp(x.L / (x.t.H * 0.7), 0.5, 1), l = d < lod[0] * near ? 0 : d < lod[1] * near ? 1 : 2, B = this.batch(sp, x.t, l), Z = this.batch(sp, x.t, 3);
+      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); const w = x.was; B[0].push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); if (x.leafy) B[1]?.push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id, w); Z[0].push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id); if (x.leafy) Z[1]?.push(M, x.t.hue ?? 0, x.burn, x.t.seed, x.id); const e = M.elements, k = x.was ||= new Float32Array(12); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) k[r * 4 + c] = e[c * 4 + r]; }
     for (const B of this.batches.values()) for (const p of B) p?.end(); this.sim.destroy.woods.draw(cam);
   }
 }

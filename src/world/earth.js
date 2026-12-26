@@ -49,7 +49,7 @@ export class Earth {
     const k = this.kept.get((z >> 6) + ST.oz + 1000 * ((x >> 6) + ST.ox)); if (k) fn(k.d, k.f, (z & 63) * T + (x & 63));
   }
   /** The stage moves on: take every opened square up, and lay it down again where it now belongs, or keep it. */
-  leaving() { if (this.up.size) this.upload(1e9);
+  leaving() { if (this.up.size) this.upload(1e9); for (const g of this.firm) if (g.kept) { for (const c of g.kept) this.list.push(c); g.kept = null; }
     const { d, f, used } = this; for (const s of this.scars) s.on = false; for (const i of this.list) this.mark[i] = 0; this.list = this.list.map(i => [i, ST.ox, ST.oz]); this.col.clear(); this.built.clear();
     for (let t = 0; t < TN * TN; t++) if (used[t]) { used[t] = 0; const k = { d: new Float32Array(T * T), f: new Uint8Array(T * T) }, x0 = (t % TN) * T, z0 = (t / TN | 0) * T; for (let z = 0; z < T; z++) { const i = (z0 + z) * EN + x0; k.d.set(d.subarray(i, i + T), z * T); k.f.set(f.subarray(i, i + T), z * T); d.fill(0, i, i + T); f.fill(0, i, i + T); } k.here = true; this.kept.set((t / TN | 0) + ST.oz + 1000 * (t % TN + ST.ox), k); }
   }
@@ -99,12 +99,14 @@ export class Earth {
   // --- what gravity does with it --------------------------------------------------------------------
   /** Steepest slope this ground holds. */
   hold(x, z) { const T = this.sim.terrain, a = T.land(x, z, 0), b = T.land(x, z, 1), c = T.land(x, z, 2); return 1.25 - a * 0.30 - b * 0.20 - c * 0.45; }
+  /** What lay on this ground is gone: the earth it held may move. */
+  loosen(g) { const i = this.firm.indexOf(g); if (i >= 0) this.firm.splice(i, 1); if (g.kept) { for (const c of g.kept) this.list.push(c); g.kept = null; } }
   slide(rew) {
-    const { d, f, mark, list } = this, S = this.sim, cap = S.mobile ? 7000 : 16000; if (!list.length || rew) return; const next = [], mv = [], { firm } = this; let shown = 0, sum = 0, mx = 0, mz = 0, start = list.length > cap ? (this.off = ((this.off || 0) + cap) % list.length) : 0, n = Math.min(cap, list.length);
+    const { d, f, mark, list } = this, S = this.sim, cap = S.mobile ? 7000 : 16000; if (!list.length || rew) return; const next = [], mv = [], { firm } = this, slack = 0.05 + Math.min(0.13, list.length / (S.mobile ? 30000 : 80000)); let shown = 0, sum = 0, mx = 0, mz = 0, start = list.length > cap ? (this.off = ((this.off || 0) + cap) % list.length) : 0, n = Math.min(cap, list.length);
     for (let q = 0; q < list.length; q++) {
       const i = list[(q + start) % list.length]; if (q >= n) { next.push(i); continue; } const life = mark[i]; if (f[i] === STONE) { mark[i] = 0; continue; } if (rand() < 0.45) { next.push(i); continue; }
-      const x = ((i & (EN - 1)) + 0.5) * EC + ST.x0, z = ((i >> 11) + 0.5) * EC + ST.z0; if (firm.length && firm.some(g => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && g.in(x, z, -1.3))) { next.push(i); continue; } const B = this.base(i), h = B + d[i], hold = this.hold(x, z); let best = 0, to = -1; for (let k = 0; k < 8; k++) { const j = i + OFF[k]; if (j < 0 || j >= EN * EN) continue; const b = this.base(j), ex = h - b - d[j] - Math.max(hold * DIST[k], B - b + 0.03); if (ex > best * 1.0001) { best = ex; to = j; } }
-      if (best > 0.05) {
+      const x = ((i & (EN - 1)) + 0.5) * EC + ST.x0, z = ((i >> 11) + 0.5) * EC + ST.z0; if (firm.length) { const g = firm.find(g => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && g.in(x, z, -1.3)); if (g) { (g.kept ||= []).push(i); continue; } } const B = this.base(i), h = B + d[i], hold = this.hold(x, z); let best = 0, to = -1; for (let k = 0; k < 8; k++) { const j = i + OFF[k]; if (j < 0 || j >= EN * EN) continue; const b = this.base(j), ex = h - b - d[j] - Math.max(hold * DIST[k], B - b + 0.03); if (ex > best * 1.0001) { best = ex; to = j; } }
+      if (best > slack) { // when half a hillside is on the move, the little that is left over is let lie
         // walls stand for a moment, then a bite of them goes
         const m = Math.min(best * 0.5, 0.12 + best * 0.3); mv.push(i, to, m, f[i], f[to]); d[i] -= m; d[to] += m; f[i] = Math.max(f[i], Math.min(250, f[i] + m * 420)); f[to] = Math.max(f[to], Math.min(250, 90 + m * 500)); this.touch(i); this.touch(to); this.used[((to >> 11) >> 6) * TN + ((to & (EN - 1)) >> 6)] = 1; sum += m; mx += x * m; mz += z * m;
         if (mark[to] < 12) { if (!mark[to]) next.push(to); mark[to] = 12; } for (let k = 0; k < 4; k++) { const j = i + OFF[k]; if (!mark[j]) { mark[j] = 6; next.push(j); } } mark[i] = 14; next.push(i);

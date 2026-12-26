@@ -36,12 +36,12 @@ export const drifting = (g, cap) => { const b = new THREE.InstancedInterleavedBu
 /** Instanced drawing for one prop shape. What it holds is copied, piece by piece, into the picture and into each shadow
  *  map only if it would show there: a village has thousands of parts and most are behind you or too far off to matter. */
 export class PropBatch {
-  constructor(R, geom, surf, cap, { shadow = true } = {}) {
+  constructor(R, geom, surf, cap, { shadow = true, main = true } = {}) {
     this.R = R; this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.data = new Float32Array(cap * 16); this.geom = geom; this.max = 0; this.n = 0; this.now = false;
     geom.boundingSphere || geom.computeBoundingSphere(); this.mid = geom.boundingSphere.center; this.rad = geom.boundingSphere.radius;
     const lot = opts => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
-    this.view = lot({ shadow: false }); this.was = new Float32Array(cap * 16); this.mv = drifting(this.view.g, cap); this.hot = 0; this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view.g; R.casters.add(this);
-    this.mesh = { remove: () => { for (const l of [this.view, ...this.sh]) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
+    this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.mv = drifting(this.view.g, cap); } this.hot = 0; this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view?.g; R.casters.add(this);
+    this.mesh = { remove: () => { for (const l of [this.view, ...this.sh].filter(Boolean)) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
   slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); return s; }
   release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.free.push(s); }
@@ -51,7 +51,7 @@ export class PropBatch {
   begin() { this.n = 0; this.now = true; }
   push(m, t0, t1, t2, t3, was = null) { if (this.n >= this.cap) return; const s = this.n++, o = s * 16; this.set(s, m, t0, t1, t2, t3); if (was) this.was.set(was, o); else for (let i = o; i < o + 12; i++) this.was[i] = this.data[i]; }
   end() { }
-  see(R) { this.sort(this.view, R, false); }
+  see(R) { if (this.view) this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
   sort(l, R, shade) {
     const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
@@ -137,7 +137,7 @@ export class Physics {
     if (this.want.length) this.lay(sim.mobile ? 6 : 12); if (this.fresh || (this.look = (this.look || 0) + 1) % 40 === 0) this.rest();
     // With a whole village in the air two small steps a frame cost more than a phone has. One wider step does, and in that much dust nobody can tell.
     // The same goes for a valley where everything lies still.
-    this.wide = dt > 1 / 45 && dt < 0.06 && (!this.lively || this.load > (this.wide ? 6 : 10)); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.world.timestep = H; this.world.numSolverIterations = this.wide && this.load > 5 ? 2 : 4; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
+    this.wide = dt > 1 / 45 && dt < 0.06 && (!this.lively || this.load > (this.wide ? 6 : 10)); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.rush = clamp((this.load || 0) / 7, 1, 3); this.world.timestep = H; this.world.numSolverIterations = this.wide && this.load > 5 ? 2 : 4; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
     while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; for (const b of this.list) if (b.enabled && !b.fixed && !b.rb.isSleeping()) b.lost(b.rb.translation()); this.forces(H, sim); this.giants?.(H); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
     if (n) this.load = (this.load || 0) * 0.9 + (performance.now() - t0) * (this.wide ? 2 : 1) * 0.1;
     this.lively = 0; for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const was = b.inWater; b.read(); if (b.held || b.v.lengthSq() > 1) this.lively++; this.keepIn(b); if (b.gone) continue; b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); } }
@@ -150,20 +150,26 @@ export class Physics {
   }
   /** Has it stopped? Rubble in a heap shivers for ever and keeps its neighbours up, so whatever has gone nowhere for a while is put to sleep, and put back to sleep until something really moves it. */
   settle(b, H) {
+    // What is jammed shakes on the spot: a long way travelled, and nowhere got to. It is held back until it lies.
+    const J = b.jam ||= new Float32Array(5), dx = b.p.x - J[0], dy = b.p.y - J[1], dz = b.p.z - J[2], net = dx * dx + dy * dy + dz * dz, sp = b.v.length(); if (net > 0.12) { J[0] = b.p.x; J[1] = b.p.y; J[2] = b.p.z; J[3] = J[4] = 0; } else { J[3] += H; J[4] += sp * H; if (J[3] > 1.4 && J[4] > 0.12 + 2.5 * Math.sqrt(net)) { const k = J[3] > 2.4 ? 0.5 : 0.8, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, false); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, false); if (J[3] > 3) { J[3] = J[4] = 0; b.rb.sleep(); return true; } } }
     const m = b.spot ||= new Float32Array(7), p = b.p, q = b.q, near = (m[0] - p.x) ** 2 + (m[1] - p.y) ** 2 + (m[2] - p.z) ** 2 < 0.0016 && Math.abs(m[3] * q.x + m[4] * q.y + m[5] * q.z + m[6] * q.w) > 0.99985; // 4 cm, 2 degrees
     // One piece that shivers wakes all it touches, and they wake the rest, so what has been slow for a moment is held back a little more
     // each step until the whole heap is quiet at once. A log or a pumpkin on a slope would creep downhill for good; the valley's own things begin at rest.
     const t = this.clock.t, v = b.rb.linvel(); if ((v.x - b.v.x) ** 2 + (v.y - b.v.y) ** 2 + (v.z - b.v.z) ** 2 > 0.09) { b.slow = b.lay = 0; return false; } // something has just pushed it
-    const slow = b.slow = b.v.lengthSq() < 0.25 ? (b.slow || 0) + H : 0; if (slow > 0.35) { const w = b.rb.angvel(), k = slow > 1 ? 0.6 : 0.85; b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, false); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, false); }
+    const rush = this.rush, slow = b.slow = b.v.lengthSq() < 0.25 * rush ? (b.slow || 0) + H * rush : 0; if (slow > 0.35) { const w = b.rb.angvel(), k = slow > 1 ? 0.6 : 0.85; b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, false); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, false); }
     const roll = b.born < 0.1 && t > 0.3 && t < 1 ? 2 : slow - (b.wood || b.L ? 1.2 : 0);
     if (!near) { m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; b.lay = 0; if (roll < 1.2) return false; } b.lay = (b.lay || 0) + H; if (roll >= 1.2) b.lay = 1; if (b.lay < 0.8) return false; b.rb.sleep(); return true;
   }
   /** At a hundred metres a second things can slip through the ground between two steps. */
-  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } const off = Math.max(Math.abs(p.x), Math.abs(p.z)); if (off > EDGE - 2 || p.y > 2500) { if (p.y < -40 || off > EDGE + 300 || p.y > 2500) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8 - (b.deep || 0)) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } const off = Math.max(Math.abs(p.x), Math.abs(p.z)); if (off > EDGE - 2 || p.y > 2500) { if (p.y < -40 || off > EDGE + 300 || p.y > 2500) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8 - (b.deep || 0)) {
+      // on a steep face the land and the solver's ground are not quite in the same place: what lies on that ground lies right, and is not lifted off it again and again
+      if (!b.giant && p.y > y - 5 - (b.deep || 0) && this.under(p.x, p.z)) { const R = this.down ||= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }); R.origin.x = p.x; R.origin.y = y + 3; R.origin.z = p.z; const h = this.world.castRay(R, 60, true, undefined, undefined, undefined, undefined, c => this.land.has(c.handle)); if (h && y + 3 - h.timeOfImpact < p.y + 0.3) return; if (h) { p.y = y + 3 - h.timeOfImpact + 0.25; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); return; } }
+      p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
-      if (!b.enabled) continue; if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
+      if (!b.enabled) continue; if (b.inWater && !b.fixed && b.afloat !== undefined && (b.calmT -= H) < 0) { b.calmT = 0.5; if (Math.abs(T.waterLevel(b.p.x, b.p.z) - b.afloat) > 0.05) { b.afloat = undefined; b.rb.wakeUp(); } }
+      if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
       if (b.giant && !b.fixed) continue; const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = b.pull ? b.pull(_acc, g, wind) : wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2); if (calm && (b.rb.isSleeping() || !b.held && !b.think && !b.inWater && ts > 0.95 && this.settle(b, H))) { if (b.burning) this.burn(b, H, sim); continue; }
@@ -171,7 +177,9 @@ export class Physics {
       _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 150 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
       if (wind > 14 && !calm && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
       // Archimedes, plus the river's own current
-      const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length())); } }
+      const wl = T.waterLevel(b.p.x, b.p.z); b.inWater = false; if (wl > -50 && !T.isIce?.(b.p.x, b.p.z)) { const s = Math.cbrt(b.vol) * 0.62, sub = clamp((wl - b.p.y + s) / (2 * s)); if (sub > 0) { b.inWater = true; b.burning = false; _f.y += 1000 * b.vol * b.float * sub * 9.81 * g * ts * ts; T.flowAt(b.p.x, b.p.z, _b); _b.sub(b.v).multiplyScalar(mass * 1.7 * sub * ts); _f.add(_b); const av = b.rb.angvel(), d = 1 - 1.6 * H * sub; b.rb.setAngvel({ x: av.x * d, y: av.y * d, z: av.z * d }, false); if (b.v.lengthSq() > 0.6 && rand() < 0.12) sim.water.splash(b.p, 0.5 + s * 0.6, -0.12 * Math.min(3, b.v.length()));
+        // becalmed, it sleeps until the water moves; what a river carries goes on
+        const J = b.jam ||= new Float32Array(5); if ((b.p.x - J[0]) ** 2 + (b.p.y - J[1]) ** 2 + (b.p.z - J[2]) ** 2 > 0.12) { J[0] = b.p.x; J[1] = b.p.y; J[2] = b.p.z; J[3] = J[4] = 0; } else if (calm && !b.held && !b.think && !b.burning && (J[3] += H) > 5) { J[3] = J[4] = 0; b.afloat = wl; b.calmT = 0.5; b.rb.sleep(); continue; } } }
       // a breeze must not keep a resting crate awake for ever
       if (!calm || b.inWater || b.v.lengthSq() > 0.03) b.rb.applyImpulse({ x: _f.x * H, y: _f.y * H, z: _f.z * H }, !calm || b.inWater); if (b.burning) this.burn(b, H, sim);
       b.think?.(b, H);

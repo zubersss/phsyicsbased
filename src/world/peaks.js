@@ -5,7 +5,7 @@
 // it slides, tips over the edge, comes down, beds itself into the ground and lies still, and then costs nothing.
 import * as THREE from 'three';
 import { V3, clamp, lerp, rand, smooth, TAU } from '../core/util.js';
-import { RAPIER } from '../physics/world.js';
+import { RAPIER, STILL } from '../physics/world.js';
 import { F } from '../physics/fields.js';
 import { PT } from '../render/particles.js';
 import { CELL, EDGE, N } from './terrain.js';
@@ -36,17 +36,17 @@ export class Peaks {
   }
   mark(n, v) { const L = this.left, a = ST.ox * 16, b = ST.oz * 16, Q = this.Q0; for (let q = 0; q < n; q++) { const j = Q[q] / N | 0, i = Q[q] - j * N - a, m = j - b; if (i >= 0 && m >= 0 && i < 512 && m < 512) L[m * 512 + i] = v; } }
   each(n, f) { const Q = this.Q0, Y = this.Y; for (let q = 0; q < n; q++) { const c = Q[q], j = c / N | 0, i = c - j * N; f(i, j, Y[(j & 255) << 8 | i & 255], c); } }
-  /** What the plane n·p = d takes off within a stroke: a list, nearest first. */
-  find(o, n, d, mid, ea, eb, reach, near) {
+  /** What the plane n·p = d takes off within a stroke: a list, nearest first. Goes in steps: a stroke across broken country asks a great many questions. */
+  *find(o, n, d, mid, ea, eb, reach, near) {
     const S = this.S, H = S.terrain.h, out = [], steep = n.y < 0.07, py = (i, j) => (d - n.x * X(i) - n.z * X(j)) / n.y, L = this.left ||= new Uint8Array(262144), A0 = ST.ox * 16, B0 = ST.oz * 16, seen = (i, j) => L[(j - B0) * 512 + i - A0]; L.fill(0); let tries = 12;
     const a = V3().crossVectors(ea, n), b = V3().crossVectors(n, eb), P = [o, ...[a, b, mid].map(e => o.clone().addScaledVector(e, reach * (e.dot(mid) > 0 ? 1 : -1)))], lo = k => Math.min(...P.map(p => p[k])), hi = k => Math.max(...P.map(p => p[k])), i0 = AT(Math.max(lo('x'), ST.x0 + 14)) | 1, i1 = AT(Math.min(hi('x'), ST.x0 + 786)), j0 = AT(Math.max(lo('z'), ST.z0 + 14)) | 1, j1 = AT(Math.min(hi('z'), ST.z0 + 786)), seeds = [];
     // where the plane meets the ground inside the stroke
     for (let j = j0; j <= j1; j += 2) { let was = 0; const z = X(j) - o.z; for (let i = i0; i <= i1; i += 2) {
       const x = X(i) - o.x; if (x * x + z * z > reach * reach) { was = 0; continue; } const y = H[j * N + i] - o.y, on = n.x * x + n.y * y + n.z * z > 0 ? 1 : -1; if (was && on !== was) { const e = x * mid.x + y * mid.y + z * mid.z; if (e > near && x * ea.x + y * ea.y + z * ea.z > -4 && x * eb.x + y * eb.y + z * eb.z > -4) seeds.push([e, on > 0 ? i : i - 2, j]); } was = on;
     } } const hl = Math.hypot(n.x, n.z), hx = n.x / (hl || 1), hz = n.z / (hl || 1), slope = steep || hl < 0.17 ? 0 : 0.2;
-    seeds.sort((p, q) => p[0] - q[0]);
+    seeds.sort((p, q) => p[0] - q[0]); yield;
     for (const [far, i, j] of seeds) {
-      if (!tries) break; if (seen(i, j)) continue; tries--; let q = null, floor = py, foot = -1e9, base = null;
+      if (!tries) break; if (seen(i, j)) continue; if (tries < 12) yield; tries--; let q = null, floor = py, foot = -1e9, base = null;
       if (!steep) q = this.flood(i, j, py, true);
       if (!q) { // the plane runs out into the ground on one side: then it is what stands above the land round it, if it stands at all
         let u = i, v = j, h = this.h(i, j); for (let g = 0; g < 60; g++) { let b = h, U = u, W = v; for (let dv = -2; dv <= 2; dv++) for (let du = -2; du <= 2; du++) { const y = this.h(u + du, v + dv); if (y > b) { b = y; U = u + du; W = v + dv; } } if (b <= h) break; h = b; u = U; v = W; }
@@ -116,7 +116,7 @@ export class Peaks {
     const n = cand.length / 3, D = new Float32Array(n).fill(1e9), most = this.S.mobile ? 96 : 150, pts = []; let at = 0, far = 1e9, R = 0; for (let i = 0; i < n; i++) { const r = Math.hypot(cand[i * 3] - o.c.x, cand[i * 3 + 1] - o.c.y, cand[i * 3 + 2] - o.c.z); if (r > R) { R = r; at = i; } }
     while (pts.length < most * 3 && far > 0.6) { const x = cand[at * 3], y = cand[at * 3 + 1], z = cand[at * 3 + 2]; pts.push(x - o.c.x, y - o.c.y, z - o.c.z); far = 0; for (let i = 0; i < n; i++) { const e = (cand[i * 3] - x) ** 2 + (cand[i * 3 + 1] - y) ** 2 + (cand[i * 3 + 2] - z) ** 2; if (e < D[i]) D[i] = e; if (D[i] > far) { far = D[i]; at = i; } } }
     const I = o.I, det = I[0] * (I[4] * I[8] - I[5] * I[7]) - I[1] * (I[3] * I[8] - I[5] * I[6]) + I[2] * (I[3] * I[7] - I[4] * I[6]), J = [I[4] * I[8] - I[5] * I[7], I[2] * I[7] - I[1] * I[8], I[1] * I[5] - I[2] * I[4], I[5] * I[6] - I[3] * I[8], I[0] * I[8] - I[2] * I[6], I[2] * I[3] - I[0] * I[5], I[3] * I[7] - I[4] * I[6], I[1] * I[6] - I[0] * I[7], I[0] * I[4] - I[1] * I[3]].map(v => v / det * o.m); // per unit of mass
-    const g = b.giant = { c: o.c.clone(), m: o.m, J, pts: Float32Array.from(pts), R, v: V3(), w: V3(), x: V3(), live: false, still: 0, age: 0, slick: 0, sink: 0.12, riders: [], hits: 0, ploughT: 0 }; b.deep = 1e4; b.L = Math.max(b.L || 0, R * 1.6); b.strength = 6; b.fixed ||= false; this.list.push(b);
+    const g = b.giant = { c: o.c.clone(), m: o.m, J, pts: Float32Array.from(pts), R, v: V3(), w: V3(), x: V3(), live: false, still: 0, age: 0, slick: 0, sink: 0.12, riders: [], hits: 0, ploughT: 0 }; for (const c of b.cols) c.setCollisionGroups(STILL); b.deep = 1e4; b.L = Math.max(b.L || 0, R * 1.6); b.strength = 6; b.fixed ||= false; this.list.push(b);
     b.setVel = v => { if (b.gone || !(v.lengthSq() < 1e9)) return; this.wake(b); g.told = true; if (b.held) { g.v.lerp(_v.copy(v).clampLength(0, 16), 0.09); g.w.multiplyScalar(0.96); } else g.v.copy(v).clampLength(0, 45); }; b.spin = k => { if (g.live) g.w.add(_v.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(k * 0.12)); }; b.teleport = (p, q, v) => { b.p.copy(p); if (q) b.q.copy(q); b.rb.setTranslation(b.p, true); b.rb.setRotation(b.q, true); g.x.copy(g.c).applyQuaternion(b.q).add(b.p); if (v) b.setVel(v); };
     b.impulse = v => { const k = v.length() / 260 * 0.16 * clamp(30 / g.R, 0.4, 2); if (!(k > 0.35)) return; this.wake(b); _v.copy(v).normalize(); g.v.addScaledVector(_v, Math.min(9, k)); _w.set(rand() - 0.5, 0, rand() - 0.5).addScaledVector(_v.cross(UP), -0.6); g.w.addScaledVector(_w, Math.min(0.5, k * 0.05)); }; b.onRelease = () => this.wake(b);
     /** What pulls at it while it lies: wind far above a storm's, no weight, a black hole. */
@@ -174,7 +174,7 @@ export class Peaks {
       const a = pts[i], c = pts[i + 1], d = pts[i + 2], rx = R[0] * a + R[1] * c + R[2] * d, ry = R[3] * a + R[4] * c + R[5] * d, rz = R[6] * a + R[7] * c + R[8] * d, y = x.y + ry, gy = T.height(x.x + rx, x.z + rz), up = y - gy; if (up < low) low = up; if (up > 1 + Math.max(0, -v.y) * h) continue;
       T.normal(x.x + rx, x.z + rz, _n); let own = false; if (lie) { const X0 = x.x + rx, Z0 = x.z + rz; if (Math.abs(gy - lie.fl(X0, Z0)) < 0.7) { own = true; _n.copy(lie.nor(X0, Z0)); } } const dep = -up * _n.y; if (dep < -0.6) continue; touch(rx, ry, rz, _n.x, _n.y, _n.z, dep, null); C[n - 1].mu = own ? 0.02 : g.age > 16 ? 1.4 : 0.75; if (!own && _n.y < 0.62 && up > -stub) C[n - 1].cap = 0.055 * 9.81 * h; if (dep > -0.1) { const s = -((v.x + w.y * rz - w.z * ry) * _n.x + (v.y + w.z * rx - w.x * rz) * _n.y + (v.z + w.x * ry - w.y * rx) * _n.z); if (s > hit) { hit = s; hx = x.x + rx; hy = gy; hz = x.z + rz; } } if (n > 70) break;
     }
-    g.low = low; if (this.list.length > 1) hit = Math.max(hit, this.meet(b, g, touch, R));
+    g.low = low; if (this.list.length > 1) hit = Math.max(hit, this.meet(b, g, touch));
     const slick = g.slick > 0, sink = g.sink; if (n) for (let it = 0; it < 7; it++) for (let i = 0; i < n; i++) {
       const c = C[i], ux = v.x + w.y * c.rz - w.z * c.ry, uy = v.y + w.z * c.rx - w.x * c.rz, uz = v.z + w.x * c.ry - w.y * c.rx, un = ux * c.nx + uy * c.ny + uz * c.nz, want = c.d > sink ? Math.min((c.d - sink) * 3, 2.4) : (c.d < 0 ? c.d / h : 0); let dj = (want - un) * c.k; const j0 = c.j; c.j = Math.min(c.cap, Math.max(0, j0 + dj)); dj = c.j - j0; v.x += dj * c.nx; v.y += dj * c.ny; v.z += dj * c.nz; w.x += dj * c.ax; w.y += dj * c.ay; w.z += dj * c.az;
       if (c.j <= 0) continue; const vx = v.x + w.y * c.rz - w.z * c.ry, vy = v.y + w.z * c.rx - w.x * c.rz, vz = v.z + w.x * c.ry - w.y * c.rx, vn = vx * c.nx + vy * c.ny + vz * c.nz; let tx = c.jx - (vx - vn * c.nx) * c.f, ty = c.jy - (vy - vn * c.ny) * c.f, tz = c.jz - (vz - vn * c.nz) * c.f; const l = Math.hypot(tx, ty, tz), top = c.mu * c.j; if (l > top) { const s = top / l; tx *= s; ty *= s; tz *= s; } const dx = tx - c.jx, dy = ty - c.jy, dz = tz - c.jz; c.jx = tx; c.jy = ty; c.jz = tz; v.x += dx; v.y += dy; v.z += dz; const px = c.ry * dz - c.rz * dy, py = c.rz * dx - c.rx * dz, pz = c.rx * dy - c.ry * dx; w.x += K[0] * px + K[1] * py + K[2] * pz; w.y += K[3] * px + K[4] * py + K[5] * pz; w.z += K[6] * px + K[7] * py + K[8] * pz;
@@ -184,13 +184,32 @@ export class Peaks {
     if (slick) { if (g.from && x.distanceTo(g.from) > g.R * 0.75 || g.age > 9) { g.slick = 0; const a = g.age; this.S.phys.log(() => { g.slick = 1; g.age = Math.min(a, 8); g.hits = 0; }); } } if (hit > 4.5 && !(slick && g.age < 0.5)) this.slam(b, g, hx, hy, hz, hit); g.n = n;
     const quiet = v.lengthSq() < 0.10 && w.lengthSq() < 0.0008 && n > 2; g.still = quiet ? g.still + h : 0; if (quiet && g.still > 0.25) { v.multiplyScalar(0.8); w.multiplyScalar(0.8); } if (g.still > 0.6 && !b.held) { b.p.copy(g.c).applyQuaternion(q).negate().add(x); b.rb.setTranslation(b.p, false); b.rb.setRotation(b.q, false); this.rest(b, true); b.draw(); }
   }
+  /** The faces of a body's solids, in its own frame: per solid its box and then a plane (normal, distance) for each face. Asking the solver for each corner instead costs a hundred times as much. */
+  faces(b) {
+    if (b.giant.faces) return b.giant.faces; const L = []; for (const c of b.cols) {
+      const s = c.shape, v = s.vertices, F = [], box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; if (!v) { const h = s.halfExtents; if (!h) continue; box[0] = -h.x; box[1] = -h.y; box[2] = -h.z; box[3] = h.x; box[4] = h.y; box[5] = h.z; F.push(1, 0, 0, h.x, -1, 0, 0, h.x, 0, 1, 0, h.y, 0, -1, 0, h.y, 0, 0, 1, h.z, 0, 0, -1, h.z); L.push({ F: Float32Array.from(F), box }); continue; }
+      const mid = V3(); for (let i = 0; i < v.length; i += 3) for (let k = 0; k < 3; k++) { box[k] = Math.min(box[k], v[i + k]); box[k + 3] = Math.max(box[k + 3], v[i + k]); mid.setComponent(k, mid.getComponent(k) + v[i + k] * 3 / v.length); }
+      const t = hull(v); for (let i = 0; i < t.length; i += 3) { _a.fromArray(v, t[i] * 3); _b.fromArray(v, t[i + 1] * 3).sub(_a); _c.fromArray(v, t[i + 2] * 3).sub(_a); _n.crossVectors(_b, _c); const l = _n.length(); if (l < 1e-4) continue; _n.multiplyScalar(1 / l); let d = _n.dot(_a); if (_n.dot(mid) > d) { _n.negate(); d = -d; } let twin = false; for (let k = 0; k < F.length && !twin; k += 4) twin = F[k] * _n.x + F[k + 1] * _n.y + F[k + 2] * _n.z > 0.998 && Math.abs(F[k + 3] - d) < 0.1; if (!twin) F.push(_n.x, _n.y, _n.z, d); } if (F.length > 12) L.push({ F: Float32Array.from(F), box });
+    } return b.giant.faces = L;
+  }
+  /** The nearest way out for a point in a body's own frame: how deep it is, with the normal in _n; 0 if it is outside. A face that only parts one solid from the next is no way out. */
+  depth(L, x, y, z) {
+    for (const { F, box } of L) {
+      if (x < box[0] || y < box[1] || z < box[2] || x > box[3] || y > box[4] || z > box[5]) continue; let best = 1e9, at = -1, second = 1e9, at2 = -1, out = false; for (let i = 0; i < F.length; i += 4) { const e = F[i + 3] - F[i] * x - F[i + 1] * y - F[i + 2] * z; if (e <= 0) { out = true; break; } if (e < best) { second = best; at2 = at; best = e; at = i; } else if (e < second) { second = e; at2 = i; } } if (out) continue;
+      if (L.length > 1) for (let k = 0; k < 2 && at >= 0; k++) { const e = best + 0.15, u = x + F[at] * e, v = y + F[at + 1] * e, w = z + F[at + 2] * e; if (!L.some(o => o.F !== F && within(o, u, v, w))) break; best = second; at = at2; second = 1e9; at2 = -1; }
+      if (at < 0) return 0; _n.set(F[at], F[at + 1], F[at + 2]); return best;
+    } return 0;
+  }
   /** Where two of them touch: the corners of each inside the other. */
-  meet(b, g, touch, R) {
+  meet(b, g, touch) {
     let hit = 0; for (const o of this.list) {
       if (o === b || !o.enabled || o.gone) continue; const k = o.giant; if (!k.live) k.x.copy(k.c).applyQuaternion(o.q).add(o.p); if (k.x.distanceToSquared(g.x) > (k.R + g.R) ** 2) continue; let left = 26; const side = (A, a, B, B0, sg) => {
-        _q.copy(a.q); const P = A.pts; for (let i = 0; i < P.length && left; i += 3) { _p.set(P[i], P[i + 1], P[i + 2]).applyQuaternion(_q).add(A.x); if (_p.distanceToSquared(B.x) > B.R * B.R) continue; for (const c of B0.cols) { const r = c.projectPoint(_p, false); if (!r?.isInside) continue; _n.set(r.point.x - _p.x, r.point.y - _p.y, r.point.z - _p.z); const d = _n.length(); if (d < 1e-4 || d > 6) continue; _n.multiplyScalar(sg / d); _r.subVectors(_p, g.x); left--; touch(_r.x, _r.y, _r.z, _n.x, _n.y, _n.z, Math.min(d, 1.5), o); const s = -(_v.crossVectors(g.w, _r).add(g.v).dot(_n)); if (s > hit) hit = s * 0.6; break; } }
+        const L = this.faces(B0), P = A.pts, r2 = B.R * B.R; _q.copy(B0.q).conjugate(); for (let i = 0; i < P.length && left; i += 3) {
+          _p.set(P[i], P[i + 1], P[i + 2]).applyQuaternion(a.q).add(A.x); if (_p.distanceToSquared(B.x) > r2) continue; _r.copy(_p).applyQuaternion(_q); _c.copy(B.x).applyQuaternion(_q); const d = this.depth(L, _r.x - _c.x + B.c.x, _r.y - _c.y + B.c.y, _r.z - _c.z + B.c.z); if (d < 1e-4 || d > 6) continue;
+          _n.applyQuaternion(B0.q).multiplyScalar(sg); _r.subVectors(_p, g.x); left--; touch(_r.x, _r.y, _r.z, _n.x, _n.y, _n.z, Math.min(d, 1.5), o); const s = -(_v.crossVectors(g.w, _r).add(g.v).dot(_n)); if (s > hit) hit = s * 0.6;
+        }
       }; side(g, b, k, o, 1); side(k, o, g, b, -1); if (!k.live && hit > 7 && k.m < g.m * 4) { this.wake(o); k.v.copy(g.v).multiplyScalar(0.25 * Math.min(1, g.m / k.m)); }
-    } void R; return hit;
+    } return hit;
   }
   /** It comes down. The harder, the deeper it beds itself, and the further off it is felt. */
   slam(b, g, x, y, z, s) {
@@ -218,3 +237,13 @@ export class Peaks {
   crush(t) { const S = this.S, D = S.destroy; D.unseat(t); const save = t.m.clone(); t.felled = true; t.gone = true; t.alive = false; S.veg.fallen.add(t); S.fx.burst(PT.LEAF, V3(t.x, t.y + t.H * 0.5, t.z), 12, { r: t.H * 0.25, speed: 6, up: 3, life: 5, size: 0.16, hue: t.hue }); S.fx.burst(PT.CHIP, V3(t.x, t.y + 1, t.z), 5, { r: 0.6, speed: 5, up: 3, life: 1.6, size: 0.09 }); const back = () => { t.felled = false; t.gone = false; t.alive = true; t.m.copy(save); if (!t.col) D.stand(t); }; S.phys.log(back); D.regrow.push({ t, at: S.clock.t + 470, save }); }
 }
 const _m = new THREE.Matrix4(); void lerp;
+const within = ({ F, box }, x, y, z) => { if (x < box[0] || y < box[1] || z < box[2] || x > box[3] || y > box[4] || z > box[5]) return false; for (let i = 0; i < F.length; i += 4) if (F[i] * x + F[i + 1] * y + F[i + 2] * z >= F[i + 3]) return false; return true; };
+/** The triangles round a handful of points, one point added after another: what faces it goes, and the rim that is left is joined to it. */
+export function hull(v) {
+  const n = v.length / 3, X = i => v[i * 3], Y = i => v[i * 3 + 1], Z = i => v[i * 3 + 2], T = [], face = (a, b, c) => { const ux = X(b) - X(a), uy = Y(b) - Y(a), uz = Z(b) - Z(a), wx = X(c) - X(a), wy = Y(c) - Y(a), wz = Z(c) - Z(a); let x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l; return { a, b, c, x, y, z, d: x * X(a) + y * Y(a) + z * Z(a) }; }, over = (f, i) => f.x * X(i) + f.y * Y(i) + f.z * Z(i) - f.d;
+  // four points that span the most room
+  let a = 0, b = 0, c = 0, d = 0, m = -1; for (let i = 0; i < n; i++) if (X(i) < X(a)) a = i; for (let i = 0; i < n; i++) { const e = (X(i) - X(a)) ** 2 + (Y(i) - Y(a)) ** 2 + (Z(i) - Z(a)) ** 2; if (e > m) { m = e; b = i; } } m = -1; for (let i = 0; i < n; i++) { const ux = X(b) - X(a), uy = Y(b) - Y(a), uz = Z(b) - Z(a), wx = X(i) - X(a), wy = Y(i) - Y(a), wz = Z(i) - Z(a), e = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx); if (e > m) { m = e; c = i; } } const f0 = face(a, b, c); m = -1; for (let i = 0; i < n; i++) { const e = Math.abs(over(f0, i)); if (e > m) { m = e; d = i; } } if (m < 1e-3) return [];
+  if (over(f0, d) > 0) [b, c] = [c, b]; let L = [face(a, b, c), face(a, d, b), face(b, d, c), face(c, d, a)];
+  for (let i = 0; i < n; i++) { if (i === a || i === b || i === c || i === d) continue; const seen = L.filter(f => over(f, i) > 1e-4); if (!seen.length) continue; const rim = new Map(); for (const f of seen) for (const [p, q] of [[f.a, f.b], [f.b, f.c], [f.c, f.a]]) { if (rim.has(q * n + p)) rim.delete(q * n + p); else rim.set(p * n + q, [p, q]); } L = L.filter(f => !seen.includes(f)); for (const [p, q] of rim.values()) L.push(face(p, q, i)); }
+  for (const f of L) T.push(f.a, f.b, f.c); return T;
+}
