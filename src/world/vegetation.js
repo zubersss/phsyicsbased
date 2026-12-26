@@ -40,11 +40,11 @@ const VERT = /* glsl */`
 
 // Pieces of a cut tree: every fragment outside the cutting planes is dropped, and where the eye then looks
 // into the hollow mesh, the cut face itself is worked out and drawn there: rings, sapwood and all.
-const CUT_VARY = 'V vec3 vLp; flat V int vId; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vId=int(iT.w+.5); vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
-const CUT_ALPHA = 'for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)<cp.w) discard; }';
+const CUT_VARY = 'V vec3 vLp; flat V float vIx; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vIx=iT.w; vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
+const CUT_ALPHA = 'for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)<cp.w) discard; }';
 const CUT_FACE = /* glsl */`
-  gl_FragDepth=gl_FragCoord.z; if(!gl_FrontFacing){ vec3 e=uCam-vB, C=vRa*e.x+vRb*e.y+vRc*e.z; float te=0.; vec3 pn=vec3(0); for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,vId),0); if(cp.w<-1e5) break; float a=dot(cp.xyz,C)-cp.w, b=dot(cp.xyz,vLp)-cp.w; if(a<0.&&b>=0.){ float t=a/(a-b); if(t>te){ te=t; pn=cp.xyz; } } }
-    if(te>0.){ vec3 H=C+(vLp-C)*te, wH=uCam+(vW-uCam)*te; vec4 q=uVP*vec4(wH,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.); N=-vec3(dot(vRa,pn),dot(vRb,pn),dot(vRc,pn)); vec4 g=texelFetch(tCut,ivec2(11,vId),0); float ay=clamp(H.y/g.x,0.,.9999)*7.; int k=int(ay); vec4 a0=texelFetch(tCut,ivec2(12+k/2,vId),0), a1=texelFetch(tCut,ivec2(12+(k+1)/2,vId),0); vec2 c0=(k&1)==0?a0.xy:a0.zw, c1=((k+1)&1)==0?a1.xy:a1.zw; vec2 rv=H.xz-mix(c0,c1,fract(ay)); float r=length(rv)+(vnoise(rv*5.+3.)-.5)*.05;
+  gl_FragDepth=gl_FragCoord.z; if(!gl_FrontFacing){ vec3 e=uCam-vB, C=vRa*e.x+vRb*e.y+vRc*e.z; float te=0.; vec3 pn=vec3(0); for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; float a=dot(cp.xyz,C)-cp.w, b=dot(cp.xyz,vLp)-cp.w; if(a<0.&&b>=0.){ float t=a/(a-b); if(t>te){ te=t; pn=cp.xyz; } } }
+    if(te>0.){ vec3 H=C+(vLp-C)*te, wH=uCam+(vW-uCam)*te; vec4 q=uVP*vec4(wH,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.); N=-vec3(dot(vRa,pn),dot(vRb,pn),dot(vRc,pn)); vec4 g=texelFetch(tCut,ivec2(11,int(vIx+.5)),0); float ay=clamp(H.y/g.x,0.,.9999)*7.; int k=int(ay); vec4 a0=texelFetch(tCut,ivec2(12+k/2,int(vIx+.5)),0), a1=texelFetch(tCut,ivec2(12+(k+1)/2,int(vIx+.5)),0); vec2 c0=(k&1)==0?a0.xy:a0.zw, c1=((k+1)&1)==0?a1.xy:a1.zw; vec2 rv=H.xz-mix(c0,c1,fract(ay)); float r=length(rv)+(vnoise(rv*5.+3.)-.5)*.05;
       float ring=.5+.5*sin(r*mix(150.,60.,smoothstep(.2,.9,g.y))+vnoise(rv*9.)*2.), gr=vnoise(vec2(atan(rv.y,rv.x)*18.,H.y*3.)); vec3 wd=mix(S(236.,192.,132.),S(198.,138.,82.),ring*.55+gr*.25); wd=mix(S(168.,104.,62.),wd,smoothstep(.0,g.y*.55,r)); albedo=wd*(.86+.2*vnoise3(H*3.)); albedo=mix(albedo,S(30.,22.,20.),smoothstep(.1,.7,vBurn)*.9); gloss=.08; emis=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*3.*step(.6,vnoise3(H*4.+uTime*.4)); if(emis>0.) albedo=S(255.,96.,20.); }
     else { albedo*=.35; N=-N; } }`;
 
@@ -87,7 +87,7 @@ export class Vegetation {
           albedo=mix(albedo,S(48.,34.,26.)*tx.r,smoothstep(0.,.4,vBurn)); float em=smoothstep(.05,.3,vBurn)*smoothstep(.95,.5,vBurn)*smoothstep(.45,.7,vnoise3(vW*2.+uTime)); albedo=mix(albedo,S(255.,120.,30.),em); emis=em*6.;`,
       });
       return { wood, leaf };
-    }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true);
+    }, surfFor = kind => surfs[kind] ||= make(kind, false); this.cutFor = kind => surfs['cut-' + kind] ||= make(kind, true); this.sawn = () => { const s = this.cutFor(Object.keys(surfs)[0]); return [s.wood.main, s.wood.shadow, s.leaf.main, s.leaf.shadow]; }; // for the loading bar: any sort will do, they share their shaders
     this.species = KINDS.map(([kind, seed]) => {
       const g = buildTree(kind, seed), sf = surfFor(kind), cap = kind === 'elder' ? 4 : 1200, sp = { ...g, high: g.H > 4.5, lods: [], sh: [], n: [0, 0, 0] }; // the shade of a high crown is soft: the finest shadow map does without it
       const inst = (geom, buf) => { const q = new THREE.InstancedBufferGeometry(); q.index = geom.index; for (const k in geom.attributes) q.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); q.instanceCount = 0; return q; };

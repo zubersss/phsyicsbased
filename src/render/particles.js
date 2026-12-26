@@ -14,7 +14,7 @@ export class Particles {
     const e = this.eg = new THREE.BufferGeometry(), at = (n, s) => { const a = new THREE.BufferAttribute(new Float32Array(MAXE * s), s).setUsage(THREE.DynamicDrawUsage); e.setAttribute(n, a); return a.array; }; this.aI = at('aI', 1); this.aP = at('aP', 4); this.aV = at('aV', 4); this.aM = at('aM', 4); e.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXE * 3), 3)); e.setDrawRange(0, 0);
     this.uS = { value: this.S };
     this.emitMat = new THREE.ShaderMaterial({ name: 'emit', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { uS: this.uS }, vertexShader: 'in float aI; in vec4 aP,aV,aM; uniform float uS; out vec4 a,b,c; void main(){ a=aP;b=aV;c=aM; vec2 q=vec2(mod(aI,uS),floor(aI/uS))+.5; gl_Position=vec4(q/uS*2.-1.,0,1); gl_PointSize=1.; }', fragmentShader: 'precision highp float; in vec4 a,b,c; layout(location=0) out vec4 x; layout(location=1) out vec4 y; layout(location=2) out vec4 z; void main(){x=a;y=b;z=c;}' });
-    this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; this.es.add(pts); this.cam = new THREE.Camera();
+    this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; pts.renderOrder = 1; this.es.add(pts); this.cam = new THREE.Camera();
     // gravity, wind coupling, drag, bounce
     const K = [[1.5, 1.7, 1.7, 0], [-1.6, 2.4, 1.6, 0], [-0.9, 1.4, 1.2, 0], [9.8, 0.15, 0.3, 0.45], [0.25, 1.8, 1.8, 0], [9.8, 0.35, 0.3, 0], [1.1, 2.2, 1.9, 0], [0, 5, 4.2, 0], [0, 0.5, 1.4, 0], [0, 0.35, 1.2, 0], [0, 0.6, 0.9, 0], [0, 0.5, 1.6, 0], [9.8, 0.1, 0.2, 0.35], [-4.2, 1.5, 1.7, 0], [0.02, 1.4, 1.5, 0], [0.9, 2.1, 1.9, 0]];
     this.simMat = R.pass('particle-sim', `${COMMON}
@@ -42,9 +42,9 @@ export class Particles {
     const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = this.S * this.S;
     this.dU = { t0: { value: null }, t1: { value: null }, t2: { value: null }, uS: this.uS, tLeaf: { value: this.atlas } };
     const mat = this.R.fx({
-      name: 'particles', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V int vT; V float vA; V float vSd;', vert: /* glsl */`
-        int id=gl_InstanceID; ivec2 i=ivec2(id%int(uS),id/int(uS)); vec4 a=texelFetch(t0,i,0); vQ=position.xy; vC=vec4(0); vT=0; vA=0.; vSd=0.; if(a.w<=0.){ gl_Position=vec4(9.,9.,9.,1.); vW=vec3(0); vZ=0.; return; }
-        vec4 b=texelFetch(t1,i,0), m=texelFetch(t2,i,0); int ty=int(b.w+.5); vT=ty; float n=sat(1.-a.w/m.x), s=m.y, hu=m.z; vA=n; vSd=m.w; vec3 v=b.xyz; float inn=smoothstep(0.,.08,n), out1=smoothstep(1.,.75,n);
+      name: 'particles', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V float vT; V float vA; V float vSd;', vert: /* glsl */`
+        int id=gl_InstanceID; ivec2 i=ivec2(id%int(uS),id/int(uS)); vec4 a=texelFetch(t0,i,0); vQ=position.xy; vC=vec4(0); vT=0.; vA=0.; vSd=0.; if(a.w<=0.){ gl_Position=vec4(9.,9.,9.,1.); vW=vec3(0); vZ=0.; return; }
+        vec4 b=texelFetch(t1,i,0), m=texelFetch(t2,i,0); int ty=int(b.w+.5); vT=float(ty); float n=sat(1.-a.w/m.x), s=m.y, hu=m.z; vA=n; vSd=m.w; vec3 v=b.xyz; float inn=smoothstep(0.,.08,n), out1=smoothstep(1.,.75,n);
         vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); float sp=length(v), st=0.; vec4 c=vec4(1);
         if(ty==0||ty==15){ float an=uTime*(1.+m.w*3.)*min(1.,sp)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); if(sp<.05){ X=vec3(cos(m.w*40.),0.,sin(m.w*40.)); Y=vec3(-X.z,.12,X.x); } else { X=normalize(cross(ax,vec3(sin(an),cos(an),.3))); Y=cross(ax,X); } vec3 lc=hu<.25?mix(S(96.,140.,46.),S(214.,196.,66.),hu*4.):hu<.6?mix(S(240.,196.,60.),S(236.,130.,40.),(hu-.25)*2.86):mix(S(226.,96.,34.),S(176.,48.,30.),(hu-.6)*2.5); if(ty==15) lc=mix(S(255.,70.,150.),S(255.,170.,210.),hu); c=vec4(lc,inn*out1); }
         else if(ty==1){ c=vec4(mix(S(255.,190.,80.),S(255.,60.,10.),n)*(9.*(1.-n)+1.)*(.6+.4*sin(uTime*20.+m.w*80.)),0.); s*=out1; st=.03; }
@@ -66,12 +66,12 @@ export class Particles {
         if(st>0.&&sp>.4){ vec3 d=v/sp; Y=d*(1.+sp*st/max(s,.001)); X=normalize(cross(d,a.xyz-uCam)); }
         vec4 f=fogAt(a.xyz); c.rgb=mix(c.rgb,f.rgb*c.a,f.a*step(.01,c.a)); c*=mix(1.,1.-f.a,1.-step(.01,c.a)); vC=c; wpos=a.xyz+X*position.x*s+Y*position.y*s;`,
       frag: /* glsl */`
-        float r=length(vQ); vec4 c=vC; float soft=sat((sz-vZ)*(vT==2||vT==4?.9:5.)); float near=smoothstep(.25,.9,vZ);
-        if(vT==0||vT==15){ vec2 u=(vec2(${TILE.LEAF % 4}.,${TILE.LEAF >> 2}.)+.5+vQ*.46)/4.; vec4 t=texture(tLeaf,u); if(t.a<.4) discard; o=vec4(c.rgb*(.5+t.r*.7),1.)*c.a*near; }
-        else if(vT==2||vT==4){ float n1=vnoise(vQ*2.2+vSd*50.+vA*2.), n2=vnoise(vQ*5.+vSd*31.-vA*3.); float m=smoothstep(1.,.15,r+(n1-.5)*.9+(n2-.5)*.45); o=vec4(c.rgb*(.74+.42*sat(vQ.y*.6+.5+(n1-.5)*1.1)),1.)*c.a*m*soft*smoothstep(.4,3.,vZ); }
-        else if(vT==12){ float an=atan(vQ.y,vQ.x); if(r>.62+.28*sin(floor(an*1.2+vSd*6.)*2.7+vSd*50.)) discard; float fc=step(0.,vQ.x*sin(vSd*30.)+vQ.y*cos(vSd*30.)+.1); o=vec4(c.rgb*(.72+.5*fc),1.)*c.a*smoothstep(.5,1.6,vZ); }
-        else if(vT==13){ float m=smoothstep(1.,.0,r+(vnoise(vQ*1.8+vSd*40.+vec2(0,-uTime*3.))-.5)*.8); o=c*m*m*soft*near; }
-        else if(vT==6||vT==5){ float m=smoothstep(1.,.3,r); o=vec4(c.rgb,1.)*c.a*m*near; }
+        int ty=int(vT+.5); float r=length(vQ); vec4 c=vC; float soft=sat((sz-vZ)*(ty==2||ty==4?.9:5.)); float near=smoothstep(.25,.9,vZ);
+        if(ty==0||ty==15){ vec2 u=(vec2(${TILE.LEAF % 4}.,${TILE.LEAF >> 2}.)+.5+vQ*.46)/4.; vec4 t=texture(tLeaf,u); if(t.a<.4) discard; o=vec4(c.rgb*(.5+t.r*.7),1.)*c.a*near; }
+        else if(ty==2||ty==4){ float n1=vnoise(vQ*2.2+vSd*50.+vA*2.), n2=vnoise(vQ*5.+vSd*31.-vA*3.); float m=smoothstep(1.,.15,r+(n1-.5)*.9+(n2-.5)*.45); o=vec4(c.rgb*(.74+.42*sat(vQ.y*.6+.5+(n1-.5)*1.1)),1.)*c.a*m*soft*smoothstep(.4,3.,vZ); }
+        else if(ty==12){ float an=atan(vQ.y,vQ.x); if(r>.62+.28*sin(floor(an*1.2+vSd*6.)*2.7+vSd*50.)) discard; float fc=step(0.,vQ.x*sin(vSd*30.)+vQ.y*cos(vSd*30.)+.1); o=vec4(c.rgb*(.72+.5*fc),1.)*c.a*smoothstep(.5,1.6,vZ); }
+        else if(ty==13){ float m=smoothstep(1.,.0,r+(vnoise(vQ*1.8+vSd*40.+vec2(0,-uTime*3.))-.5)*.8); o=c*m*m*soft*near; }
+        else if(ty==6||ty==5){ float m=smoothstep(1.,.3,r); o=vec4(c.rgb,1.)*c.a*m*near; }
         else { float m=exp(-r*r*4.5)-.011; o=c*max(m,0.)*soft*near; }`,
     }); this.attach(mat);
   }
@@ -91,8 +91,8 @@ export class Particles {
   }
   flame(p, s) { const v = this._v ||= V3(); v.set((rand() - 0.5) * 0.6, 1.2 + rand() * 1.4, (rand() - 0.5) * 0.6); this.emit(PT.FLAME, p, v, 0.55 + rand() * 0.5, s * (0.5 + rand() * 0.4)); if (rand() < 0.32) { v.y += 0.6; this.emit(PT.SMOKE, p, v, 2.6 + rand() * 2.4, s * 0.8, rand() * 0.4); } if (rand() < 0.35) { v.set((rand() - 0.5) * 2, 2 + rand() * 3, (rand() - 0.5) * 2); this.emit(PT.EMBER, p, v, 1.5 + rand() * 2.5, 0.022 + rand() * 0.02); } }
   tick(dt) {
-    const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;[u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; R.fs(this.simMat, b);
-    if (this.n) { for (const k of ['aI', 'aP', 'aV', 'aM']) { const t = this.eg.attributes[k]; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.itemSize); t.needsUpdate = true; } this.eg.setDrawRange(0, this.n); R.gl.setRenderTarget(b); R.gl.render(this.es, this.cam); this.n = 0; }
+    const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;[u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; if (!this.n) R.fs(this.simMat, b);
+    if (this.n) { for (const k of ['aI', 'aP', 'aV', 'aM']) { const t = this.eg.attributes[k]; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.itemSize); t.needsUpdate = true; } this.eg.setDrawRange(0, this.n); if (!this.all) { this.all = new THREE.Mesh(R.fsMesh.geometry, this.simMat); this.all.frustumCulled = false; this.es.add(this.all); } R.gl.setRenderTarget(b); R.forget(3); R.gl.render(this.es, this.cam); this.n = 0; } // the old ones move and the new ones join in one pass
     this.cur = 1 - this.cur;[this.dU.t0.value, this.dU.t1.value, this.dU.t2.value] = b.textures;
   }
 }

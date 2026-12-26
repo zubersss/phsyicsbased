@@ -37,7 +37,8 @@ import { UI } from './ui.js';
 const params = new URLSearchParams(location.search), TEST = params.has('test');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('verdigris:' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('verdigris:' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const mobile = matchMedia('(pointer: coarse)').matches;
-/** Is this one of the fast phone chips (a Galaxy S23 Ultra has an Adreno 740)? If the browser will not say, start low; the governor climbs from there. */
+/** Is this one of the fast phone chips (a Galaxy S23 Ultra has an Adreno 740)? If the browser will not say, start low; the governor climbs from there.
+ *  Every iPhone calls itself "Apple GPU", the oldest and the newest alike, so that is only a first guess: see rate(). */
 function strong() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno[^0-9]*(7[3-9]\d|8[2-9]\d)|Immortalis|Mali-G7(1[05]|2\d)|Xclipse 9|Apple/i.test(n); } catch { return false; } }
 
 class Game {
@@ -45,8 +46,8 @@ class Game {
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
-    const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST }; this.shared = shared;
-    this.quality = params.get('q') || store.get('quality', null) || (mobile ? strong() ? 'phone' : 'low' : 'medium');
+    const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST, fine: mobile && store.get('rated', null)?.fine }; this.canvas = canvas; this.shared = shared;
+    const rated = mobile ? store.get('rated', null) : null; this.quality = params.get('q') || store.get('quality', null) || rated?.q || (mobile ? strong() ? 'phone' : 'low' : 'medium');
     if (!QUALITY[this.quality]) this.quality = 'medium';
     this.fields = new Fields(this.clock); Object.assign(shared.uniforms, this.fields.uniforms);
     this.terrain = new Terrain(); await this.terrain.load(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
@@ -71,12 +72,30 @@ class Game {
     R.ground = (x, z) => Math.max(this.terrain.height(x, z), this.terrain.waterLevel(x, z));
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
     R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
-    this.resize(); addEventListener('resize', () => this.resize());
-    await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.paused = true; ui.fail(new Error('picture lost')); });
+    this.resize(); addEventListener('resize', () => this.resize()); if (window.ResizeObserver) new ResizeObserver(() => { if (canvas.clientWidth !== this.wide || canvas.clientHeight !== this.tall) this.resize(); }).observe(canvas); // an iPhone says that it was turned before it knows its new size
+    await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
+    await step(0.99, 'Letting the light in', () => { R.rehearse(); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
+    if (mobile && !rated && (params.has('rate') || !TEST && !params.has('q') && !store.get('quality', null))) await step(0.99, 'Measuring this phone', () => this.rate());
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.keep(); this.paused = true; if (!document.hidden && rated) store.set('rated', null); ui.lost(); }); // iOS takes the picture from a game in the background when it needs the memory
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
-  resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, devicePixelRatio || 1); }
+  resize() { this.dirty = 3; const w = this.wide = this.canvas.clientWidth || innerWidth, h = this.tall = this.canvas.clientHeight || innerHeight; this.ui.edges(); this.R.resize(w, h, devicePixelRatio || 1); }
+  /** Where the wearer stands, for the day the phone throws the page away behind their back. */
+  keep() { if (!TEST && this.ui.began && this.player) store.set('place', { p: this.player.p.toArray(), hour: this.sky.hour, found: [...this.found], at: Date.now() }); }
+  /** The first time only: how long does this phone need for a picture of this valley? The names of the chips say little, so it is measured,
+   *  and the best picture that leaves half the time to spare is taken: a phone in the hand grows warm, and then slower. */
+  async rate() {
+    const R = this.R, gap = 1000 / (this.fps || 30), look = async () => { const a = [], t0 = performance.now(); for (let i = 0; i < 40 && (i < 8 || performance.now() - t0 < 450) && performance.now() - t0 < 2500; i++) { a.push(R.weigh()); await nextTask(); } const b = a.slice(a.length >> 1); return b.reduce((s, v) => s + v, 0) / b.length; };
+    const seen = [], set = (q, fine) => { R.fine = fine; this.quality = q; R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; return R.ready(); }, measure = async () => { const t = await look(); seen.push(`${this.quality}${R.fine ? ', every pixel' : ''}: ${t.toFixed(1)} ms`); return t; };
+    let q = this.quality, ms = await measure(), fine = false, d = 1;
+    /** Would this be better, and is there room for it? If not, go back. */
+    const climb = async (n, f = false) => { await set(n, f); const t = await measure(); if (t < gap * 0.52) { q = n; fine = f; ms = t; return true; } await set(q, fine); return false; };
+    if (ms > gap * 1.5 && q !== 'low') { await set(q = 'low', false); ms = await measure(); }
+    if (q === 'low' && ms < gap * 0.3) await climb('phone');
+    if (q === 'phone' && ms < gap * 0.45) await climb('ultra') || await climb('high');
+    if (q === 'ultra' && ms < gap * 0.38) await climb('ultra', true);
+    if (ms > gap * 0.7) d = clamp(Math.sqrt(gap * 0.65 / ms), this.softest(), 1); R.dyn = d; this.resize(); store.set('rated', { q, fine, seen }); store.set('tune4', { q, d }); return seen;
+  }
   setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; this.dirty = 3; }
 
   loop(t) {
@@ -96,7 +115,7 @@ class Game {
   adapt(raw, cpu) {
     if (raw > 0.5) return; const s = this.stats, R = this.R, W = this.win ||= { t: 0, n: 0, late: 0, cpu: 0 }, cap = this.fps, gap = 1000 / (cap || (mobile ? 30 : 48)); s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; if (W.n % 6 === 0) R.stopwatch();
     W.t += raw; W.n++; W.cpu += cpu; if (raw * 1000 > gap * 1.22) W.late++; if (W.t < 1.5) return; const ms = W.t * 1000 / W.n, late = W.late / W.n, busy = W.cpu / W.n, gpu = R.gpuMs; this.win = null; s.cpu = busy; s.gpu = gpu;
-    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.trial = this.ceil = null; }; let d = R.dyn; const least = this.softest(), T = this.trial;
+    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; if (mobile) store.set('rated', { ...store.get('rated', {}), q }); R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.trial = this.ceil = null; }; let d = R.dyn; const least = this.softest(), T = this.trial;
     if (T && ++T.n > 1) { this.trial = null; if (ms > T.ms * 0.97 && late > 0.12) { this.ceil = null; R.dyn = T.d; this.resize(); store.set('tune4', { q: this.quality, d: T.d }); this.firm = 40; return; } } // fewer pixels made it no faster, so have them back
     if (this.firm > 0) this.firm--;
     if (this.ceil && (this.ceil.t -= 1) <= 0) this.ceil = null;
@@ -153,4 +172,5 @@ class Game {
 const game = new Game(); window.game = game; if (TEST) Object.assign(window, { THREE, V3, F, PT, RAPIER, smooth, damp });
 const start = () => game.boot().catch(e => { console.error(e); game.ui.fail(e); });
 window.claude?.hot?.snapshot?.(() => ({ hour: game.sky?.hour, p: game.player?.p.toArray(), found: [...game.found] }));
-if (window.claude?.hot?.ready) window.claude.hot.ready(d => { game.saved = d; start(); }); else { game.saved = window.claude?.hot?.data; start(); }
+const place = TEST ? null : store.get('place', null), back = place && Date.now() - place.at < 9e5 ? place : null; // away for less than a quarter of an hour: carry on from there
+if (window.claude?.hot?.ready) window.claude.hot.ready(d => { game.saved = d || back; start(); }); else { game.saved = window.claude?.hot?.data || back; start(); }

@@ -19,7 +19,7 @@ export const QUALITY = {
   ultra: { scale: 0.8, out: 4.2, shadow: 2048, gi: 1, giSteps: 12, vol: 18, clouds: 44, cloudRes: 0.5, paint: 3, grass: 1.1, bloom: 6, cascades: 3, particles: 256, water: 20, ssr: 1, contact: 9 },
 };
 /** A phone's screen is small: past this many pixels nobody can see the difference, and everybody can feel the heat. */
-const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = n => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: 2.1, scale: n === 'ultra' ? 0.8 : 0.75 } : QUALITY[n];
+const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = (n, fine) => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: fine ? 3.3 : 2.1, scale: n === 'ultra' ? 0.8 : 0.75 } : QUALITY[n];
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 const JIT = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 const HF = THREE.HalfFloatType, NEAR = 0.12, FAR = 3600;
@@ -41,10 +41,13 @@ export class Renderer {
     THREE.ColorManagement.enabled = false;
     const gl = this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
     gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.autoClear = false; gl.info.autoReset = false; gl.debug.checkShaderErrors = shared.debug;
+    // `flat` values belong to the last corner of a triangle in WebGL and to the first in Apple's Metal. Left alone, every such draw has its mesh rewritten,
+    // in the middle of the pass. All corners agree here, so either will do; where the browser gives no choice, they are blended, which comes to the same.
+    { const c = gl.getContext(), x = c.getExtension('WEBGL_provoking_vertex'), i = c.getExtension('WEBGL_debug_renderer_info'); x?.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); this.smooth = !x && /Apple/.test(String(c.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : c.RENDERER))); }
     this.cam = new THREE.PerspectiveCamera(58, 1, NEAR, FAR);
     this.scene = new THREE.Scene(); this.fxScene = new THREE.Scene(); this.shScenes = [0, 1, 2].map(() => new THREE.Scene());
     for (const s of [this.scene, this.fxScene, ...this.shScenes]) s.matrixWorldAutoUpdate = false;
-    this.qname = qualityName; this.q = tier(qualityName); this.dyn = 1; this.gpuMs = 0; this.paintAmount = 0;
+    this.fine = !!shared.fine; this.qname = qualityName; this.q = tier(qualityName, this.fine); this.dyn = 1; this.gpuMs = 0; this.paintAmount = 0;
     this.frame = 0; this.frustum = new THREE.Frustum(); this.pm = new THREE.Matrix4();
     const m4 = () => new THREE.Matrix4();
     this.u = Object.assign(shared.uniforms, {
@@ -70,8 +73,9 @@ export class Renderer {
   // ---- material factories ----------------------------------------------------------------------
   /** Opaque surface: writes the G-buffer, plus a matching depth-only variant for shadows. */
   surface({ name, attrs = '', uni = '', vary = '', fns = '', vert, was = '', alpha = '', alphaS = alpha, frag, uniforms = {}, side = THREE.FrontSide, flip = false, shadowSide }) {
+    if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); // see the constructor
     // `was` works out `wold`, where this point stood in the last picture; without it the point is taken to belong to the still world
-    const u = { ...this.u, ...uniforms }; if (was === 'drift') { attrs += ' in vec4 iM,iW;'; was = 'wold=wpos-iM.xyz-cross(iW.xyz,wpos-vec3(iA.w,iB.w,iC.w));'; } if (was) vary += '\n#ifndef SHADOW\nV vec3 vMo;\n#endif\n';
+    this.uses(uniforms); const u = { ...this.u, ...uniforms }; if (was === 'drift') { attrs += ' in vec4 iM,iW;'; was = 'wold=wpos-iM.xyz-cross(iW.xyz,wpos-vec3(iA.w,iB.w,iC.w));'; } if (was) vary += '\n#ifndef SHADOW\nV vec3 vMo;\n#endif\n';
     const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\n${was ? `#ifndef SHADOW\nvec3 wold=wpos; ${was} vMo=(wold-wpos)*uStir;\n#endif\n` : ''}vW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
     const head = `#define V in\n#ifdef SHADOW\n#define LEAFT 0.\n#else\n#define LEAFT mod(uFrame,16.)*.61803\n#endif\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
     const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); ${was ? 'vec4 q0=uPNJ*vec4(vW,1.), q1=q0+uPNJ*vec4(vMo,0.); oC=vec4(q1.w>.05&&q0.w>.05?(q1.xy/q1.w-q0.xy/q0.w)*.5:vec2(0),0.,1.);' : 'oC=vec4(0);'} }` });
@@ -80,7 +84,7 @@ export class Renderer {
   }
   /** Forward effect drawn over the lit scene. Depth-tests by hand so shaders can also read depth. */
   fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true }) {
-    const pre = blend === 'none' ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: blend === 'add' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
+    if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); this.uses(uniforms); const pre = blend === 'none' ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: blend === 'add' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
     return new THREE.ShaderMaterial({
       name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, depthTest: false, depthWrite: false, transparent: true, side, defines, ...pre,
       vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); vZ=gl_Position.w; }`,
@@ -90,6 +94,22 @@ export class Renderer {
   pass(name, frag, uniforms = {}, defines = {}) {
     (this.vital ||= new Set()).add(name);
     return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, defines, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: FSV, fragmentShader: frag });
+  }
+  /** Hand every shader to the graphics driver at once: it works on several side by side, and the page stays alive while it does. */
+  async ready(tell) {
+    const gl = this.gl, c = gl.getContext(), all = new THREE.Scene(), x = c.getExtension('KHR_parallel_shader_compile'); for (const k in this) if (k[0] === 'p' && this[k]?.isShaderMaterial) all.add(new THREE.Mesh(this.fsMesh.geometry, this[k])); for (const m of this.later || []) all.add(new THREE.Mesh(this.fsMesh.geometry, m));
+    for (const [S, cam] of [[this.scene, this.cam], [this.fxScene, this.cam], ...this.shScenes.map((q, i) => [q, this.cascades[i].cam]), [all, this.fsCam]]) { gl.compile(S, cam); await new Promise(r => setTimeout(r)); }
+    if (!x) return; const P = gl.info.programs, t0 = performance.now(); for (let n = 0; performance.now() - t0 < 25000;) { n = P.filter(p => c.getProgramParameter(p.program, x.COMPLETION_STATUS_KHR)).length; tell?.(n / P.length); if (n >= P.length) break; await new Promise(r => setTimeout(r, 30)); }
+  }
+  /** Draw everything once, the sleeping effects too, so that no power has to wait for its shader the first time it is used. */
+  rehearse() {
+    const was = []; for (const S of [this.scene, this.fxScene, ...this.shScenes]) for (const m of S.children) { const g = m.geometry; if (!g) continue; was.push([m, m.visible, g, g.instanceCount, g.drawRange.count]); m.visible = true; if (g.instanceCount === 0) g.instanceCount = 1; if (g.drawRange.count === 0) g.drawRange.count = 3; }
+    try { this.render(); } finally { for (const [m, v, g, n, d] of was) { m.visible = v; if (n !== undefined) g.instanceCount = n; g.drawRange.count = d; } }
+  }
+  /** One picture from its first command to its last pixel, in milliseconds: ask for a pixel and wait for it. */
+  weigh() {
+    const g = this.gl.getContext(), px = this.dot ||= new Uint8Array(4), wait = () => { this.gl.setRenderTarget(this.black1 ||= this.target(1, 1, { type: THREE.UnsignedByteType })); g.clearBufferfv(g.COLOR, 0, [0, 0, 0, 1]); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); };
+    wait(); const t = performance.now(); this.render(); wait(); return performance.now() - t;
   }
   /** Shaders the graphics chip would not take. Without a full-screen one there is no picture at all. */
   refused() { const c = this.gl.getContext(); if (c.isContextLost()) return ['context lost']; return this.gl.info.programs.filter(p => p.program && !c.getProgramParameter(p.program, c.LINK_STATUS)).map(p => p.name); }
@@ -150,7 +170,7 @@ export class Renderer {
     if (this.view) this.disposeView(this.view); this.view = this.makeView(rw, rh, ow, oh); this.fresh = 2;
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
-  setQuality(name) { this.qname = name; this.q = tier(name); this.dyn = 1; this.buildPasses(); this.buildShadows(); if (this.view) { this.disposeView(this.view); this.view = null; this.ow = 0; } if (this.css) this.resize(...this.css); }
+  setQuality(name) { this.qname = name; this.q = tier(name, this.fine); this.dyn = 1; this.buildPasses(); this.buildShadows(); if (this.view) { this.disposeView(this.view); this.view = null; this.ow = 0; } if (this.css) this.resize(...this.css); }
 
   // ---- full-screen passes ----------------------------------------------------------------------
   buildPasses() {
@@ -394,6 +414,15 @@ export class Renderer {
         vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.2,uSharp)*mix(.3,1.,smoothstep(.03,.2,m4.a)); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.);
         if(uAmt>.01){ vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; } o=vec4(col+(ign(gl_FragCoord.xy)-.5)*.004,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.9 } });
   }
+  uses(uniforms) { (this.sets ||= new Set([this.u])).add(uniforms); }
+  /** A phone's chip paints in tiles. Anything handed over half-way through makes it put the whole picture aside and fetch it
+   *  back, an iPhone's above all, so the tables that changed (bones, brooks, floods) go before a pass begins, never during one. */
+  send() {
+    if (!this.moving || this.frame - this.sentAt > 50) { this.sentAt = this.frame; this.moving = new Set(); for (const S of this.sets) for (const k in S) { const t = S[k]?.value; if (t?.isDataTexture || t?.isDataArrayTexture) this.moving.add(t); } }
+    const sent = this.sent ||= new WeakMap(); for (const t of this.moving) if (t.version > (sent.get(t) || 0)) { this.gl.initTexture(t); sent.set(t, t.version); }
+  }
+  /** Draw a scene into a fresh target. The clearing waits until every buffer has been handed over, or the chip would do it twice. */
+  begin(scene, cam, target) { const gl = this.gl; this.send(); gl.setRenderTarget(target); gl.autoClear = true; gl.autoClearStencil = false; gl.render(scene, cam); gl.autoClear = false; }
   /** Say that what a target holds is not wanted: a phone's chip then neither loads it before drawing nor writes it back after. */
   forget(n = 1) { const g = this.glx ||= this.gl.getContext(), A = this.att ||= [1, 2, 3, 4].map(k => [0, 1, 2, 3].slice(0, k).map(i => g.COLOR_ATTACHMENT0 + i)); g.invalidateFramebuffer(g.FRAMEBUFFER, A[n - 1]); }
   fs(mat, target) { this.fsMesh.material = mat; this.gl.setRenderTarget(target); if (target && !target.scissorTest) this.forget(target.textures.length); this.gl.render(this.fsScene, this.fsCam); }
@@ -428,7 +457,7 @@ export class Renderer {
       lc.position.addScaledVector(r, sx).addScaledVector(u, sy); lc.updateMatrixWorld(); lc.matrixWorldInverse.copy(lc.matrixWorld).invert(); lc.updateProjectionMatrix();
       this.u.uShM.value[i].copy(bias).multiply(lc.projectionMatrix).multiply(lc.matrixWorldInverse); this.u.uShR.value.setComponent(i, tx);
       (c.at ||= V3()).copy(centre); this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.22, 0.36][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
-      this.gl.setRenderTarget(c.rt); this.gl.clear(true, true, false); lc.matrixWorldAutoUpdate = false; this.gl.render(this.shScenes[i], lc); this.forget();
+      lc.matrixWorldAutoUpdate = false; this.begin(this.shScenes[i], lc, c.rt); this.forget();
     });
   }
   /** Could a ball at this place throw a shadow, into the cascade being drawn, that the eye would see? The ball is swept
@@ -463,7 +492,7 @@ export class Renderer {
     u.uCam.value.setFromMatrixPosition(cam.matrixWorld); u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uIVP.value.copy(u.uVP.value).invert(); u.uRes.value.set(w, h); this.frustum.setFromProjectionMatrix(u.uVP.value);
     cam.matrixWorldAutoUpdate = false;
   }
-  geometryPass(v, cam) { this.gl.setRenderTarget(v.g); this.gl.clear(true, true, false); this.gl.render(this.scene, cam); }
+  geometryPass(v, cam) { this.begin(this.scene, cam, v.g); }
   lightingPass(v, giTex, dst) {
     const c = this.pCloud.uniforms, g = this.pCloudR.uniforms, ca = v.cloud[this.frame & 1], [ox, oy] = [[0, 0], [1, 1], [1, 0], [0, 1]][this.frame & 3]; c.tD.value = v.depth; c.uOff.value.set(ox, oy); c.uCS.value.set(ca.width, ca.height); this.fs(this.pCloud, v.cloudQ);
     g.tI.value = v.cloudQ.texture; g.tHist.value = v.cloud[(this.frame + 1) & 1].texture; g.uOff.value.set(ox, oy); g.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; this.fs(this.pCloudR, ca);
@@ -471,9 +500,10 @@ export class Renderer {
     this.fs(this.pLight, dst);
   }
   forwardPass(v, cam, lit) {
-    this.pCopy.uniforms.tI.value = lit.textures[0]; this.fs(this.pCopy, v.scene);
+    let c = this.under; if (!c) { c = this.under = new THREE.Mesh(this.fsMesh.geometry); c.frustumCulled = c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; this.fxScene.add(c); } // the lit picture lies under the effects, in the same pass; being opaque, it is drawn first
+    c.material = this.pCopy; this.pCopy.uniforms.tI.value = lit.textures[0];
     this.u.tScene.value = lit.textures[0]; this.u.tLin.value = lit.textures[1];
-    this.gl.setRenderTarget(v.scene); this.gl.render(this.fxScene, cam);
+    this.send(); this.gl.setRenderTarget(v.scene); this.forget(); this.gl.render(this.fxScene, cam);
   }
   render() {
     this.t0 = performance.now(); const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame; u.uStir.value = this.stir ? 1 : 0; this.stir = false;

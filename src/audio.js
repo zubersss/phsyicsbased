@@ -14,6 +14,9 @@ export class Audio {
     const ir = c.createBuffer(2, c.sampleRate * 2.2, c.sampleRate); for (let k = 0; k < 2; k++) { const q = ir.getChannelData(k); for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / q.length, 3.2); } const cv = c.createConvolver(); cv.buffer = ir; this.wet = c.createGain(); this.wet.gain.value = 0.22; this.wet.connect(cv).connect(this.out);
     this.beds = { wind: this.bed(this.pink, 'bandpass', 380, 0.7), hiss: this.bed(this.white, 'highpass', 4200, 0.3), water: this.bed(this.pink, 'lowpass', 900, 0.4), fire: this.bed(this.pink, 'bandpass', 240, 0.6), rain: this.bed(this.white, 'bandpass', 2600, 0.35), crickets: null, tor: this.bed(this.pink, 'lowpass', 170, 2.4), fall: this.bed(this.pink, 'lowpass', 520, 0.3), hum: this.bed(this.white, 'bandpass', 5200, 9) }; this.pad();
   }
+  /** A call, an alarm or another app stops the sound for good on an iPhone, until a touch asks for it again. */
+  wake() { if (this.c && this.c.state !== 'running') this.c.resume?.()?.catch?.(() => {}); }
+  rest() { if (this.c?.state === 'running') this.c.suspend?.()?.catch?.(() => {}); }
   setVol(x) { this.vol = x; this.sim.store.set('vol', x); if (this.out) this.out.gain.setTargetAtTime(this.sim.paused ? x * 0.35 : x, this.c.currentTime, 0.1); }
   hush(on) { if (this.out) this.out.gain.setTargetAtTime(on ? this.vol * 0.3 : this.vol, this.c.currentTime, 0.2); }
   bed(buf, type, f, q) { const c = this.c, s = c.createBufferSource(), flt = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; flt.type = type; flt.frequency.value = f; flt.Q.value = q; g.gain.value = 0; s.connect(flt).connect(g).connect(this.out); s.start(0, Math.random() * 2); return { s, f: flt, g, set: (vol, fr) => { g.gain.setTargetAtTime(vol, c.currentTime, 0.25); if (fr) flt.frequency.setTargetAtTime(fr, c.currentTime, 0.3); } }; }
