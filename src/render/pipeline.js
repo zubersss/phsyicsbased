@@ -438,9 +438,11 @@ export class Renderer {
     return new Promise(done => { const poll = () => { if (g.clientWaitSync(f, 0, 0) === g.TIMEOUT_EXPIRED) { setTimeout(poll, 6); return; } g.deleteSync(f); g.bindBuffer(g.PIXEL_PACK_BUFFER, b); g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, out); g.bindBuffer(g.PIXEL_PACK_BUFFER, null); g.deleteBuffer(b); done(); }; setTimeout(poll, 6); });
   }
   // ---- frame -----------------------------------------------------------------------------------
+  /** The land itself has changed: the shade of the hills is worked out anew, over the next few pictures. */
+  reshade() { this.lowOld = true; this.leeDir.set(0, 0, 0); this.leeSoon = 6; }
   updateShadows(force) {
     const L = this.u.uKeyDir.value; if (this.lowOld) { this.lowOld = false; this.fs(this.pLow, this.low); }
-    if (this.leeAt === 0 && (force || this.frame % 180 === 0 || this.leeDir.distanceToSquared(L) > 4e-6)) { const e = this.leeDir.distanceTo(L); this.leeN = force || e > 0.05 ? 1 : e > 0.012 ? 4 : 32; this.leeDir.copy(L); this.leeAt = this.leeN; }
+    if (this.leeAt === 0 && (force || this.frame % 180 === 0 || this.leeDir.distanceToSquared(L) > 4e-6)) { const e = this.leeDir.distanceTo(L); this.leeN = this.leeSoon ? 8 : force || e > 0.05 ? 1 : e > 0.012 ? 4 : 32; this.leeSoon = 0; this.leeDir.copy(L); this.leeAt = this.leeN; }
     if (this.leeAt > 0) { const n = 1024 / this.leeN; this.lee.scissor.set(0, --this.leeAt * n, 1024, n); this.pLee.uniforms.uKeyDir.value = this.leeDir; this.fs(this.pLee, this.lee); }
     const up = Math.abs(L.y) > 0.98 ? V3(1, 0, 0) : V3(0, 1, 0), fwd = this.cam.getWorldDirection(V3()); fwd.y *= 0.4;
     const S = this.q.shadow, bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);

@@ -122,7 +122,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   { float beach=bio.y*sh, brook=bio.x*sh; g.m=mix(g.m,vec4(0.,1.-max(beach,brook),brook,beach),sh); g.snow*=1.-sh; }
   g.c=mix(g.c,mud,sh); g.grass*=1.-smoothstep(-.35,-.05,wl); g.gloss=max(g.gloss,smoothstep(-.25,.05,wl)*.7);
   // opened ground: turf, subsoil with stones in it, clay, then the rock the country stands on
-  { vec2 dg=digAt(p.xz); if(dg.y>.02){ float r1=vnoise(p.xz*2.3), ex=smoothstep(.16,.42,dg.y+(t-.5)*.25+(r1-.5)*.3); vec4 q=pebbles(p.xz*2.9+vec2(p.y*.9,p.y*.7)), q2=pebbles(p.xz*5.3+vec2(p.y*2.1,-p.y*1.7)+7.); float y=max(-dg.x,0.)+(vnoise(p.xz*.8+p.y*.3)-.5)*.55+(t-.5)*.3, st1=vnoise(vec2(p.y*2.6+vnoise(p.xz*.6)*1.4,3.)), k1=smoothstep(.15,.6,y), k2=smoothstep(1.6,3.1,y+st1*.7), k3=smoothstep(4.,6.2,y);
+  { vec2 dg=digAt(p.xz); if(dg.y>.02){ float r1=vnoise(p.xz*2.3), ex=smoothstep(.16,.42,dg.y+(t-.5)*.25+(r1-.5)*.3); vec4 q=pebbles(p.xz*2.9+vec2(p.y*.9,p.y*.7)), q2=pebbles(p.xz*5.3+vec2(p.y*2.1,-p.y*1.7)+7.); float y=max(max(-dg.x,0.),9.*smoothstep(1.1,1.8,dg.y))+(vnoise(p.xz*.8+p.y*.3)-.5)*.55+(t-.5)*.3, st1=vnoise(vec2(p.y*2.6+vnoise(p.xz*.6)*1.4,3.)), k1=smoothstep(.15,.6,y), k2=smoothstep(1.6,3.1,y+st1*.7), k3=smoothstep(4.,6.2,y);
     vec3 af=mix(mix(S(44.,31.,25.),S(92.,66.,46.),t),mix(S(112.,72.,46.),S(178.,124.,80.),t),k1); af=mix(af,mix(S(150.,92.,58.),S(206.,152.,104.),st1),k2); af=mix(af,mix(S(82.,76.,80.),S(160.,150.,144.),t),k3);
     vec3 ae=mix(mix(S(142.,72.,40.),S(196.,112.,66.),t),mix(S(196.,112.,72.),S(236.,176.,122.),st1),k1); ae=mix(ae,mix(S(120.,56.,46.),S(186.,98.,72.),st1),k2);
     vec3 am=mix(mix(S(28.,26.,20.),S(66.,54.,36.),t),mix(S(78.,58.,38.),S(140.,108.,70.),t),k1); am=mix(am,mix(S(112.,96.,74.),S(168.,150.,118.),st1),k2);

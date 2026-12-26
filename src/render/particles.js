@@ -50,7 +50,7 @@ export class Particles {
         else if(ty==1){ c=vec4(mix(S(255.,190.,80.),S(255.,60.,10.),n)*(9.*(1.-n)+1.)*(.6+.4*sin(uTime*20.+m.w*80.)),0.); s*=out1; st=.03; }
         else if(ty==2){ s*=.5+n*2.6; c=vec4(mix(vec3(.10,.09,.09),vec3(.34,.33,.36),hu),.34*inn*(1.-n)); }
         else if(ty==3){ c=vec4(mix(vec3(2.,1.8,1.4),vec3(3.,.7,.1),n)*5.*(1.-n),0.); st=.045; }
-        else if(ty==4){ s*=.6+n*2.; c=vec4(mix(mix(S(170.,140.,110.),S(226.,150.,100.),hu),S(230.,238.,250.),step(.9,hu)),.30*inn*(1.-n)); }
+        else if(ty==4){ float dn=step(1.,hu); hu-=dn; s*=mix(.6+n*2.,.55+1.5*sqrt(n),dn); c=vec4(mix(mix(mix(S(170.,140.,110.),S(186.,172.,150.),dn),S(226.,150.,100.),hu),S(230.,238.,250.),step(.9,hu)),mix(.30,.85*smoothstep(1.,.35,n),dn)*inn*(1.-n)); } // a hue above one: the thick dust of something huge
         else if(ty==5){ c=vec4(.8,.95,1.,.75*(1.-n)); st=.03; }
         else if(ty==6){ c=vec4(.95,.98,1.,.9*out1); }
         else if(ty==7){ c=vec4(vec3(.55,1.,.82)*(.5+hu*.7),.10)*inn*out1*.55; st=.075; }

@@ -30,6 +30,15 @@ export class Terrain {
     const gx = clamp((x + EDGE) / CELL, 0, N - 1.001), gz = clamp((z + EDGE) / CELL, 0, N - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, i = iz * N + ix, h = this.h;
     const y = lerp(lerp(h[i], h[i + 1], fx), lerp(h[i + N], h[i + N + 1], fx), fz); return this.earth?.any ? y + this.earth.at(x, z) : y;
   }
+  /** Give stored points of the land new heights, for good: the picture, its slopes and the shade that hills throw all follow. */
+  reshape(K, H, R, mesh) {
+    const h = this.h, U = this.uniforms, A = U.tHeight.value, B = U.tNormal.value, a = A.image.data, nm = B.image.data, gl = R.gl.getContext(), st = R.gl.state, own = t => R.gl.properties.get(t).__webglTexture; let x0 = N, x1 = 0, z0 = N, z1 = 0;
+    for (let q = 0; q < K.length; q++) { const k = K[q], u = clamp(Math.round((H[q] + 50) * 100), 0, 65535), x = k % N, z = k / N | 0; a[k * 2] = u; h[k] = u * 0.01 - 50; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } if (x1 < x0) return;
+    x0 = Math.max(1, x0 - 1); z0 = Math.max(1, z0 - 1); x1 = Math.min(M - 1, x1 + 1); z1 = Math.min(M - 1, z1 + 1); const w = x1 - x0 + 1, l = z1 - z0 + 1, p = new Uint16Array(w * l * 2), q = new Uint8Array(w * l * 2);
+    for (let z = z0, o = 0; z <= z1; z++) for (let x = x0, i = z * N + x0; x <= x1; x++, i++, o += 2) { const dx = h[i - 1] - h[i + 1], dz = h[i - N] - h[i + N], r = 127.5 / Math.sqrt(dx * dx + dz * dz + 4 * CELL * CELL); q[o] = nm[i * 2] = dx * r + 127.5; q[o + 1] = nm[i * 2 + 1] = dz * r + 127.5; p[o] = a[i * 2]; p[o + 1] = a[i * 2 + 1]; }
+    st.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); st.bindTexture(gl.TEXTURE_2D, own(A)); gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, w, l, gl.RG_INTEGER, gl.UNSIGNED_SHORT, p); st.bindTexture(gl.TEXTURE_2D, own(B)); gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, z0, w, l, gl.RG, gl.UNSIGNED_BYTE, q); gl.generateMipmap(gl.TEXTURE_2D); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    mesh?.resized(x0, z0, x1, z1); R.reshade?.();
+  }
   /** How far the ground as it is drawn close by stands above the flat facets it is stored as: the same curve as roundAt in the shaders. */
   round(x, z) {
     const gx = clamp((x + EDGE) / CELL, 2, N - 4), gz = clamp((z + EDGE) / CELL, 2, N - 4), ix = gx | 0, iz = gz | 0, f = gx - ix, g = gz - iz, X = [f * (-0.5 + f * (1 - 0.5 * f)), 1 + f * f * (1.5 * f - 2.5), f * (0.5 + f * (2 - 1.5 * f)), f * f * (0.5 * f - 0.5)], Y = [g * (-0.5 + g * (1 - 0.5 * g)), 1 + g * g * (1.5 * g - 2.5), g * (0.5 + g * (2 - 1.5 * g)), g * g * (0.5 * g - 0.5)]; let s = 0, l = 0;
@@ -145,6 +154,12 @@ export class TerrainMesh {
       const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
     this.lods.forEach(g => R.add(g, surf, { shadow: false, order: 9 })); // the dearest shader of all goes last, so whatever grass and trees hide is never worked out
     this.sh.forEach((g, c) => { if (c % 3 < 2) R.add(g, surf, { main: false, cascades: [c % 3] }); }); // the farthest map leaves the hills to R.lee
+  }
+  /** The stored land has changed between these points: how low and how high does each square reach now? */
+  resized(x0, z0, x1, z1) {
+    const h = this.T.h, C = BASE / CELL, L = this.levels, X0 = Math.floor(x0 / C), Z0 = Math.floor(z0 / C), X1 = Math.min(TW - 1, Math.floor(x1 / C)), Z1 = Math.min(TW - 1, Math.floor(z1 / C));
+    for (let z = Z0; z <= Z1; z++) for (let x = X0; x <= X1; x++) { let l = 1e9, m = -1e9; for (let j = 0; j <= C; j += 2) for (let i = 0; i <= C; i += 2) { const y = h[(z * C + j) * N + x * C + i]; if (y < l) l = y; if (y > m) m = y; } this.lo[z * TW + x] = l - 3; this.hi[z * TW + x] = m + 2; const o = ((z + R0) * RW + x + R0) * 2; L[0][o] = l - 3; L[0][o + 1] = m + 2; }
+    for (let k = 1; k < 4; k++) { const w = RW >> k, W = w * 2, b = L[k - 1], a = L[k]; for (let z = (Z0 + R0) >> k; z <= (Z1 + R0) >> k; z++) for (let x = (X0 + R0) >> k; x <= (X1 + R0) >> k; x++) { let p = 1e9, q = -1e9; for (const i of [0, 1, W, W + 1]) { const o = ((z * 2) * W + x * 2 + i) * 2; p = Math.min(p, b[o]); q = Math.max(q, b[o + 1]); } a[(z * w + x) * 2] = p; a[(z * w + x) * 2 + 1] = q; } }
   }
   /** A 25 m square was opened down to `lo` metres: draw its tile finer from now on. */
   dug(x, z, lo) { const k = (z >> 1) * TW + (x >> 1), t = this.open.get(k) || [0, 0]; t[0] = Math.min(t[0], lo); t[1] = 6; this.open.set(k, t); }

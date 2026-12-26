@@ -8,13 +8,14 @@ import { PT } from '../render/particles.js';
 import { WORLD, N } from './terrain.js';
 import { ST } from './stage.js';
 
-export const EN = 2048, EC = WORLD / EN;
+/** How bare the ground is goes from 0 to 250 in the map; this stands for the bare stone in the face of a cut. */
+export const EN = 2048, EC = WORLD / EN, STONE = 255;
 const T = 64, TN = EN / T, SIZE = WORLD / TN, DEEP = -17, half = THREE.DataUtils.toHalfFloat, UP = V3(0, 1, 0);
 const OFF = [1, -1, EN, -EN, EN + 1, EN - 1, 1 - EN, -1 - EN], DIST = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(d => d * EC);
 export class Earth {
   constructor(sim) {
     this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.built = new Map(); this.jobs = []; this.kept = new Map(); this.scars = []; this.firm = []; this.acc = 0;
-    const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); this.rt.texture.wrapS = this.rt.texture.wrapT = THREE.RepeatWrapping; U.tDig.value = this.rt.texture;
+    const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); this.rt.texture.wrapS = this.rt.texture.wrapT = THREE.RepeatWrapping; R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); U.tDig.value = this.rt.texture;
     this.buf = new Uint16Array(T * T * 2); 
     sim.terrain.earth = this; sim.phys.earth = this;
   }
@@ -23,7 +24,7 @@ export class Earth {
   /** How far the ground has moved at a place, in metres. */
   at(x, z) { const gx = (x - ST.x0) / EC - 0.5, gz = (z - ST.z0) / EC - 0.5, ix = Math.floor(gx), iz = Math.floor(gz); if (ix < 0 || iz < 0 || ix > EN - 2 || iz > EN - 2 || !this.used[(iz >> 6) * TN + (ix >> 6)]) return 0; const fx = gx - ix, fz = gz - iz, i = iz * EN + ix, d = this.d; return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fz) + (d[i + EN] * (1 - fx) + d[i + EN + 1] * fx) * fz; }
   /** How bare it is, 0 grown over to 1 freshly opened. */
-  bare(x, z) { const ix = (x - ST.x0) / EC | 0, iz = (z - ST.z0) / EC | 0; return ix < 0 || iz < 0 || ix >= EN || iz >= EN ? 0 : this.f[iz * EN + ix] / 255; }
+  bare(x, z) { const ix = (x - ST.x0) / EC | 0, iz = (z - ST.z0) / EC | 0; return ix < 0 || iz < 0 || ix >= EN || iz >= EN ? 0 : Math.min(1, this.f[iz * EN + ix] / 250); }
 
   // --- opening it ---------------------------------------------------------------------------------
   /** Visit the fine cells within R of the line a-b, between t0 and t1 of its length: fn(cell, t, s) with s the distance to the side. */
@@ -38,7 +39,7 @@ export class Earth {
   /** Change a set of cells at once: put(cell, metres, bareness). Everything is undone when time runs back past it. */
   open(run, wake = 14) {
     const rec = [], { d, f, mark, used, up, list } = this; run((i, dd, bare) => {
-      if (!dd && !(bare > 0)) return; rec.push(i, d[i], f[i]); d[i] = clamp(d[i] + dd, DEEP, 9); if (bare > 0) f[i] = Math.max(f[i], Math.min(255, bare * 255)); const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); used[t] = 1; up.add(t); if (dd && wake) { if (!mark[i]) list.push(i); mark[i] = wake; }
+      if (!dd && !(bare > 0)) return; rec.push(i, d[i], f[i]); d[i] = clamp(d[i] + dd, DEEP, 9); if (bare > 0) f[i] = Math.max(f[i], Math.min(250, bare * 250)); const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); used[t] = 1; up.add(t); if (dd && wake) { if (!mark[i]) list.push(i); mark[i] = wake; }
     });
     if (!rec.length) return 0; this.any = true; this.R.u.uDug.value = 1; const r = Float32Array.from(rec), ox = ST.ox, oz = ST.oz; this.sim.phys.log(() => { for (let k = r.length - 3; k >= 0; k -= 3) this.past(r[k], ox, oz, (d, f, i) => { d[i] = r[k + 1]; f[i] = r[k + 2]; }); }); return rec.length / 3;
   }
@@ -101,11 +102,11 @@ export class Earth {
   slide(rew) {
     const { d, f, mark, list } = this, S = this.sim, cap = S.mobile ? 7000 : 16000; if (!list.length || rew) return; const next = [], mv = [], { firm } = this; let shown = 0, sum = 0, mx = 0, mz = 0, start = list.length > cap ? (this.off = ((this.off || 0) + cap) % list.length) : 0, n = Math.min(cap, list.length);
     for (let q = 0; q < list.length; q++) {
-      const i = list[(q + start) % list.length]; if (q >= n) { next.push(i); continue; } const life = mark[i]; if (rand() < 0.45) { next.push(i); continue; }
+      const i = list[(q + start) % list.length]; if (q >= n) { next.push(i); continue; } const life = mark[i]; if (f[i] === STONE) { mark[i] = 0; continue; } if (rand() < 0.45) { next.push(i); continue; }
       const x = ((i & (EN - 1)) + 0.5) * EC + ST.x0, z = ((i >> 11) + 0.5) * EC + ST.z0; if (firm.length && firm.some(g => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && g.in(x, z, -1.3))) { next.push(i); continue; } const B = this.base(i), h = B + d[i], hold = this.hold(x, z); let best = 0, to = -1; for (let k = 0; k < 8; k++) { const j = i + OFF[k]; if (j < 0 || j >= EN * EN) continue; const b = this.base(j), ex = h - b - d[j] - Math.max(hold * DIST[k], B - b + 0.03); if (ex > best * 1.0001) { best = ex; to = j; } }
       if (best > 0.05) {
         // walls stand for a moment, then a bite of them goes
-        const m = Math.min(best * 0.5, 0.12 + best * 0.3); mv.push(i, to, m, f[i], f[to]); d[i] -= m; d[to] += m; f[i] = Math.max(f[i], Math.min(255, f[i] + m * 420)); f[to] = Math.max(f[to], Math.min(255, 90 + m * 500)); this.touch(i); this.touch(to); this.used[((to >> 11) >> 6) * TN + ((to & (EN - 1)) >> 6)] = 1; sum += m; mx += x * m; mz += z * m;
+        const m = Math.min(best * 0.5, 0.12 + best * 0.3); mv.push(i, to, m, f[i], f[to]); d[i] -= m; d[to] += m; f[i] = Math.max(f[i], Math.min(250, f[i] + m * 420)); f[to] = Math.max(f[to], Math.min(250, 90 + m * 500)); this.touch(i); this.touch(to); this.used[((to >> 11) >> 6) * TN + ((to & (EN - 1)) >> 6)] = 1; sum += m; mx += x * m; mz += z * m;
         if (mark[to] < 12) { if (!mark[to]) next.push(to); mark[to] = 12; } for (let k = 0; k < 4; k++) { const j = i + OFF[k]; if (!mark[j]) { mark[j] = 6; next.push(j); } } mark[i] = 14; next.push(i);
         if (shown < 5 && m > 0.1 && rand() < 0.03) { shown++; const p = V3(x, h, z); S.fx.emit(PT.DUST, p, V3((rand() - 0.5) * 1.4, 0.7 + rand() * 0.8, (rand() - 0.5) * 1.4), 1.6 + rand(), 0.5 + rand() * 0.6); if (rand() < 0.4) { const j = to, q = V3(((j & (EN - 1)) + 0.5) * EC + ST.x0 - x, 0, ((j >> 11) + 0.5) * EC + ST.z0 - z).normalize(); S.fx.emit(PT.CHIP, p, q.multiplyScalar(1.6 + rand() * 2).setY(0.6), 1.4, 0.05 + rand() * 0.08, 0.9); } }
       } else if (life > 5) { mark[i] = life - 5; next.push(i); } else mark[i] = 0; // it holds; if a neighbour goes it will be asked again
@@ -116,7 +117,7 @@ export class Earth {
   /** Far behind you, or in a time-lapse, the land closes again. */
   heal(dt) {
     const S = this.sim, t = S.clock.t; for (let k = this.scars.length - 1; k >= 0; k--) { const s = this.scars[k]; if (S.clock.rate < 0) { if (t < s.t) this.scars.splice(k, 1); s.on = false; continue; } if (t < s.at || S.clock.rate < 3 && !s.on && Math.hypot(s.x - S.focus.x, s.z - S.focus.z) < s.r + 95 || !S.stage.has(s.x, s.z, s.r + 2)) continue;
-      if (!s.on) { s.on = true; s.cells = []; this.strip(s.x - s.r, s.z, s.x + s.r, s.z, s.r, 0, 1, i => { if (this.d[i] || this.f[i]) s.cells.push(i); }); this.open(put => { for (const i of s.cells) put(i, 0, 1e-6); }, 0); s.tt = 0; }
+      if (!s.on) { s.on = true; s.cells = []; this.strip(s.x - s.r, s.z, s.x + s.r, s.z, s.r, 0, 1, i => { if ((this.d[i] || this.f[i]) && this.f[i] !== STONE) s.cells.push(i); }); this.open(put => { for (const i of s.cells) put(i, 0, 1e-6); }, 0); s.tt = 0; }
       if ((s.tt -= dt) > 0) continue; s.tt = 0.25; let left = 0; for (const i of s.cells) { const v = this.d[i] *= 0.9; if (Math.abs(v) < 0.02) this.d[i] = 0; else left++; this.f[i] = Math.max(0, this.f[i] - 12); if (this.f[i]) left++; this.touch(i); } if (!left) this.scars.splice(k, 1); }
   }
   /** Remember a place to be healed later. */
@@ -131,7 +132,7 @@ export class Earth {
     // Straight to the texture: the renderer's own copy first asks the driver five questions, and on a phone every answer is a wait for the graphics chip.
     const g = this.R.gl, gl = g.getContext(), { d, f, buf } = this; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const t of this.up) {
-      if (!n--) break; this.up.delete(t); const x0 = (t % TN) * T, z0 = (t / TN | 0) * T; let lo = 0; for (let z = 0, o = 0; z < T; z++) { let i = (z0 + z) * EN + x0; for (let x = 0; x < T; x++, i++, o += 2) { buf[o] = d[i] ? half(d[i]) : 0; buf[o + 1] = f[i] ? half(f[i] / 255) : 0; if (d[i] < lo) lo = d[i]; } }
+      if (!n--) break; this.up.delete(t); const x0 = (t % TN) * T, z0 = (t / TN | 0) * T; let lo = 0; for (let z = 0, o = 0; z < T; z++) { let i = (z0 + z) * EN + x0; for (let x = 0; x < T; x++, i++, o += 2) { buf[o] = d[i] ? half(d[i]) : 0; buf[o + 1] = f[i] ? half(f[i] === STONE ? 2 : f[i] / 250) : 0; if (d[i] < lo) lo = d[i]; } }
       const wx = t % TN + ST.ox, wz = (t / TN | 0) + ST.oz; gl.texSubImage2D(gl.TEXTURE_2D, 0, ((wx + 18) & 31) * T, ((wz + 18) & 31) * T, T, T, gl.RG, gl.HALF_FLOAT, buf); if (!this.used[t]) continue; this.sim.tmesh?.dug(wx, wz, lo); if (!this.col.has(t)) this.col.set(t, (this.built.get(t) ?? -9) + (this.sim.mobile ? 0.5 : 0.3));
     }
     // The solver gets the new shape a few times a second, at half the detail: things lie on it just as well, and four times fewer triangles have to be tried.

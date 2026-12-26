@@ -70,7 +70,7 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 - `src/render`: a custom deferred WebGL 2 renderer on [three.js](https://threejs.org), physically based: GGX materials, light from the real sky, global illumination baked in Blender plus traced bounce light, cascaded soft shadows, volumetric fog and clouds, filmic exposure, and temporal upscaling so that a phone can carry it. The oil-paint filter of the first version is still in the settings.
 - `src/world`: terrain, weather, plants, the village, and everything that breaks. `earth.js` lets the ground be dug and slide, `flood.js` runs shallow water over it.
 - The whole land is held as one height field, and trees beyond a few hundred metres are drawn as pictures of themselves (`far.js`). The costly parts, digging, water, snow, fire, grass and collision, live on a stage of 800 metres that travels with you (`stage.js`). What you change stays changed when you leave and come back.
-- `blade.js` cuts meshes and their solids along a plane, `woods.js` decides how each kind of tree gives way, `heft.js` lets weight show, and `src/player/weave.js` is where the powers meet.
+- `blade.js` cuts meshes and their solids along a plane, `peaks.js` takes whole hills down and moves so much stone, `woods.js` decides how each kind of tree gives way, `heft.js` lets weight show, and `src/player/weave.js` is where the powers meet.
 - `veil.js` knows what the hills hide, so that it is never drawn.
 - `src/life`: the food web, the villagers' days, and their animation rigs.
 - `src/player`: the magus, the robe (a cloth simulation) and the tools.
@@ -86,7 +86,7 @@ npm i --no-save playwright && npx playwright install chromium
 npm test
 ```
 
-This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. Two more pages try the powers on each other, and cuts, weight and hundreds of slices in a row. `npm test -- valley`, `wide`, `meet` or `heft` runs one of them. All also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
+This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. Three more pages try the powers on each other; cuts, weight and hundreds of slices in a row; and pillars of rock cut down, cut again and wound back. `npm test -- valley`, `wide`, `meet`, `heft` or `peaks` runs one of them. All also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
 
 ## Credits
 

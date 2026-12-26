@@ -9,7 +9,9 @@ import { F } from '../physics/fields.js';
 import { PT } from '../render/particles.js';
 import { M } from './props.js';
 import { ST } from './stage.js';
+import { CELL, EDGE, N } from './terrain.js';
 import { TILES, TILE_SIZE } from './earth.js';
+import { Peaks, GIANT } from './peaks.js';
 
 const C = RAPIER.ColliderDesc, S3 = RAPIER.ShapeType, UP = V3(0, 1, 0), ONE = V3(1, 1, 1), ID = new THREE.Quaternion(), _v = V3(), _w = V3(), _q = new THREE.Quaternion();
 /** Sine of the lean below which a cut counts as level, and height of the normal below which it counts as upright. */
@@ -62,7 +64,7 @@ function part(src, n, d, up, low, rim) {
   for (const l of outer) {
     // faces that overlap, a beam in a wall, are laid a hair apart, the smaller one on top
     const lift = 0.0004 + 0.0022 / (1 + l.area * 4), v = ex.subarray(l.i * ew, l.i * ew + ew), all = [...l.p3, ...l.holes.flatMap(h => h.p3)], flat = [...l.p2, ...l.holes.flatMap(h => h.p2)]; let col, mt = 0; if (kind === 'prop') { const f = FACE[Math.round(v[3])] || FACE[0]; mt = f[2]; col = [0, 1, 2].map(k => (f[0] ? lerp(v[k], f[0][k], f[1]) : v[k])); }
-    const corner = (S, x, y, z, s, p, k = 1) => { const o = S.add(x, y, z), a = S.a; a[o + 3] = n.x * s; a[o + 4] = n.y * s; a[o + 5] = n.z * s; if (kind === 'prop') { a[o + 6] = col[0] * k; a[o + 7] = col[1] * k; a[o + 8] = col[2] * k; a[o + 9] = mt; a[o + 10] = p.x; a[o + 11] = p.y; } else if (kind === 'clod') { _v.set(x, y, z); if (src.back) _v.applyMatrix4(src.back); a[o + 6] = _v.x; a[o + 7] = _v.y; a[o + 8] = _v.z; a[o + 9] = 1.4; } return o; };
+    const corner = (S, x, y, z, s, p, k = 1) => { const o = S.add(x, y, z), a = S.a; a[o + 3] = n.x * s; a[o + 4] = n.y * s; a[o + 5] = n.z * s; if (kind === 'prop') { a[o + 6] = col[0] * k; a[o + 7] = col[1] * k; a[o + 8] = col[2] * k; a[o + 9] = mt; a[o + 10] = p.x; a[o + 11] = p.y; } else if (kind === 'clod') { _v.set(x, y, z); if (src.back) _v.applyMatrix4(src.back); a[o + 6] = _v.x; a[o + 7] = _v.y; a[o + 8] = _v.z; a[o + 9] = src.b?.giant ? 9 : 1.4; } return o; };
     const mid = l.p2.reduce((q, p) => q.add(p), new THREE.Vector2()).multiplyScalar(1 / l.p2.length), wide = src.hollow && l.area > 5 && !l.holes.length ? Math.sqrt(l.area / Math.PI) : 0;
     if (wide) { // a tower has rooms in it, not solid stone: a ring of wall, and inside it a floor below or a ceiling above
       const k = 1 - 0.34 / wide, inn = l.p3.map((p, i) => { const q = l.p2[i], x = mid.x + (q.x - mid.x) * k - q.x, y = mid.y + (q.y - mid.y) * k - q.y; return [p[0] + ux.x * x + uy.x * y, p[1] + ux.y * x + uy.y * y, p[2] + ux.z * x + uy.z * y]; }), n3 = l.p3.length, c3 = inn.reduce((q, p) => q.add(_w.set(...p)), V3()).multiplyScalar(1 / n3);
@@ -117,12 +119,12 @@ class Seam {
 // === THE BLADE ======================================================================================
 export class Blade {
   constructor(sim) {
-    this.sim = sim; this.R = sim.R; this.cuts = []; this.blocks = []; this.slides = []; this.seam = new Seam(sim.R); this.max = sim.mobile ? 70 : 170;
+    this.sim = sim; this.R = sim.R; this.cuts = []; this.blocks = []; this.slides = []; this.seam = new Seam(sim.R); this.max = sim.mobile ? 70 : 170; this.peaks = new Peaks(this, Soup);
     // Ground cut out in one piece looks as it did where it grew: every point remembers where it came from and how deep it lay.
     this.clod = sim.R.surface({ name: 'clod', attrs: 'in vec4 aO; in vec4 iA,iB,iC,iT;', vary: 'V vec4 vO; V vec3 vNo;', uni: '#define digAt(q) vec2(-vO.w,smoothstep(.02,.14,vO.w))\n', was: 'drift',
       vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vNo=normal; vO=aO;',
       frag: /* glsl */`
-        vec4 land=vec4(landLow(vO.xz),nearAt(vO.xz)); float top=smoothstep(.1,.02,vO.w); vec3 n=normalize(mix(normalize(vNo),norAt(vO.xz),top)); vec4 bi=bioAt(vO.xz); float dist=distance(vW,uCam);
+        vec4 land=vec4(landLow(vO.xz),nearAt(vO.xz)); float top=smoothstep(.1,.02,vO.w); vec3 n=normalize(vNo); vec4 bi=bioAt(vO.xz); float dist=distance(vW,uCam);
         Ground g=groundAt(vO.xyz,n,land,bi,vec4(0),.35+.65*smoothstep(200.,15.,dist)); N=normalize(N);
         // the same materials that lie on the ground, in the same places; below, the plain earth of the cut
         vec2 uv=vO.xz*.5, dx=dFdx(uv), dy=dFdy(uv); Mt m;
@@ -138,7 +140,7 @@ export class Blade {
     const { phys } = this.sim, c = S.lo.clone().add(S.hi).multiplyScalar(0.5), g = S.geom(c), cols = []; let vol = 0; for (const s of solids) { const k = shell(s.pts, c); if (!k) continue; cols.push(k.setDensity(s.density).setFriction(0.8).setRestitution(0.02)); } if (!cols.length) { const h = V3().subVectors(S.hi, S.lo).multiplyScalar(0.5); cols.push(C.cuboid(Math.max(0.03, h.x * 0.8), Math.max(0.03, h.y * 0.8), Math.max(0.03, h.z * 0.8)).setDensity(200)); }
     const surf = S.kind === 'rock' ? this.sim.destroy.rockSurf : S.kind === 'clod' ? this.clod : this.sim.props.surf, batch = new PropBatch(this.R, g, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(c.x, c.y, c.z).setLinearDamping(0.03).setAngularDamping(0.35), size = V3().subVectors(S.hi, S.lo);
     const b = phys.add(rb, cols, { name: 'block', kind: 'block', geom: g, surf: S.kind, batch, strength: 60, area: clamp(size.x * size.y + size.z * size.y, 0.05, 60) * 0.35, L: Math.max(size.x, size.y, size.z), clean: this.sim.clock.t + 9, ...o, onRemove: () => { batch.mesh.remove(); g.dispose(); batch.g.dispose(); const i = this.blocks.indexOf(b); if (i >= 0) this.blocks.splice(i, 1); } }); for (const k of b.cols) vol += k.volume?.() || 0; b.vol = o.vol || clamp(vol, 0.002, 4000); b.deep = size.y * 0.45; this.blocks.push(b);
-    if (this.live > this.max) { let old = null; for (const q of this.blocks) if (q !== b && q.enabled && !q.fixed && !q.held && (!q.house || q.vol < 0.4) && q.kind !== 'hill' && q.rb.isSleeping() && (!old || q.vol < old.vol)) old = q; if (old) phys.remove(old); } return b; // the smallest one at rest goes
+    if (this.live > this.max) { let old = null; for (const q of this.blocks) if (q !== b && q.enabled && !q.fixed && !q.held && (!q.house || q.vol < 0.4) && q.kind !== 'hill' && !q.giant && q.rb.isSleeping() && (!old || q.vol < old.vol)) old = q; if (old) phys.remove(old); } return b; // the smallest one at rest goes
   }
   /** How many pieces lie about right now; what they were cut from still exists, for winding back. */
   get live() { let n = 0; for (const b of this.blocks) if (b.enabled) n++; return n; }
@@ -156,11 +158,11 @@ export class Blade {
     const solids = (b, both) => { for (const c of b.cols) { const den = c.density(), pts = corners(c, b.p, b.q), [a, z] = both ? split(pts, n, d) : [pts, []]; if (a.length > 3) sU.push({ pts: a, density: den }); if (z.length > 3) sL.push({ pts: z, density: den }); } };
     for (const b of across) { const q = this.source(b); if (!b.geom.boundingBox) b.geom.computeBoundingBox(); q.foot = b.p.y + b.geom.boundingBox.min.y; q.head = b.p.y + b.geom.boundingBox.max.y; hit += part(q, n, d, up, low, rim); solids(b, true); } if (!hit || !up.n || !low.n) return 0;
     // does the upper part stand on ground of its own? Then it stays where it is, cut or not.
-    let rooted = false; const lean = Math.hypot(n.x, n.z); if (fixed) { if (n.y < STEEP) rooted = true; else { const h = V3(n.x, 0, n.z).normalize(); let f = 1e9, g = -1e9, c = 0, k = 0; const see = (x, y, z) => { const s = x * h.x + z * h.z; c += s; k++; if (y < Math.max(f0, T.height(x, z)) + 0.35) { f = Math.min(f, s); g = Math.max(g, s); } }; for (let i = 0; i < up.n; i += 7) see(up.a[i * up.w], up.a[i * up.w + 1], up.a[i * up.w + 2]); for (const b of above) see(b.p.x, b.p.y, b.p.z); rooted = g > f && c / k > f + (g - f) * 0.05 && c / k < g; } }
+    let rooted = false; const giant = list.length === 1 && list[0].giant, lean = Math.hypot(n.x, n.z); if (fixed && !giant) { if (n.y < STEEP) rooted = true; else { const h = V3(n.x, 0, n.z).normalize(); let f = 1e9, g = -1e9, c = 0, k = 0; const see = (x, y, z) => { const s = x * h.x + z * h.z; c += s; k++; if (y < Math.max(f0, T.height(x, z)) + 0.35) { f = Math.min(f, s); g = Math.max(g, s); } }; for (let i = 0; i < up.n; i += 7) see(up.a[i * up.w], up.a[i * up.w + 1], up.a[i * up.w + 2]); for (const b of above) see(b.p.x, b.p.y, b.p.z); rooted = g > f && c / k > f + (g - f) * 0.05 && c / k < g; } }
     const took = rooted ? across : across.concat(above); for (const x of list[0].house?.parts || list[0].parts || []) { const s = x.cut ? -1 : this.side(x, n, d); if (!s || s > 0 && !rooted) extra.push(x); } if (!rooted) { const none = new Soup(kind); for (const b of above) { part(this.source(b), n, -1e6, up, none, null); solids(b, false); } } for (const x of extra) part(x, n, d, up, low, rim);
     const src = list[0], hs = src.house, o = { house: hs, of: src.of, hollow: src.hollow, flammable: src.flammable, metal: src.metal, stone: src.stone, burn: Math.max(...took.map(b => b.burn)), tint: src.tint, home: kind === 'clod' ? src.home : undefined }, v = src.v.clone(), made = [this.raise(low, sL, { ...o, fixed, strength: Math.min(...took.map(b => b.strength || 60), 400) }), this.raise(up, sU, { ...o, fixed: rooted, strength: Math.min(...took.map(b => b.strength || 60), 400) })];
-    if (kind === 'clod') for (const m of made) m.home = m.m.clone().premultiply(src.home.clone().multiply(src.m.clone().invert())); const cut = this.keep({ made, took, p: made[1].p.clone(), root: took.map(b => b.cutBy).find(Boolean)?.root, extra, stays: took.some(b => b.keep || b.wall || b.cutBy?.root.stays), house: hs, of: hs || src.of, split: rooted });
-    for (const m of made) { m.cutBy = cut; if (hs) hs.pieces.push(m); if (!fixed) m.setVel(v); } this.seam.rim(rim, 0, 1.7); if (!rooted) this.slip(made[1], n, wait); if (!fixed && v.lengthSq() < 0.04) { made[0].rb.sleep(); } if (hs) S.note('halfhouse'); return 1 + (took.length > 4 ? 3 : 0);
+    if (kind === 'clod') for (const m of made) m.home = m.m.clone().premultiply(src.home.clone().multiply(src.m.clone().invert())); const heavy = giant && this.peaks.halve(src, made, n, d); const cut = this.keep({ made, took, back: heavy || undefined, p: made[1].p.clone(), root: took.map(b => b.cutBy).find(Boolean)?.root, extra, stays: took.some(b => b.keep || b.wall || b.cutBy?.root.stays), house: hs, of: hs || src.of, split: rooted });
+    for (const m of made) { m.cutBy = cut; if (hs) hs.pieces.push(m); if (!fixed && !m.giant) m.setVel(v); } this.seam.rim(rim, 0, 1.7); if (made[1].giant) this.peaks.go(made[1], n, d, wait); else if (!rooted) this.slip(made[1], n, wait); if (!fixed && v.lengthSq() < 0.04 && !made[0].giant) { made[0].rb.sleep(); } if (hs) S.note('halfhouse'); return 1 + (took.length > 4 ? 3 : 0);
   }
   /** Put a cut on record, take what was cut out of the world, and know how to put it back. */
   keep(c) {
@@ -171,20 +173,23 @@ export class Blade {
   heal(root) { for (const c of [...this.cuts].reverse()) if (c.root === root) this.undo(c); }
   /** What people had built is whole again when nobody has been near it for some minutes. */
   mend() {
-    const S = this.sim, t = S.clock.t, roots = []; for (const c of this.cuts) if (c.root === c && c.stays && t > c.t + (c.hill ? 450 : 260) && (S.clock.rate > 3 || Math.hypot(c.p.x - S.focus.x, c.p.z - S.focus.z) > 90)) roots.push(c); for (const c of roots) { this.heal(c); S.fx.burst(PT.CHRONO, c.p, 14, { r: 2, speed: 1, up: 1, life: 1.4, size: 0.05 }); }
+    const S = this.sim, t = S.clock.t, roots = []; for (const c of this.cuts) if (c.root === c && c.stays && t > c.t + (c.hill ? 450 : 260) && (S.clock.rate > 3 || Math.hypot(c.p.x - S.focus.x, c.p.z - S.focus.z) > (c.peak ? 420 : 90))) roots.push(c); for (const c of roots) { this.heal(c); S.fx.burst(PT.CHRONO, c.p, 14, { r: 2, speed: 1, up: 1, life: 1.4, size: 0.05 }); }
   }
 
   // --- sliding --------------------------------------------------------------------------------------
   /** A block on its cut. Level, it lies there asleep until something moves it; leaning, it waits a moment, as if it had not noticed, and then goes, down the cut and nowhere else. */
   slip(b, n, wait = 0.35, rests = false) {
-    if (!b || b.gone || b.fixed) return; const lean = Math.hypot(n.x, n.z); b.p.addScaledVector(n, 0.007); b.rb.setTranslation(b.p, false); b.draw(); b.rb.sleep(); b.lay = 1; if (lean < LEVEL || rests) return; b.think = () => { }; this.slides.push({ b, t: -wait, lean, h: V3(n.x * n.y, n.y * n.y - 1, n.z * n.y).normalize(), p: b.p.clone(), q: b.q.clone(), on: false, was: b.cols.map(c => c.friction()) });
+    if (!b || b.gone || b.fixed) return; const lean = Math.hypot(n.x, n.z); b.p.addScaledVector(n, 0.007); b.rb.setTranslation(b.p, false); b.draw(); b.rb.sleep(); b.lay = 1; if (lean < LEVEL || rests) return; b.think = () => { }; this.slides.push({ b, t: -wait, lean, h: V3(n.x * n.y, n.y * n.y - 1, n.z * n.y).normalize(), p: b.p.clone(), q: b.q.clone(), n: n.clone(), on: false, was: b.cols.map(c => c.friction()) });
   }
   slick(s, on) { for (const [i, c] of s.b.cols.entries()) { c.setFriction(on ? 0.015 : s.was[i]); c.setFrictionCombineRule(on ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average); } }
   glide(dt) {
     const S = this.sim, h = dt * clamp(S.clock.rate, 0, 3); this.slides = this.slides.filter(s => {
       const b = s.b; if (b.gone || !b.enabled || S.clock.rate < 0) { if (!b.gone) { b.think = null; if (s.on) this.slick(s, false); } return false; } s.t += h * b.ts; if (s.t < 0) return true;
       if (!s.on) { if (b.held) return true; s.on = true; this.slick(s, true); b.rb.wakeUp(); b.setVel(s.h.clone().multiplyScalar(0.25)); if (b.L > 1) S.audio?.at('slip', b.p, clamp(b.L * 0.09, 0.15, 1), clamp(1.6 / Math.sqrt(s.lean), 1, 3)); return true; }
-      const far = b.p.distanceTo(s.p), turn = 1 - Math.abs(b.q.dot(s.q)), v = b.rb.linvel(), go = v.x * s.h.x + v.y * s.h.y + v.z * s.h.z; if (far < b.L * 0.5 && turn < 0.02) { if (go < 0.6 && s.t < 2.5) b.rb.applyImpulse(_v.copy(s.h).multiplyScalar(b.mass * h * 3.5), true); if (!b.wood && b.L > 2 && rand() < h * 5) S.fx.emit(PT.DUST, _v.set(s.p.x + (rand() - 0.5) * b.L * 0.7, s.p.y - (b.L * 0.2), s.p.z + (rand() - 0.5) * b.L * 0.7), V3(s.h.x, 0.2, s.h.z), 1.4, 0.35); }
+      const far = b.p.distanceTo(s.p), turn = 1 - Math.abs(b.q.dot(s.q)), v = b.rb.linvel(), go = v.x * s.h.x + v.y * s.h.y + v.z * s.h.z; if (far < b.L * 0.5 && turn < 0.02) {
+        // So heavy a thing sinks a finger's breadth into what it lies on, and then the walls above catch on the walls below, sideways. It is carried a hair clear of its own cut until it is well under way, and again if it catches.
+        if (turn < 0.002 && s.t < 4 && (far < b.L * 0.12 || go < 0.4)) { const over = (b.p.x - s.p.x) * s.n.x + (b.p.y - s.p.y) * s.n.y + (b.p.z - s.p.z) * s.n.z; if (over < 0.004) { b.p.addScaledVector(s.n, 0.008 - over); b.rb.setTranslation(b.p, true); const into = v.x * s.n.x + v.y * s.n.y + v.z * s.n.z; if (into < 0) b.rb.setLinvel({ x: v.x - into * s.n.x, y: v.y - into * s.n.y, z: v.z - into * s.n.z }, true); } }
+        if (go < 0.6 && s.t < 2.5) b.rb.applyImpulse(_v.copy(s.h).multiplyScalar(b.mass * h * 3.5), true); if (!b.wood && b.L > 2 && rand() < h * 5) S.fx.emit(PT.DUST, _v.set(s.p.x + (rand() - 0.5) * b.L * 0.7, s.p.y - (b.L * 0.2), s.p.z + (rand() - 0.5) * b.L * 0.7), V3(s.h.x, 0.2, s.h.z), 1.4, 0.35); }
       if (far < b.L * 0.7 && turn < 0.06 && s.t < 7) return true; this.slick(s, false); b.think = b.after || null; return false;
     });
   }
@@ -218,15 +223,18 @@ export class Blade {
       if (n.y > 0.12) { const y = -w / n.y - t.y; if (y > 0.12 && y < t.H * 0.95) put('wood', t, inside(c.set(t.x, t.y + y, t.z), t.R + 0.2)); } else if (Math.abs(w + n.y * (t.y + t.H * 0.4)) < t.R * 0.8) for (const f of [0.1, 0.35, 0.6, 0.85]) put('wood', t, inside(c.set(t.x, t.y + t.H * f, t.z), 0.4));
     });
     L.sort((p, q) => p.t - q.t); let trees = S.mobile ? 30 : 60, rocks = S.mobile ? 14 : 30, others = S.mobile ? 26 : 60, soft = 90; const todo = L.filter(e => (e.k === 'house' ? true : e.k === 'wood' ? trees-- > 0 : e.k === 'rock' ? rocks-- > 0 : e.k === 'soft' ? soft-- > 0 : others-- > 0)), T0 = 0.34; let t = 0, hits = 0, i = 0; const many = todo.length;
+    // --- pillars, knolls and mesas: whatever stands above the plane comes off whole
+    const tops = this.peaks.find(o, n, d, mid, ea, eb, reach, near); if (tops.length) for (const r of rays) if (r.p) { const k = Math.round((r.p.z + EDGE) / CELL) * N + Math.round((r.p.x + EDGE) / CELL); for (const q of tops) if (q.on.has(k) || q.on.has(k + 1) || q.on.has(k - 1) || q.on.has(k + N) || q.on.has(k - N) || q.on.has(k + 2 * N) || q.on.has(k - 2 * N) || q.on.has(k + 2) || q.on.has(k - 2)) { r.p = null; break; } }
     // --- the ground: a line where the plane goes into it, and where a hillside stands above the plane, the whole of what stands there
     const runs = []; let run = null; for (const r of rays) { if (!r.p) { run = null; continue; } const l = run?.[run.length - 1]; if (l && Math.abs(r.t - l.t) < Math.max(4, Math.min(r.t, l.t) * 0.75)) run.push(r); else runs.push(run = [r]); } const longest = runs.reduce((q, r) => (!q || r.length > q.length ? r : q), null); let hill = null; const soil = runs.filter(r => r.length > 1);
+    if (tops.length) { let job = null, i = 0, e = 0; S.tasks.push(h => { if (S.clock.rate < 0) return false; e += h; const t0 = performance.now(); do { job ||= this.peaks.cut(tops[i], T0, o); const s = job.next(); if (!s.done) continue; job = null; const q = tops[i++], b = s.value; if (b) { if (q.steep) this.divide([b], n, d, 0.3); else this.peaks.go(b, n, d, Math.max(0.12, T0 - e), q); } if (i >= tops.length) return false; } while (performance.now() - t0 < 5); return true; }); }
     this.flash(o, a, b, reach); S.magic.shake = Math.max(S.magic.shake, 0.12);
     S.tasks.push(h => {
       if (S.clock.rate < 0) return false; if (!t) { for (const r of soil) { if (r === longest && r.length > 5) hill = this.hill(r, n, d, o, T0); if (!(r === longest && hill)) this.carve(r, n, k); } this.wake(rays, n, d, o); }
       t += h; let left = S.mobile ? 6 : 12; const T1 = performance.now(); while (i < todo.length && left > 0 && todo[i].t < 30 + t * 900 && performance.now() - T1 < 9) { const e = todo[i++]; if (e.k === 'soft') { S.ruin_.mow(e.x, 3); continue; } const q = this.one(e, n, d, Math.max(0.12, T0 - t + e.t * 0.0012)); if (q) hits++; left -= e.k === 'house' ? 5 : e.k === 'wood' ? 2 : 1; }
       if (t - h < 0.02) S.ruin_.every(w => { const y = w.size * 0.5; c.set(w.p.x, w.p.y + y, w.p.z); if (Math.abs(c.dot(n) - d) > w.size * (0.46 * n.y + 0.14) || !inside(c, w.size * 0.3)) { if (inside(c, 5)) w.scare?.(o, 2); return; } if (w.kid) { w.fling?.(V3(n.x * 3, 2.5, n.z * 3), 'space'); return; } if (w.sever(n, o)) { hits++; S.note('undivided'); } });
       if (i < todo.length && t < 3) return true; if (hits) S.note('unzipped'); if (hits > 12) S.note('lumber'); return false;
-    }); for (const f of S.fields.list) if (f.type === F.VORTEX && !f.dead && Math.abs(n.x * f.p.x + n.z * f.p.z + n.y * (f.p.y + 8) - d) < f.r * 0.7 + 4 && inside(c.set(f.p.x, f.p.y + 6, f.p.z), f.r)) S.weave.halve(f, Math.abs(n.y) > 0.15 ? (d - n.x * f.p.x - n.z * f.p.z) / n.y : f.p.y + f.param * 0.4); S.weave.part(rays, n, d, k); return { n, d, many, land, sky, hill: () => hill };
+    }); for (const f of S.fields.list) if (f.type === F.VORTEX && !f.dead && Math.abs(n.x * f.p.x + n.z * f.p.z + n.y * (f.p.y + 8) - d) < f.r * 0.7 + 4 && inside(c.set(f.p.x, f.p.y + 6, f.p.z), f.r)) S.weave.halve(f, Math.abs(n.y) > 0.15 ? (d - n.x * f.p.x - n.z * f.p.z) / n.y : f.p.y + f.param * 0.4); S.weave.part(rays, n, d, k); return { n, d, many, land, sky, tops, hill: () => hill };
   }
   /** The stroke itself: seen across the whole view for a moment, heard once. */
   flash(o, a, b, reach) { const S = this.sim, r = Math.min(9, reach * 0.4), p = o.clone().addScaledVector(a, r), q = o.clone().addScaledVector(b, r); void p; void q; S.audio?.at('blade', S.powers?.tip || o, 1); const m = V3().addVectors(a, b).normalize(); for (let i = 0; i < 22; i++) { const u = rand(), e = a.clone().lerp(b, u).normalize(); S.fx.emit(PT.VOID, o.clone().addScaledVector(e, 5 + rand() * 16), m.clone().multiplyScalar(5), 0.5 + rand() * 0.4, 0.03); } S.R.light(o.clone().addScaledVector(m, 7), 16, 2.6, 1.5, 5); }
