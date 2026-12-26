@@ -22,7 +22,7 @@ There is no build step and nothing to install. It needs a browser with WebGL 2. 
 | Talk | `E` | Tap the prompt |
 | Map, powers, hide interface, pause | `M`, `J`, `H`, `Esc` | Menu button |
 
-Each tool has its own controls on a touch screen. Wind is flicked the way it should blow. A space cut follows your swipe. Time is an hourglass on a rail, back to the left and ahead to the right. Gravity is a lever from floating to a thousand times the weight. Storm fills up as a bolt charges, and Water shows how much is in the gourd.
+Each tool has its own controls on a touch screen. Wind is flicked the way it should blow. Tap to cut through that spot, swipe the big button to tilt the line, or hold it and draw the line with another finger; the longer you hold, the deeper it goes. Time is an hourglass on a rail, back to the left and ahead to the right. Gravity is a lever from floating to a thousand times the weight. Storm fills up as a bolt charges, and Water shows how much is in the gourd.
 
 The game takes the whole screen on the first touch, click or key, and takes it back after you leave it. Settings can turn that off. Tap a place on the map to travel there.
 
@@ -43,7 +43,13 @@ Phones run at a steady 30 frames a second, and Settings has 60 and no limit as w
 | **Gravity** | A lodestar in brass rings | Lift and throw almost anything, a short and very hungry black hole, a field up to 300 metres wide with its own weight from none to a thousand times, a meteor |
 | **Water** | A gourd | A whip, a jet that breaks walls, water drawn from rivers, floods, snow and clouds, a mass of it that follows your aim, a wave that crosses the valley |
 
-They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. A wave can be frozen, walked round and taken back. Every tool also works on the clouds.
+**A cut is only a cut.** It goes through whatever its line crosses, a house, a boulder, a traveller, the side of a hill, and breaks nothing. Cut level, the upper part stays until something pushes it. Cut on a slant, it slides off. Straight down, the blade opens the ground.
+
+**Weight shows.** Without it, stones and leaves rise and the grass stands up. With more of it, grass lies flat and boughs sag, and past fifty times the normal weight trees give way.
+
+**Trees hold on.** They bend first, then break or come out with their roots, each kind in its own way: aspen, cypress and dead wood snap at the foot, others bring the root plate up with them, and an old oak takes real force. Hold the gravity grab to work one loose.
+
+They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. A wave can be frozen, walked round and taken back. Strike a tornado and it carries the lightning; strike a lifted globe of water and the bolt is bottled in it; strike sand and it turns to glass. An upright cut parts a lake, a level one takes the top off a tornado. A black hole bursts into whatever it was fed. In stopped time gusts, bolts and blows wait, then all land at once. Water on fire goes up as steam that carries you, and on ashes it brings the green back. A word beside the reticle says when two powers can meet. Every tool also works on the clouds.
 
 ## The land
 
@@ -64,6 +70,8 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 - `src/render`: a custom deferred WebGL 2 renderer on [three.js](https://threejs.org), physically based: GGX materials, light from the real sky, global illumination baked in Blender plus traced bounce light, cascaded soft shadows, volumetric fog and clouds, filmic exposure, and temporal upscaling so that a phone can carry it. The oil-paint filter of the first version is still in the settings.
 - `src/world`: terrain, weather, plants, the village, and everything that breaks. `earth.js` lets the ground be dug and slide, `flood.js` runs shallow water over it.
 - The whole land is held as one height field, and trees beyond a few hundred metres are drawn as pictures of themselves (`far.js`). The costly parts, digging, water, snow, fire, grass and collision, live on a stage of 800 metres that travels with you (`stage.js`). What you change stays changed when you leave and come back.
+- `blade.js` cuts meshes and their solids along a plane, `woods.js` decides how each kind of tree gives way, `heft.js` lets weight show, and `src/player/weave.js` is where the powers meet.
+- `veil.js` knows what the hills hide, so that it is never drawn.
 - `src/life`: the food web, the villagers' days, and their animation rigs.
 - `src/player`: the magus, the robe (a cloth simulation) and the tools.
 - `src/audio.js`: every sound is synthesised.
@@ -78,7 +86,7 @@ npm i --no-save playwright && npx playwright install chromium
 npm test
 ```
 
-This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. `npm test -- valley` or `npm test -- wide` runs one of them. Both also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
+This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. Two more pages try the powers on each other, and cuts, weight and hundreds of slices in a row. `npm test -- valley`, `wide`, `meet` or `heft` runs one of them. All also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
 
 ## Credits
 
