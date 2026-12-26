@@ -1,4 +1,5 @@
 // Trees, bushes and boulders: where they grow, how they bend, burn, fall and grow back.
+import { placeRow, sendRows } from '../render/instances.js';
 import { drift, drifting } from '../physics/world.js';
 import * as THREE from 'three';
 import { V3, TAU, clamp, lin } from '../core/util.js';
@@ -168,11 +169,12 @@ export class Vegetation {
     for (const S of [fallen, this.away]) for (const t of S) if (t.alive) { this.fit(t); cast(t); } this.send(L);
   }
   push(p, t) {
-    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = t.burn || 0;
+    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const o = p.n++ * 16;
+    placeRow(p, o, w, 0, Math.fround(t.burn || 0));
     if (!p.mv || !t.felled && !this.away.has(t)) return; const k = t.was, j = o / 2; if (k && drift(p.mv.array, j, w, 0, k, 0)) { p.hot = j + 8; p.at.push(j); } (t.was ||= new Float32Array(12)).set(w.subarray(0, 12)); // a tree on its way down says where it was a picture ago
   }
   send(L) {
-    for (const p of L) { const on = p.n > 0; for (const g of p.gs) g.instanceCount = p.n; for (const m of p.ms) m.visible(on); if (on) { p.buf.clearUpdateRanges(); p.buf.addUpdateRange(0, p.n * 16); p.buf.needsUpdate = true; } if (p.mv && (p.hot || p.old)) { p.mv.clearUpdateRanges(); p.mv.addUpdateRange(0, Math.max(p.hot, p.old || 0)); p.mv.needsUpdate = true; } p.old = p.hot; }
+    for (const p of L) { const on = p.n > 0; for (const g of p.gs) g.instanceCount = p.n; for (const m of p.ms) m.visible(on); if (on) sendRows(p); if (p.mv && (p.hot || p.old)) { p.mv.clearUpdateRanges(); p.mv.addUpdateRange(0, Math.max(p.hot, p.old || 0)); p.mv.needsUpdate = true; } p.old = p.hot; }
   }
   /** Fire creeps up trees; char recovers slowly once the flames are gone. */
   tick(dt, sim) {

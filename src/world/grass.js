@@ -9,9 +9,14 @@ import { COMMON, GROUND } from '../render/glsl.js';
 
 const HEAD = 'in vec4 aB; in vec4 aV; in vec4 iTile;', UNI = 'uniform vec4 uPush[6]; uniform vec2 uRing; uniform float uW; uniform sampler2D tLeaf,tGround;';
 /** Where a blade stands and what colour the ground is there. The painting is baked once, so this costs two reads. */
+// All vertices in a blade or plant share the same root and base height.
+// A zero-height plant already collapses to one point. Skip the wind, time
+// and lighting work for it without changing the shape of any visible plant.
 const ROOT = /* glsl */`
   float c=iTile.w>1.5?-1.:1., s=mod(iTile.w,2.)>.5?-1.:1.; vec2 r=(aB.xy-.5)*vec2(c,s); if(iTile.w>3.5) r=r.yx; vec2 xz=iTile.xy+(r+.5)*iTile.z;
-  float dist=distance(xz,uCam.xz); vec4 land=landAt(xz); vec3 gn=norAt(xz); vec4 bio=bioAt(xz), st=stateAt(xz), gm=textureLod(tGround,xz/WORLD+.5,0.);
+  float dist=distance(xz,uCam.xz);
+  if(dist>=uRing.y){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  vec4 land=landAt(xz); vec3 gn=norAt(xz); vec4 bio=bioAt(xz), st=stateAt(xz), gm=textureLod(tGround,xz/WORLD+.5,0.);
   Gd g; g.c=gm.rgb*gm.rgb; g.grass=gm.a; float brn=smoothstep(.12,.55,st.x); g.c=mix(g.c,S(44.,38.,37.),brn*.94)*(1.-.42*st.z*(1.-bio.w)); g.grass*=1.-brn*.97; g.c=mix(g.c,S(232.,240.,250.),smoothstep(.2,.6,st.w)); g.grass*=1.-st.w*.7; g.grass*=1.-smoothstep(.10,.34,digAt(xz).y);
   vec3 root=vec3(xz.x,land.r-.03,xz.y); float ring=smoothstep(uRing.y,uRing.y*.8,dist)*smoothstep(max(uRing.x,.01)*.72,max(uRing.x,.01),dist+.01)*smoothstep(uRing.y*.62+12.,uRing.y*.4+6.,uCam.y-land.r);`;
 const BAKE = 2048, MAP = 1024, OFF = 18; // OFF: where the first square of the land falls on the canvas: (−1550+400)/25 = −46, and −46 mod 32 = 18
@@ -74,6 +79,7 @@ export class Grass {
           ${GROWS} float few=mix(1.,${d.lo.toFixed(3)},sat((dist-${d.from.toFixed(1)})/${(d.to - d.from).toFixed(1)})), aw=aV.w/few;
           float hgt=(bio.x*mix(.20,.50,m)+bio.y*mix(.42,.86,m)+bio.z*mix(.18,.52,m)+bio.w*.26)*aB.w*(.5+.5*clump+.55*tuft.y)*${d.h.toFixed(2)}*ring*smoothstep(aw-.12,aw+.02,dens*1.12); hgt*=mix(.52,1.,smoothstep(26.,58.,distance(xz,vec2(${VILLAGE.x.toFixed(1)},${VILLAGE.z.toFixed(1)}))+8.*vnoise(xz*.12))); // sheep, feet and scythes keep the village green short
           { float cd=distance(root+vec3(0.,hgt*.6,0.),uCam); hgt*=smoothstep(.12,.75,cd); }
+          if(hgt==0.){ gl_Position=vec4(2.,2.,2.,1.); return; }
           float t=position.y, tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0)); float sp=length(w), an=tuft.x*6.283+(aB.z-3.14)*.55;
           vec2 fc=vec2(cos(an),sin(an)); vec3 lean=vec3(fc.y,0,-fc.x)*(.12+aV.z*1.5)+w*(.050+.032*sin(tl*(3.+aV.y*2.)+xz.x*.8+xz.y*.6))+vec3(ac.x,0.,ac.z)*.05;
           for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float R=uPush[i].w; float k=smoothstep(R,0.,length(e))*step(abs(land.r-uPush[i].y),R+1.); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*k*1.9; hgt*=1.-.4*k; }
@@ -102,7 +108,9 @@ export class Grass {
         else if(bio.y>.5){ on=smoothstep(.62,.72,k)*.7; tile=${TILE.DAISY}.; vC=mix(S(255.,190.,60.),S(250.,120.,60.),aV.y); sz=.4; }
         else if(bio.z>.5){ if(aV.x<.62){ on=smoothstep(.34,.5,f2); tile=${TILE.FROND}.; sz=.62; vC=mix(S(28.,66.,34.),S(72.,108.,44.),aV.y); } else { on=smoothstep(.58,.7,k); tile=${TILE.DAISY}.; vC=f2<.4?S(255.,206.,70.):f2<.58?S(250.,240.,250.):S(228.,96.,168.); sz=.3; } }
         else { on=smoothstep(.7,.8,k)*.6; tile=${TILE.DAISY}.; vC=mix(S(150.,190.,255.),S(220.,200.,255.),aV.y); sz=.3; }
-        on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; vK=tile; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w), tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
+        on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; vK=tile; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w);
+        if(hh==0.){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        float tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
         vec3 lean=w*(.05+.02*sin(tl*3.+xz.x+xz.y))+vec3(ac.x,0.,ac.z)*.05; for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float kk=smoothstep(uPush[i].w,0.,length(e)); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*kk*1.4; } lean*=min(1.,1.2/max(length(lean),.001));
         vec3 up=normalize(vec3(0,1,0)+lean*position.y), sd=vec3(cos(aB.z),0,sin(aB.z)); wpos=root+up*position.y*hh+sd*position.x*hh*.5; wnor=normalize(gn+vec3(0,.5,0));
         vU=vec2((mod(tile,4.)+.5+position.x*.485)/4.,(floor(tile/4.)+.99-position.y*.98)/4.); vG=mix(g.c,S(96.,120.,40.),.5);`,
@@ -135,7 +143,9 @@ export class Grass {
         else if(kd<4.5){ on=${ON[3]}; vC=mix(S(58.,104.,36.),S(112.,136.,44.),aV.y); vC=mix(vC,S(36.,92.,42.),bio.z*.7); vC=mix(vC,S(176.,110.,40.),bio.x*step(.7,aV.x)); sz=.56; }
         else if(kd<5.5){ on=${ON[4]}; vC=mix(S(44.,96.,46.),S(92.,136.,52.),aV.y); sz=.46; }
         else { on=${ON[5]}; vC=mix(S(206.,44.,28.),S(196.,132.,70.),step(.45,vnoise(xz*.4+70.))); sz=.24*(.6+.8*aV.x); }
-        on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w)*smoothstep(.1,.7,distance(root+vec3(0.,sz*.6,0.),uCam)), tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
+        on*=step(.35,g.grass+bio.w*.5)*step(aV.w,on)*ring; float hh=sz*aB.w*on*(1.-st.x)*(1.-.6*st.w)*smoothstep(.1,.7,distance(root+vec3(0.,sz*.6,0.),uCam));
+        if(hh==0.){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        float tl=timeAt(root); vec3 w=windAt(root+vec3(0,.4,0)); vec4 ac=accelAt(root+vec3(0,.5,0));
         float ca=cos(aB.z), sa=sin(aB.z), y=position.y; vec3 lp=vec3(position.x*ca-position.z*sa,y,position.x*sa+position.z*ca), ln=vec3(normal.x*ca-normal.z*sa,normal.y,normal.x*sa+normal.z*ca);
         vec3 lean=w*(.05+.022*sin(tl*3.4+xz.x+xz.y+y*1.5))+vec3(ac.x,0.,ac.z)*.05; for(int i=0;i<6;i++){ vec2 e=xz-uPush[i].xz; float kk=smoothstep(uPush[i].w,0.,length(e)); lean+=vec3(e.x,0,e.y)/max(length(e),.05)*kk*1.2; } lean*=min(1.,1.1/max(length(lean),.001)); if(kd>5.5) lean*=.12;
         wpos=root+lp*hh+lean*y*y*hh*.9; wpos.y-=dot(lean,lean)*y*y*hh*.3; wnor=normalize(ln+lean*.3+vec3(0.,.25,0.)); vT=aT; vG=mix(g.c,S(84.,116.,40.),.6); vC*=.86+.28*aV.y;
@@ -155,7 +165,7 @@ export class Grass {
     const cap = Math.ceil((2 * d.far / d.size + 2) ** 2), A = { position: new THREE.Float32BufferAttribute(pos, 3), aB: new THREE.Float32BufferAttribute(b, 4), aV: new THREE.Float32BufferAttribute(v, 4), ...more }, probe = new THREE.BufferGeometry(); probe.setIndex(idx); const near = probe.index; let away = near; if (far) { probe.setIndex(far); away = probe.index; }
     const W = A.aV.array, sets = (far ? [near, away] : [near]).map(ix => PARTS.map(p => {
       const g = new THREE.InstancedBufferGeometry(); for (const k in A) g.setAttribute(k, A[k]); g.setIndex(ix); let e = ix.count; if (p < 1) { let lo = 0, hi = ix.count / 3; while (lo < hi) { const m = lo + hi >> 1; if (W[ix.array[m * 3] * 4 + 3] <= p) lo = m + 1; else hi = m; } e = lo * 3; } g.setDrawRange(0, e);
-      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false, order: d.order ?? 1 }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0 };
+      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false, order: d.order ?? 1 }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0, changed: false, sent: 0 };
     }));
     this.rings.push({ lo: 1, from: 0, to: 1, half: 1e9, ...d, sets, seen: new Map() });
   }
@@ -170,9 +180,20 @@ export class Grass {
         if (x < ST.x0 + 2 || z < ST.z0 + 2 || x + s > ST.x0 + 798 || z + s > ST.z0 + 798) continue; const D = this.thick(r, c0x + i, c0z + j); if (D < 0.004) continue;
         const h = T.height(x + s / 2, z + s / 2), v = s * 0.8 + 1.5; box.min.set(x - 0.6, h - v, z - 0.6); box.max.set(x + s + 0.6, h + v, z + s + 0.6); if (!frustum.intersectsBox(box)) continue;
         const near = Math.sqrt(dd), u = Math.min(1, Math.max(0, (near - r.from) / (r.to - r.from))), need = r.need(D, 1 + (r.lo - 1) * u); let k = PARTS.length - 1; while (k > 0 && PARTS[k] < need) k--;
-        const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; p.t.array.set([x, z, s, hsh], p.n++ * 4);
+        const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; const a = p.t.array, o = p.n++ * 4;
+        // Tile origins and sizes are exact integers or half-integers. The
+        // camera and wind may move without changing the packed tile list.
+        if (a[o] !== x || a[o + 1] !== z || a[o + 2] !== s || a[o + 3] !== hsh) {
+          a[o] = x; a[o + 1] = z; a[o + 2] = s; a[o + 3] = hsh; p.changed = true;
+        }
       }
-      for (const l of r.sets) for (const p of l) { p.g.instanceCount = p.n; p.m.visible(p.n > 0); if (p.n) { p.t.clearUpdateRanges(); p.t.addUpdateRange(0, p.n * 4); p.t.needsUpdate = true; } }
+      for (const l of r.sets) for (const p of l) {
+        p.g.instanceCount = p.n; p.m.visible(p.n > 0);
+        if (p.n && (p.changed || p.n > p.sent)) {
+          p.t.clearUpdateRanges(); p.t.addUpdateRange(0, p.n * 4); p.t.needsUpdate = true;
+          p.changed = false; p.sent = p.n;
+        }
+      }
     }
   }
 }

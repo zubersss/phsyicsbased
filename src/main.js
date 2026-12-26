@@ -74,6 +74,16 @@ class Game {
     this.resize(); addEventListener('resize', () => this.resize());
     await step(0.98, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.paused = true; ui.fail(new Error('picture lost')); });
+    // The opening view draws the spells but hasn't run their simulations yet.
+    // Start linking those programs in the menu without stepping or drawing.
+    if (mobile) {
+      R.gl.compile(this.fx.es, this.fx.cam);
+      const saved = R.fsMesh.material;
+      try {
+        R.fsMesh.material = [this.fx.simMat, this.water.sim];
+        R.gl.compile(R.fsScene, R.fsCam);
+      } finally { R.fsMesh.material = saved; }
+    }
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
   resize() { this.dirty = 3; const w = innerWidth, h = innerHeight; this.R.resize(w, h, devicePixelRatio || 1); }

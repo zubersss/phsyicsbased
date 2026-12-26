@@ -120,7 +120,7 @@ export class Rain {
         vec3 B=vec3(44.,26.,44.); float cold=step(aS.w,uCold); float sp=mix(19.,2.1,cold)*(.8+.4*aS.x); vec3 vel=vec3(uWind.x*.9,-sp,uWind.z*.9); 
         #define AT(t) (uCam+(fract(aS.xyz+(vel*(t)-uCam)/B)-.5)*B)
         vec3 p=AT(uFall); float vis=1., still=0.;
-        for(int i=0;i<uFn;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5){ vec3 f=AT(uFi[i].w+(uFall-uFi[i].w)*uFi[i].z); if(distance(f,uFp[i].xyz)<uFp[i].w){ p=mix(p,f,step(.3,uFd[i].w)); still=1.; } else if(distance(p,uFp[i].xyz)<uFp[i].w) vis=0.; }
+        for(int i=0;i<uFieldEnd.z;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5){ vec3 f=AT(uFi[i].w+(uFall-uFi[i].w)*uFi[i].z); if(distance(f,uFp[i].xyz)<uFp[i].w){ p=mix(p,f,step(.3,uFd[i].w)); still=1.; } else if(distance(p,uFp[i].xyz)<uFp[i].w) vis=0.; }
         if(cold>.5) p.xz+=vec2(sin(uTime*1.3+aS.x*40.),cos(uTime*1.1+aS.z*40.))*.35; vec3 w=windAt(p)-uWind; vec4 ac=accelAt(p); p+=w*.05+ac.xyz*.03; vec4 cm=texture(tCloudMap,p.xz/2600.+.5); float amt=smoothstep(.32,.8,cm.g)*min(1.,cm.r*1.4); vis*=step(aS.w*.999+fract(aS.x*7.)*.001,1.)*step(fract(aS.y*13.),amt);
         vec4 l=landAt(p.xz); if(p.y<max(l.r,l.g>-50.?l.g+uFlood:-99.)) vis=0.; vec3 d=normalize(vel+w*2.), X=normalize(cross(d,p-uCam)); float len=mix(mix(.55,.05,still),.035,cold), wd=mix(.0065,.035,cold); vec3 Y=d; if(cold>.5){ Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]); len=.07; } if(still>.5&&cold<.5) wd=.02;
         wpos=vis>.5?p+X*position.x*wd-Y*(position.y-.5)*len:vec3(0,-9999,0); vQ=vec2(position.x,position.y*2.-1.); vA=mix(.34,.95,max(cold,still))*smoothstep(22.,14.,length(p-uCam)); vC=vec3(.75,.85,1.);`,

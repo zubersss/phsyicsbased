@@ -9,17 +9,21 @@ import { HALF } from './terrain.js';
 import { ST } from './stage.js';
 
 const FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
-const BANK = [-1, 1, -FN, FN, -FN - 1, -FN + 1, FN - 1, FN + 1];
+// A wave always samples the same distances along its direction of travel.
+// Keep the profile in doubles so its factors are identical at every width and speed.
+const FRONT = [];
+for (let a = -15; a <= 8; a += DX * 0.75) FRONT.push(a, a > 2.6 ? 0 : a > 0 ? 1 - (a / 2.6) ** 1.5 : 1 - (a / 7) ** 2, 1 - a / 9);
 
 // The two edges use the same equation. Keep the double-precision result until
 // it is stored in qx or qz, just as in the original two-direction loop.
 function flux(v, wi, wj, bi, bj, g, accel, wind, fr) {
-  if (wi + wj < 0.002) return 0;
   const ei = bi + wi, ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj);
   if (hf < 0.004) return 0;
   const c = hf < 5 ? hf : 5, l = hf * VMAX;
-  v = (v + g * c * (ei - ej) + accel * c + wind) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c)));
-  return v > l ? l : v < -l ? -l : v;
+  const pushed = v + g * c * (ei - ej) + accel * c + wind;
+  // With no incoming flux the drag denominator is exactly one.
+  v = v === 0 ? pushed : pushed / (1 + fr * Math.abs(v) / (c * c * Math.sqrt(c)));
+  return Math.max(-l, Math.min(v, l));
 }
 
 export class Flood {
@@ -81,7 +85,39 @@ export class Flood {
   take(x, z, r, vol) { if (!this.on.size) return 0; let s = 0; const nat = (i, t) => t.nat && t.nat[(i >> 10 & 31) * K + (i & 31)]; this.around(x, z, r, (i, f, t) => { if (!nat(i, t)) s += this.w[i] * f; }); s *= DX * DX; if (s < 0.01) return 0; const k = Math.min(1, vol / s); this.around(x, z, r, (i, f, t) => { if (!nat(i, t)) this.w[i] *= 1 - k * f; }); return s * k; }
   /** The front of a great wave: hold a wall of water up here, moving, and take back what it leaves behind. */
   wall(cx, cz, f, W, H, sp, h) {
-    if (H < 0.05) return; const tx = f.z, tz = -f.x, ease = Math.min(1, h * 9), back = Math.exp(-h * 2.4); for (let u = -W / 2; u <= W / 2; u += DX * 0.75) { const e = Math.min(1, (W / 2 - Math.abs(u)) / (W * 0.16)), top = H * e * e * (3 - 2 * e) * (0.9 + 0.07 * Math.sin(u * 0.31 + cx * 0.17) + 0.04 * Math.sin(u * 0.83 - cz * 0.4)); for (let a = -15; a <= 8; a += DX * 0.75) { const i = this.cell(cx + f.x * a + tx * u, cz + f.z * a + tz * u); if (i < 0) continue; const t = this.on.get(this.tile(i)) || (a > -6 && this.wake(this.tile(i))); if (!t) continue; t.idle = 0; if (a < -7) { if (this.w[i] > 0.25) this.w[i] *= back; continue; } const y = top * (a > 2.6 ? 0 : a > 0 ? 1 - (a / 2.6) ** 1.5 : 1 - (a / 7) ** 2), n = this.w[i], cap = Math.max(y * 1.12, top * 0.22 * (1 - a / 9)); if (n > cap) this.w[i] = n + (cap - n) * Math.min(1, h * 16); if (y <= 0) continue; if (n < y) this.w[i] = n + (y - n) * ease; const q = this.w[i] * sp; if (y > 0.1) { this.qx[i] += (q * f.x - this.qx[i]) * ease; this.qz[i] += (q * f.z - this.qz[i]) * ease; } } }
+    if (H < 0.05) return;
+    const tx = f.z, tz = -f.x, ease = Math.min(1, h * 9), back = Math.exp(-h * 2.4), fall = Math.min(1, h * 16);
+    const { w, qx, qz, on } = this;
+    let tile = null, full = false;
+    for (let u = -W / 2; u <= W / 2; u += DX * 0.75) {
+      const e = Math.min(1, (W / 2 - Math.abs(u)) / (W * 0.16)), top = H * e * e * (3 - 2 * e) * (0.9 + 0.07 * Math.sin(u * 0.31 + cx * 0.17) + 0.04 * Math.sin(u * 0.83 - cz * 0.4));
+      for (let j = 0; j < FRONT.length; j += 3) {
+        const a = FRONT[j], i = this.cell(cx + f.x * a + tx * u, cz + f.z * a + tz * u);
+        if (i < 0) continue;
+        const id = this.tile(i);
+        if (!tile || tile.t !== id) {
+          tile = on.get(id);
+          if (!tile) {
+            // The cell is inside the stage, so failure means no tile can be reclaimed.
+            // Volumes cannot change until the next simulation pass.
+            if (a <= -6 || full) continue;
+            tile = this.wake(id);
+            if (!tile) { full = true; continue; }
+          }
+          tile.idle = 0;
+        }
+        if (a < -7) { if (w[i] > 0.25) w[i] *= back; continue; }
+        const y = top * FRONT[j + 1], n = w[i], cap = Math.max(y * 1.12, top * 0.22 * FRONT[j + 2]);
+        if (n > cap) w[i] = n + (cap - n) * fall;
+        if (y <= 0) continue;
+        if (n < y) w[i] = n + (y - n) * ease;
+        if (y > 0.1) {
+          const q = w[i] * sp;
+          qx[i] += (q * f.x - qx[i]) * ease;
+          qz[i] += (q * f.z - qz[i]) * ease;
+        }
+      }
+    }
     if (this.hmax < H) this.hmax = H; if (this.vmax < sp) this.vmax = sp;
   }
   /** Shove standing water away from a point. */
@@ -95,22 +131,37 @@ export class Flood {
     for (const t of this.on.values()) {
       L.push(t);
       const e = this.on.has(t.t + 1), s = this.on.has(t.t + TN), g = G * t.g * r * t.ts, ax = t.ax * h * t.ts, az = t.az * h * t.ts, wx = t.wx * h, wz = t.wz * h, fr = G * 0.0011 * h, m = t.mask;
+      // A cell and its four neighbours must all be dry to skip the flow solve.
+      // Include the border of adjacent tiles. Row spans are in the same order
+      // as the original grid, so transfers round to Float32 in that order too.
+      const spans = t.spans ||= new Int32Array(K * 2);
+      const left = this.left ||= new Int32Array(K + 2), right = this.right ||= new Int32Array(K + 2);
+      for (let z = -1; z <= K; z++) {
+        const row = t.i0 + z * FN;
+        let x = -1, end = K;
+        while (x <= end && w[row + x] === 0) x++;
+        while (end >= x && w[row + end] === 0) end--;
+        left[z + 1] = x; right[z + 1] = end;
+      }
       for (let z = 0; z < K; z++) {
+        const row = t.i0 + z * FN;
+        const first = row + Math.max(0, Math.min(left[z], left[z + 1] - 1, left[z + 2]));
+        const last = row + Math.min(K, Math.max(right[z], right[z + 1] + 1, right[z + 2]) + 1);
+        for (let i = row; i < first; i++) { qx[i] = qz[i] = 0; k[i] = 1; }
+        for (let i = Math.max(last, first); i < row + K; i++) { qx[i] = qz[i] = 0; k[i] = 1; }
+        spans[z * 2] = first; spans[z * 2 + 1] = last;
         const south = z !== K - 1 || s;
-        for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
-          const wi = w[i], bi = b[i];
-          if (m && fz[i] || wi + w[i + 1] < 0.002 && wi + w[i + FN] < 0.002) {
-            qx[i] = qz[i] = 0;
-            continue;
-          }
-          qx[i] = (x === K - 1 && !e || m && fz[i + 1]) ? 0 : flux(qx[i], wi, w[i + 1], bi, b[i + 1], g, ax, wx, fr);
-          qz[i] = (!south || m && fz[i + FN]) ? 0 : flux(qz[i], wi, w[i + FN], bi, b[i + FN], g, az, wz, fr);
+        for (let i = first; i < last; i++) {
+          const wi = w[i], bi = b[i], east = w[i + 1], below = w[i + FN];
+          if (m && fz[i]) { qx[i] = qz[i] = 0; continue; }
+          qx[i] = (wi + east < 0.002 || i === row + K - 1 && !e || m && fz[i + 1]) ? 0 : flux(qx[i], wi, east, bi, b[i + 1], g, ax, wx, fr);
+          qz[i] = (wi + below < 0.002 || !south || m && fz[i + FN]) ? 0 : flux(qz[i], wi, below, bi, b[i + FN], g, az, wz, fr);
         }
       }
     }
     // no cell may give more than it holds
-    for (const t of L) for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = ((a > 0 ? a : 0) + (c < 0 ? -c : 0) + (d > 0 ? d : 0) + (e < 0 ? -e : 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
-    for (const t of L) for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
+    for (const t of L) for (let z = 0; z < K; z++) for (let i = t.spans[z * 2], end = t.spans[z * 2 + 1]; i < end; i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = (Math.max(a, 0) + Math.max(-c, 0) + Math.max(d, 0) + Math.max(-e, 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
+    for (const t of L) for (let z = 0; z < K; z++) for (let i = t.spans[z * 2], end = t.spans[z * 2 + 1]; i < end; i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
     for (const t of L) for (let n = 0; n < t.res.length; n++) { const i = t.res[n]; w[i] = Math.max(0, t.lev[n] - b[i]); }
   }
   tick(dt) {
@@ -154,14 +205,19 @@ export class Flood {
     const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; let n = 0; const many = this.on.size > 14, odd = this.odd ^= 1; for (const t of this.on.values()) {
       if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (many && (t.t & 1) !== odd && t.seen) continue; t.seen = 1;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
-        const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
+        const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i));
+        if (a > 0.006) { const nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
         // No temporary neighbour array for each dry cell. Keep summation order.
         let s = 0, c = 0;
-        for (let h = 0; h < BANK.length; h++) {
-          const j = i + BANK[h];
-          if (w[j] > 0.006) { s += b[j] + w[j]; c++; }
-        }
+        if (w[i - 1] > 0.006) { s += b[i - 1] + w[i - 1]; c++; }
+        if (w[i + 1] > 0.006) { s += b[i + 1] + w[i + 1]; c++; }
+        if (w[i - FN] > 0.006) { s += b[i - FN] + w[i - FN]; c++; }
+        if (w[i + FN] > 0.006) { s += b[i + FN] + w[i + FN]; c++; }
+        if (w[i - FN - 1] > 0.006) { s += b[i - FN - 1] + w[i - FN - 1]; c++; }
+        if (w[i - FN + 1] > 0.006) { s += b[i - FN + 1] + w[i - FN + 1]; c++; }
+        if (w[i + FN - 1] > 0.006) { s += b[i + FN - 1] + w[i + FN - 1]; c++; }
+        if (w[i + FN + 1] > 0.006) { s += b[i + FN + 1] + w[i + FN + 1]; c++; }
         const y = q ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX);
         D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
       }

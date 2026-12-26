@@ -5,6 +5,7 @@ import RAPIER from '../../vendor/rapier.js';
 import { V3, clamp, rand } from '../core/util.js';
 import { N, EDGE, TILE, SPAN } from '../world/terrain.js';
 import { ST, LINE } from '../world/stage.js';
+import { placeRow, sendRows } from '../render/instances.js';
 import { Tape } from './tape.js';
 
 export { RAPIER };
@@ -64,16 +65,16 @@ export class PropBatch {
   see(R) { this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
   sort(l, R, shade) {
-    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, bounds = this.bounds, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
+    const a = this.data, e = (this.now ? this.n : this.max) * 16, bounds = this.bounds, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
     for (let o = 0; o < e; o += 16) {
       const idx = o / 4, r = bounds[idx + 3];
       if (r < 0) continue;
       const x = bounds[idx], y = bounds[idx + 1], z = bounds[idx + 2];
       if (!(shade ? R.casts(x, y, z, r) : R.sees(x, y, z, r))) continue;
-      for (let i = 0; i < 16; i++) b[n + i] = a[o + i]; n += 16; if (D && drift(D, n / 2 - 8, a, o, old, o)) hot = n / 2;
+      placeRow(l, n, a, o); n += 16; if (D && drift(D, n / 2 - 8, a, o, old, o)) hot = n / 2;
     }
     if (D) { const k = Math.max(hot, this.hot); if (k) { this.mv.clearUpdateRanges(); this.mv.addUpdateRange(0, k); this.mv.needsUpdate = true; } this.hot = hot; if (!this.now) old.set(e < a.length ? a.subarray(0, e) : a); }
-    l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; }
+    l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) sendRows(l);
   }
 }
 
@@ -170,15 +171,19 @@ export class Physics {
   }
   /** A thin thing jammed between two heavy ones can be spun up without limit, and one bad number stops the whole solver. */
   sane(b, v) {
-    const w = b.rb.angvel(), W = Math.hypot(w.x, w.y, w.z), L = Math.hypot(v.x, v.y, v.z); if (W < 32 && L < 130) return; const ok = Number.isFinite(W + L), k = ok ? Math.min(1, 24 / W) : 0, m = ok ? Math.min(1, 95 / L) : 0; if (!ok) { const p = b.rb.translation(); if (!Number.isFinite(p.x + p.y + p.z)) b.rb.setTranslation(b.p, true); const q = b.rb.rotation(); if (!Number.isFinite(q.x + q.y + q.z + q.w)) b.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); }
+    const w = b.rb.angvel();
+    // Speeds clearly below both limits need no normalization. Keep the full norm
+    // for anything close to either threshold, and for bad values.
+    if (w.x * w.x + w.y * w.y + w.z * w.z < 31 * 31 && v.x * v.x + v.y * v.y + v.z * v.z < 129 * 129) return;
+    const W = Math.hypot(w.x, w.y, w.z), L = Math.hypot(v.x, v.y, v.z); if (W < 32 && L < 130) return; const ok = Number.isFinite(W + L), k = ok ? Math.min(1, 24 / W) : 0, m = ok ? Math.min(1, 95 / L) : 0; if (!ok) { const p = b.rb.translation(); if (!Number.isFinite(p.x + p.y + p.z)) b.rb.setTranslation(b.p, true); const q = b.rb.rotation(); if (!Number.isFinite(q.x + q.y + q.z + q.w)) b.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); }
     if (k < 1) b.rb.setAngvel(ok ? { x: w.x * k, y: w.y * k, z: w.z * k } : { x: 0, y: 0, z: 0 }, true); if (m < 1) { v.x = ok ? v.x * m : 0; v.y = ok ? v.y * m : 0; v.z = ok ? v.z * m : 0; b.rb.setLinvel(v, true); }
   }
   /** Has it stopped? Rubble in a heap shivers for ever and keeps its neighbours up, so whatever has gone nowhere for a while is put to sleep, and put back to sleep until something really moves it. */
-  settle(b, H) {
+  settle(b, H, v = b.rb.linvel()) {
     const m = b.spot ||= new Float32Array(7), p = b.p, q = b.q, near = (m[0] - p.x) ** 2 + (m[1] - p.y) ** 2 + (m[2] - p.z) ** 2 < 0.0016 && Math.abs(m[3] * q.x + m[4] * q.y + m[5] * q.z + m[6] * q.w) > 0.99985; // 4 cm, 2 degrees
     // One piece that shivers wakes all it touches, and they wake the rest, so what has been slow for a moment is held back a little more
     // each step until the whole heap is quiet at once. A log or a pumpkin on a slope would creep downhill for good; the valley's own things begin at rest.
-    const t = this.clock.t, v = b.rb.linvel(); if ((v.x - b.v.x) ** 2 + (v.y - b.v.y) ** 2 + (v.z - b.v.z) ** 2 > 0.09) { b.slow = b.lay = 0; return false; } // something has just pushed it
+    const t = this.clock.t; if ((v.x - b.v.x) ** 2 + (v.y - b.v.y) ** 2 + (v.z - b.v.z) ** 2 > 0.09) { b.slow = b.lay = 0; return false; } // something has just pushed it
     const slow = b.slow = b.v.lengthSq() < 0.25 ? (b.slow || 0) + H : 0; if (slow > 0.35) { const w = b.rb.angvel(), k = slow > 1 ? 0.6 : 0.85; b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, false); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, false); }
     const roll = b.born < 0.1 && t > 0.3 && t < 1 ? 2 : slow - (b.wood || b.L ? 1.2 : 0);
     if (!near) { m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; b.lay = 0; if (roll < 1.2) return false; } b.lay = (b.lay || 0) + H; if (roll >= 1.2) b.lay = 1; if (b.lay < 0.8) return false; b.rb.sleep(); return true;
@@ -191,8 +196,15 @@ export class Physics {
       if (!b.enabled) continue; if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
       const ts = b.fixed ? 1 : Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
-      const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2); if (calm && (b.rb.isSleeping() || !b.held && !b.think && !b.inWater && ts > 0.95 && this.settle(b, H))) { if (b.burning) this.burn(b, H, sim); continue; }
-      const lv = b.rb.linvel(); this.sane(b, lv); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
+      const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2);
+      if (calm && !quiet && b.rb.isSleeping()) { if (b.burning) this.burn(b, H, sim); continue; }
+      let lv = b.rb.linvel();
+      if (calm && !b.held && !b.think && !b.inWater && ts > 0.95) {
+        if (this.settle(b, H, lv)) { if (b.burning) this.burn(b, H, sim); continue; }
+        // Only the damping path writes a new velocity to Rapier.
+        if (b.slow > 0.35) lv = b.rb.linvel();
+      }
+      this.sane(b, lv); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
       _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 150 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
       if (wind > 14 && !calm && !b.held) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * mass * wind * 0.0016, y: (rand() - 0.5) * mass * wind * 0.0016, z: (rand() - 0.5) * mass * wind * 0.0016 }, true);
       // Archimedes, plus the river's own current

@@ -23,7 +23,7 @@ export class Fields {
     this.windOff = new THREE.Vector2();   // integral of the wind, so gust fronts travel smoothly
     const v4 = () => Array.from({ length: MAX_FIELDS }, () => new THREE.Vector4());
     this.uniforms = {
-      uFn: { value: 0 }, uFp: { value: v4() }, uFd: { value: v4() }, uFi: { value: v4() },
+      uFn: { value: 0 }, uFieldEnd: { value: new Int32Array(3) }, uFp: { value: v4() }, uFd: { value: v4() }, uFi: { value: v4() },
       uWind: { value: this.wind }, uWindOff: { value: this.windOff },
     };
   }
@@ -60,8 +60,15 @@ export class Fields {
     }
     if (this.list.some(f => f.dead)) { this.list = this.list.filter(f => !f.dead); this.group(); }
     const u = this.uniforms; u.uFn.value = Math.min(MAX_FIELDS, this.list.length);
+    // Each shader only visits the prefix that can contribute to its query.
+    // Keep the original field indices and order, including crush in both lists.
+    const end = u.uFieldEnd.value;
+    end.fill(0);
     for (let i = 0; i < u.uFn.value; i++) {
-      const f = this.list[i];
+      const f = this.list[i], type = f.type;
+      if (type === F.TIME) end[2] = i + 1;
+      else if (type !== F.WELL && type !== F.LIFT) end[0] = i + 1;
+      if (type === F.WELL || type === F.LIFT || type === F.CRUSH) end[1] = i + 1;
       u.uFp.value[i].set(f.p.x, f.p.y, f.p.z, f.r);
       u.uFd.value[i].set(f.d.x, f.d.y, f.d.z, f.type === F.TIME ? f.k : f.s * f.k);
       u.uFi.value[i].set(f.type, f.age, f.type === F.TIME ? f.s : f.param, f.t0);
@@ -149,14 +156,14 @@ export class Fields {
 
 export const FIELDS_GLSL = /* glsl */`
 #define NF ${MAX_FIELDS}
-uniform int uFn;
+uniform ivec3 uFieldEnd; // wind, gravity, local time
 uniform vec4 uFp[NF], uFd[NF], uFi[NF];
 uniform vec3 uWind;
 uniform vec2 uWindOff;
 vec3 windAt(vec3 p){
   float g=vnoise((p.xz-uWindOff)*.045);
   vec3 w=uWind*(.35+1.3*g*g);
-  for(int i=0;i<uFn;i++){
+  for(int i=0;i<uFieldEnd.x;i++){
     int t=int(uFi[i].x+.5); if(t==4||t==5||t==6) continue;
     vec3 q=p-uFp[i].xyz, d=uFd[i].xyz; float R=uFp[i].w, s=uFd[i].w, P=uFi[i].z;
     if(t==1){ float a=dot(q,d); q-=d*a; float k=1.2+max(a,0.)*(P>0.?P:.22); w+=d*(s*exp(-dot(q,q)/(k*k))*smoothstep(-1.,1.,a)*smoothstep(R,R*.5,a)); }
@@ -172,8 +179,8 @@ vec3 windAt(vec3 p){
 }
 vec4 accelAt(vec3 p){ // xyz extra acceleration, w remaining share of normal gravity
   vec4 o=vec4(0,0,0,1);
-  for(int i=0;i<uFn;i++){
-    int t=int(uFi[i].x+.5); float R=uFp[i].w, s=uFd[i].w; vec3 q=uFp[i].xyz-p; float r=length(q);
+  for(int i=0;i<uFieldEnd.y;i++){
+    int t=int(uFi[i].x+.5); if(t!=4&&t!=5&&t!=8) continue; float R=uFp[i].w, s=uFd[i].w; vec3 q=uFp[i].xyz-p; float r=length(q);
     if(t==4&&r<R){ o.xyz+=q/max(r,.5)*(s*smoothstep(R,R*.5,r)/(.35+r*.09)*smoothstep(0.,1.2,r)); o.w=min(o.w,1.-.92*smoothstep(R,R*.45,r)); }
     else if(t==5&&r<R){ float k=s*smoothstep(R,R*.86,r), w=uFi[i].z; if(w>1.) o.y-=k*9.81*(w<10.?w-1.:9.+3.257*log(w*.1)); else { float l=1.-w; o.w*=1.-k*l; o.y+=k*2.6*l*l*l*clamp((uFp[i].y+min(R*.3,15.)-p.y)*.4,-1.,1.); } }
     else if(t==8) o.y-=s*smoothstep(R,R*.6,length(q.xz));
@@ -183,7 +190,7 @@ vec4 accelAt(vec3 p){ // xyz extra acceleration, w remaining share of normal gra
 // Local clock: inside a stasis bubble time crawls from the moment the bubble opened.
 float timeAt(vec3 p){
   float T=uTime;
-  for(int i=0;i<uFn;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5){
+  for(int i=0;i<uFieldEnd.z;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5){
     float k=uFd[i].w*smoothstep(uFp[i].w,uFp[i].w*.96,distance(p,uFp[i].xyz));
     T=mix(T,uFi[i].w+(T-uFi[i].w)*uFi[i].z,k);
   }
@@ -191,7 +198,7 @@ float timeAt(vec3 p){
 }
 float timeRateAt(vec3 p){
   float s=1.;
-  for(int i=0;i<uFn;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5) s*=mix(1.,uFi[i].z,uFd[i].w*smoothstep(uFp[i].w,uFp[i].w*.96,distance(p,uFp[i].xyz)));
+  for(int i=0;i<uFieldEnd.z;i++) if(uFi[i].x>5.5&&uFi[i].x<6.5) s*=mix(1.,uFi[i].z,uFd[i].w*smoothstep(uFp[i].w,uFp[i].w*.96,distance(p,uFp[i].xyz)));
   return s;
 }
 `;
