@@ -40,7 +40,7 @@ export class Fields {
     for (const f of this.list) {
       f.age += dt;
       f.k = clamp(f.age / f.fadeIn) * (f.life === Infinity ? 1 : clamp((f.life - f.age) / f.fadeOut));
-      if (f.type === F.GUST) f.p.addScaledVector(f.d, dt * (f.speed || 26));
+      if (f.type === F.GUST) { f.p.addScaledVector(f.d, dt * (f.speed || 26)); f.param = Math.min(f.age * (f.speed || 26), 42 + f.r * 2); } // param: how far the air it has set moving trails behind
       f.onStep?.(f, dt);
       if (f.age >= f.life) { f.dead = true; f.onEnd?.(f); }
     }
@@ -65,7 +65,9 @@ export class Fields {
         const r2 = q.addScaledVector(f.d, -a).lengthSq(), w = 1.2 + Math.max(a, 0) * (f.param || 0.22);
         out.addScaledVector(f.d, s * Math.exp(-r2 / (w * w)) * smooth(-1, 1, a) * smooth(R, R * 0.5, a));
       } else if (f.type === F.GUST) {
-        out.addScaledVector(f.d, s * Math.exp(-2 * q.lengthSq() / (R * R)));
+        const l2 = q.lengthSq(), a = -q.dot(f.d); let e = Math.exp(-2 * l2 / (R * R));
+        if (a > 0 && a < f.param) e = Math.max(e, Math.exp(-1.7 * (l2 - a * a) / (R * R)) * smooth(1, 0.45, a / f.param) * (0.17 + 0.09 * Math.sin(a * 0.42 - f.age * 11)));
+        out.addScaledVector(f.d, s * e);
       } else if (f.type === F.VORTEX) {
         const r = Math.hypot(q.x, q.z); if (r > R * 4) continue;
         const h = clamp(q.y / Math.max(f.param, 1)), c = R * (0.22 + 0.78 * h), over = Math.max(r - c, 0) / (R * 0.9), e = s * Math.exp(-over * over) * smooth(1.25, 0.9, q.y / Math.max(f.param, 1)), inv = 1 / Math.max(r, 0.4);
@@ -142,7 +144,7 @@ vec3 windAt(vec3 p){
     int t=int(uFi[i].x+.5); if(t==4||t==5||t==6) continue;
     vec3 q=p-uFp[i].xyz, d=uFd[i].xyz; float R=uFp[i].w, s=uFd[i].w, P=uFi[i].z;
     if(t==1){ float a=dot(q,d); q-=d*a; float k=1.2+max(a,0.)*(P>0.?P:.22); w+=d*(s*exp(-dot(q,q)/(k*k))*smoothstep(-1.,1.,a)*smoothstep(R,R*.5,a)); }
-    else if(t==2) w+=d*(s*exp(-2.*dot(q,q)/(R*R)));
+    else if(t==2){ float l2=dot(q,q), a=-dot(q,d), e=exp(-2.*l2/(R*R)); if(a>0.&&a<P) e=max(e,exp(-1.7*(l2-a*a)/(R*R))*smoothstep(1.,.45,a/P)*(.17+.09*sin(a*.42-uFi[i].y*11.))); w+=d*(s*e); }
     else if(t==3){ float r=length(q.xz), h=clamp(q.y/max(P,1.),0.,1.), c=R*(.22+.78*h), o=max(r-c,0.)/(R*.9);
       float e=s*exp(-o*o)*smoothstep(1.25,.9,q.y/max(P,1.)), iv=1./max(r,.4);
       w.xz+=e*(vec2(-q.z,q.x)*iv-q.xz*iv*.42); w.y+=e*.75*exp(-r*r/(c*c*1.6)); }

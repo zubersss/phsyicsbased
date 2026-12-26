@@ -42,9 +42,9 @@ export class Particles {
     const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = this.S * this.S;
     this.dU = { t0: { value: null }, t1: { value: null }, t2: { value: null }, uS: this.uS, tLeaf: { value: this.atlas } };
     const mat = this.R.fx({
-      name: 'particles', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V float vT; V float vA; V float vSd;', vert: /* glsl */`
+      name: 'particles', quick: '(ty==2||ty==4||ty==14)?0.:max(o.a,max(o.r,max(o.g,o.b))*.7)*1.6-.05', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V float vT; V float vA; V float vSd;', vert: /* glsl */`
         int id=gl_InstanceID; ivec2 i=ivec2(id%int(uS),id/int(uS)); vec4 a=texelFetch(t0,i,0); vQ=position.xy; vC=vec4(0); vT=0.; vA=0.; vSd=0.; if(a.w<=0.){ gl_Position=vec4(9.,9.,9.,1.); vW=vec3(0); vZ=0.; return; }
-        vec4 b=texelFetch(t1,i,0), m=texelFetch(t2,i,0); int ty=int(b.w+.5); vT=float(ty); float n=sat(1.-a.w/m.x), s=m.y, hu=m.z; vA=n; vSd=m.w; vec3 v=b.xyz; float inn=smoothstep(0.,.08,n), out1=smoothstep(1.,.75,n);
+        vec4 b=texelFetch(t1,i,0), m=texelFetch(t2,i,0); int ty=int(b.w+.5); vT=float(ty); float n=sat(1.-a.w/m.x), s=m.y, hu=m.z; vA=n; vSd=m.w; vec3 v=b.xyz; float inn=min(1.,(m.x-a.w)*(ty==2||ty==4?6.:ty==0||ty==15||ty==12?30.:10.)+.1), out1=smoothstep(1.,.75,n);
         vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); float sp=length(v), st=0.; vec4 c=vec4(1);
         if(ty==0||ty==15){ float an=uTime*(1.+m.w*3.)*min(1.,sp)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); if(sp<.05){ X=vec3(cos(m.w*40.),0.,sin(m.w*40.)); Y=vec3(-X.z,.12,X.x); } else { X=normalize(cross(ax,vec3(sin(an),cos(an),.3))); Y=cross(ax,X); } vec3 lc=hu<.25?mix(S(96.,140.,46.),S(214.,196.,66.),hu*4.):hu<.6?mix(S(240.,196.,60.),S(236.,130.,40.),(hu-.25)*2.86):mix(S(226.,96.,34.),S(176.,48.,30.),(hu-.6)*2.5); if(ty==15) lc=mix(S(255.,70.,150.),S(255.,170.,210.),hu); c=vec4(lc,inn*out1); }
         else if(ty==1){ c=vec4(mix(S(255.,190.,80.),S(255.,60.,10.),n)*(9.*(1.-n)+1.)*(.6+.4*sin(uTime*20.+m.w*80.)),0.); s*=out1; st=.03; }
@@ -59,10 +59,11 @@ export class Particles {
         else if(ty==10){ c=vec4(mix(vec3(.25,.55,1.),vec3(.85,.5,1.),hu)*2.6*inn*out1,0.); st=.035; }
         else if(ty==11){ c=vec4(vec3(.75,1.,.30)*7.*pow(.5+.5*sin(uTime*2.2+m.w*70.),3.)*inn*out1*max(uNight,.25),0.); }
         else if(ty==12){ c=vec4(mix(S(110.,100.,100.),S(214.,140.,90.),hu),out1); }
-        else if(ty==13){ s*=(1.-n*.75)*inn; c=vec4(mix(vec3(1.,.62,.14),vec3(1.,.16,.02),n)*4.6*(1.-n*.8),.12*(1.-n)); }
+        else if(ty==13){ s*=(1.15-n*.6)*inn; c=vec4(1.,1.,1.,1.-n); }
         else if(ty==14){ c=vec4(uKeyCol*vec3(1.,.92,.7)*.75*inn*out1,0.); }
         if(ty==12){ s*=.75+.5*fract(m.w*17.); float an=n*m.x*(4.+m.w*7.)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); X=normalize(cross(ax,vec3(.31,.2,.9))); Y=cross(ax,X); vec3 X0=X*cos(an)+Y*sin(an), Z0=ax; Y=normalize(Y*cos(an)-X*sin(an)+Z0*.35); X=X0; c.rgb*=.55+.75*sat(dot(normalize(cross(X,Y)),uKeyDir)*sign(dot(cross(X,Y),uCam-a.xyz))*.5+.5); }
         bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; c.rgb*=uAmbSky*.9+uKeyCol*.42*sh+uFlash*.6; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }
+        if(ty==13){ vec3 up=normalize(vec3(0,1.6,0)+v*.35); X=normalize(cross(up,a.xyz-uCam)); Y=up*1.75; }
         if(st>0.&&sp>.4){ vec3 d=v/sp; Y=d*(1.+sp*st/max(s,.001)); X=normalize(cross(d,a.xyz-uCam)); }
         vec4 f=fogAt(a.xyz); c.rgb=mix(c.rgb,f.rgb*c.a,f.a*step(.01,c.a)); c*=mix(1.,1.-f.a,1.-step(.01,c.a)); vC=c; wpos=a.xyz+X*position.x*s+Y*position.y*s;`,
       frag: /* glsl */`
@@ -70,7 +71,9 @@ export class Particles {
         if(ty==0||ty==15){ vec2 u=(vec2(${TILE.LEAF % 4}.,${TILE.LEAF >> 2}.)+.5+vQ*.46)/4.; vec4 t=texture(tLeaf,u); if(t.a<.4) discard; o=vec4(c.rgb*(.5+t.r*.7),1.)*c.a*near; }
         else if(ty==2||ty==4){ float n1=vnoise(vQ*2.2+vSd*50.+vA*2.), n2=vnoise(vQ*5.+vSd*31.-vA*3.); float m=smoothstep(1.,.15,r+(n1-.5)*.9+(n2-.5)*.45); o=vec4(c.rgb*(.74+.42*sat(vQ.y*.6+.5+(n1-.5)*1.1)),1.)*c.a*m*soft*smoothstep(.4,3.,vZ); }
         else if(ty==12){ float an=atan(vQ.y,vQ.x); if(r>.62+.28*sin(floor(an*1.2+vSd*6.)*2.7+vSd*50.)) discard; float fc=step(0.,vQ.x*sin(vSd*30.)+vQ.y*cos(vSd*30.)+.1); o=vec4(c.rgb*(.72+.5*fc),1.)*c.a*smoothstep(.5,1.6,vZ); }
-        else if(ty==13){ float m=smoothstep(1.,.0,r+(vnoise(vQ*1.8+vSd*40.+vec2(0,-uTime*3.))-.5)*.8); o=c*m*m*soft*near; }
+        else if(ty==13){ // a tongue of flame: wide at the foot, licking up into a point, torn by the draught
+          float h=vQ.y*.5+.5, n1=vnoise(vec2(vQ.x*1.9+vSd*40.,h*2.6-uTime*3.4)), n2=vnoise(vec2(vQ.x*4.6-vSd*23.,h*6.-uTime*6.1)); float x=vQ.x+(n1-.5)*1.25*h+(n2-.5)*.35*h, wd=mix(.62,.06,pow(h,.75))*smoothstep(0.,.10,h);
+          float b=smoothstep(1.,.15,abs(x)/max(wd,.02))*smoothstep(.98,.45,h+(n2-.5)*.55), heat=b*(1.12-h*.75)*(.35+.65*vC.a); vec3 fc=mix(vec3(.55,.045,.005),vec3(1.7,.42,.04),smoothstep(.12,.5,heat)); fc=mix(fc,vec3(3.1,1.75,.62),smoothstep(.5,.95,heat)); o=vec4(fc*smoothstep(.04,.3,b),.22*b)*smoothstep(0.,.35,vC.a)*soft*near; }
         else if(ty==6||ty==5){ float m=smoothstep(1.,.3,r); o=vec4(c.rgb,1.)*c.a*m*near; }
         else { float m=exp(-r*r*4.5)-.011; o=c*max(m,0.)*soft*near; }`,
     }); this.attach(mat);

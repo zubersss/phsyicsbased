@@ -83,12 +83,12 @@ export class Renderer {
     return { main, shadow };
   }
   /** Forward effect drawn over the lit scene. Depth-tests by hand so shaders can also read depth. */
-  fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true }) {
+  fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true, quick = '0.' }) { // quick: how much of what is drawn here is small and fast, so that the gathering of frames takes it at once instead of averaging it away
     if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); this.uses(uniforms); const pre = blend === 'none' ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: blend === 'add' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
     return new THREE.ShaderMaterial({
       name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, depthTest: false, depthWrite: false, transparent: true, side, defines, ...pre,
       vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); vZ=gl_Position.w; }`,
-      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nout vec4 o;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n}`,
+      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
     });
   }
   pass(name, frag, uniforms = {}, defines = {}) {
@@ -153,7 +153,7 @@ export class Renderer {
     const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); dt.minFilter = dt.magFilter = N;
     v.g = this.target(w, h, { count: 3, depthBuffer: true, depthTexture: dt, minFilter: N, magFilter: N }); v.g.textures[0].type = THREE.UnsignedByteType; v.g.textures[2].format = THREE.RGFormat; v.depth = dt;
     v.lit = [0, 1].map(() => { const t = this.target(w, h, { count: 2 }); t.textures[1].format = THREE.RedFormat; t.textures[1].type = THREE.FloatType; t.textures[1].minFilter = t.textures[1].magFilter = N; return t; });
-    v.scene = this.target(w, h); const hw = w >> 1, hh = h >> 1;
+    v.scene = this.target(w, h, { count: 2 }); { const t = v.scene.textures[1]; t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.NearestFilter; } const hw = w >> 1, hh = h >> 1;
     v.gi = [0, 1].map(() => this.target(hw, hh)); v.giB = [0, 1].map(() => this.target(hw, hh)); v.vol = [0, 1, 2, 3].map(() => this.target(w >> 2, h >> 2));
     v.ldr = this.target(w, h, { type: THREE.UnsignedByteType }); v.move = this.target(w, h, { minFilter: N, magFilter: N });
     v.bloom = []; for (let i = 0, a = hw, b = hh; i < this.q.bloom; i++) { v.bloom.push([this.target(a, b), this.target(a, b)]); a >>= 1; b >>= 1; if (a < 4 || b < 4) break; }
@@ -318,7 +318,7 @@ export class Renderer {
 
     // God rays: march the view ray through the shadow cascades and the cloud layer.
     this.pVol = this.pass('volumetrics', `${H}${ATMOS}${SHADOWS}
-      uniform sampler2D tLn,tHist; uniform float uMist,uReset; out vec4 o; uniform int uLn; uniform vec4 uLp[24],uLc[24];
+      uniform sampler2D tLn,tHist; uniform float uMist,uReset,uQuick; out vec4 o; uniform int uLn; uniform vec4 uLp[24],uLc[24];
       void main(){
         float z=texture(tLn,uv0).r; vec3 d=worldAt(uv0,.5)-uCam; d=normalize(d); vec4 c0=uVP*vec4(uCam+d,1.); float len=min(z/max(c0.w,.05),150.);
         float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.58, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.078+.034; vec3 L=vec3(0); float a=0., tr=1.; // lit air also hides the lit air behind it
@@ -327,12 +327,12 @@ export class Renderer {
           a+=s*tr*de*st; tr*=exp(-de*st*.85); t+=st; }
         L=uKeyCol*a*ph;
         for(int i=0;i<uLn;i++){ vec3 q=uLp[i].xyz-uCam; float b=dot(q,d), h=sqrt(max(dot(q,q)-b*b,.02)); float x0=atan(-b/h), x1=atan((len-b)/h); L+=uLc[i].rgb*(x1-x0)/h*uMist*.55*smoothstep(uLp[i].w,uLp[i].w*.2,h); }
-        o=vec4(L,z); vec4 pc=uPVP*vec4(uCam+d*len*.6,1.); vec2 pu=pc.xy/pc.w*.5+.5; if(uReset<.5&&all(lessThan(abs(pu-.5),vec2(.5)))){ vec4 h=texture(tHist,pu); if(abs(h.a-z)<z*.25+.6) o.rgb=mix(h.rgb,L,.12); }
-      }`, { ...U('tLn', 'tHist'), uMist: { value: 0.02 }, uReset: { value: 0 } }, { VSTEPS: q.vol });
+        o=vec4(L,z); vec4 pc=uPVP*vec4(uCam+d*len*.6,1.); vec2 pu=pc.xy/pc.w*.5+.5; if(uReset<.5&&all(lessThan(abs(pu-.5),vec2(.5)))){ vec4 h=texture(tHist,pu); if(abs(h.a-z)<z*.25+.6) o.rgb=mix(h.rgb,L,mix(.12,.6,uQuick)); }
+      }`, { ...U('tLn', 'tHist'), uMist: { value: 0.02 }, uReset: { value: 0 }, uQuick: { value: 0 } }, { VSTEPS: q.vol });
     this.pVolBlur = this.pass('vol-blur', `${H} uniform sampler2D tI; uniform vec2 uDir; out vec4 o;
       void main(){ vec4 c=texture(tI,uv0); vec3 s=vec3(0); float w=0.; for(int i=-2;i<=2;i++){ vec4 t=texture(tI,uv0+uDir*float(i)); float k=exp(-float(i*i)*.28)*exp(-abs(t.a-c.a)/(c.a*.12+.3)); s+=t.rgb*k; w+=k; } o=vec4(s/w,c.a); }`, U('tI', 'uDir')); this.pVolBlur.uniforms.uDir.value = new THREE.Vector2();
     this.pExp = this.pass('exposure', `${H} uniform sampler2D tI,tOld; uniform float uK; out vec4 o; void main(){ float s=0.,w=0.; for(int y=0;y<9;y++)for(int x=0;x<13;x++){ vec2 u=(vec2(x,y)+.5+(h22(vec2(x,y)+mod(uFrame,64.))-.5)*.8)/vec2(13.,9.); float k=1.3-length(u-vec2(.5,.45)); vec3 c=texture(tI,u).rgb; s+=log2(clamp(dot(c,vec3(.25,.65,.10)),.004,12.))*k; w+=k; } float e=s/w; float old=texelFetch(tOld,ivec2(0),0).r; o=vec4(uK>.99||bad(old)?e:mix(old,e,uK)); }`, { ...U('tI', 'tOld'), uK: { value: 1 } });
-    this.pCopy = this.pass('copy', `${H} uniform sampler2D tI; out vec4 o; void main(){ o=texture(tI,uv0); }`, U('tI'));
+    this.pCopy = this.pass('copy', `${H} uniform sampler2D tI; layout(location=0) out vec4 o; layout(location=1) out vec4 oQ; void main(){ o=texture(tI,uv0); oQ=vec4(0); }`, U('tI'));
     this.pDown = this.pass('bloom-down', `${H} uniform sampler2D tI; uniform vec2 uPx; uniform float uFirst; out vec4 o;
       // the glow travels in rgb; how bright each neighbourhood is, in stops, rides along in alpha
       vec4 s(vec2 k){ vec4 t=texture(tI,uv0+k*uPx); vec3 c=t.rgb; if(uFirst>.5){ t.a=log2(clamp(dot(c,vec3(.25,.65,.10)),.004,12.)); float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.85,2.6,l); c=c/(1.+l*.06);} return vec4(c,t.a); }
@@ -342,7 +342,7 @@ export class Renderer {
 
     // Everything optical that happens in the lens: gravity bends light here, time drains colour, then the grade.
     this.pComp = this.pass('composite', `${H}${ATMOS}
-      uniform sampler2D tI,tVo,tBl,tLn,tEx; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave,uSlit,uSlit2; out vec4 o;
+      uniform sampler2D tI,tVo,tBl,tLn,tEx,tQk; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave,uSlit,uSlit2; out vec4 o;
       // AgX: bright, saturated light rolls off to white the way film does instead of clipping to a flat hue
       vec3 agx(vec3 v){ v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*max(v,1e-6); v=clamp((log2(v)+12.47393)/16.5,0.,1.); vec3 x2=v*v,x4=x2*x2; v=15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232; return v; }
       vec3 agxOut(vec3 v){ v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v; return pow(max(v,0.),vec3(2.2)); }
@@ -372,9 +372,9 @@ export class Renderer {
         c=mix(c*uTintS*2.,c,smoothstep(0.,.5,l)); c=mix(c,c*uTintH*1.0,smoothstep(.45,1.,l));
         c=mix(c,vec3(l)*vec3(1.12,.98,.72)+.02,uRew*.55); c+=uHurt*vec3(.25,-.02,-.02)*dot(cc,cc)*2.;
         float vg=1.-dot(cc,cc)*(.46+.6*uRew); c*=vg;
-        o=vec4(pow(sat3(c),vec3(1./2.2)),1.);
+        o=vec4(pow(sat3(c),vec3(1./2.2)),texture(tQk,uv).r);
       }`.replace('void main(){\n        vec2 uv=uv0;', 'vec3 sat3(vec3 c){return clamp(c,0.,1.);}\n      void main(){\n        vec2 uv=uv0;'), {
-      ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() }, uSlit: { value: new THREE.Vector4() }, uSlit2: { value: new THREE.Vector4() } });
+      ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx', 'tQk'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() }, uSlit: { value: new THREE.Vector4() }, uSlit2: { value: new THREE.Vector4() } });
     // Oil paint: an edge-following Kuwahara filter. Each quadrant is a candidate brush stroke; the calmest wins.
     const R = [0, 2, 3, 4][q.paint];
     this.pPaint = R ? this.pass('paint', `${H} uniform sampler2D tI,tLn; uniform float uAmt; out vec4 o; float L(vec2 k){return dot(texture(tI,uv0+k/uRes).rgb,vec3(.3,.6,.1));}
@@ -403,11 +403,12 @@ export class Renderer {
       void main(){
         vec2 q=uv0*uIn+uJit; ivec2 mx=ivec2(uIn)-1, c=clamp(ivec2(floor(q)),ivec2(0),mx); vec4 mv=texelFetch(tM,c,0); vec2 pu=uv0+mv.xy; bool off=mv.z<0.||any(greaterThan(abs(pu-.5),vec2(.5))); vec4 hh=off?vec4(0):hist(pu); float n=off?0.:min(hh.a*64.,mv.z);
         // with little to remember, take this frame's samples more broadly: a touch softer, but smooth, where it used to be steps and grain
-        float ripe=sat(n*.125), broad=mix(1.0,2.29,ripe); vec3 sum=vec3(0),m1=vec3(0),m2=vec3(0); float w=0.,wm=0.,cl=9.; int N=ripe<1.?9:5; // a pixel that knows itself well needs only its closest neighbours
-        for(int j=0;j<N;j++){ ivec2 i=c+T9[j]; vec3 s=Y(texelFetch(tI,clamp(i,ivec2(0),mx),0).rgb); vec2 d=vec2(i)+.5-q; float dd=dot(d,d), k=exp(-broad*dd), g=exp(-.6*dd); sum+=s*k; w+=k; cl=min(cl,dd); m1+=s*g; m2+=s*s*g; wm+=g; }
+        float ripe=sat(n*.125), broad=mix(1.0,2.29,ripe); vec3 sum=vec3(0),m1=vec3(0),m2=vec3(0); float w=0.,wm=0.,cl=9.,qk=0.; int N=ripe<1.?9:5; // a pixel that knows itself well needs only its closest neighbours
+        for(int j=0;j<N;j++){ ivec2 i=c+T9[j]; vec4 s4=texelFetch(tI,clamp(i,ivec2(0),mx),0); vec3 s=Y(s4.rgb); vec2 d=vec2(i)+.5-q; float dd=dot(d,d), k=exp(-broad*dd), g=exp(-.6*dd); qk=max(qk,s4.a*k); sum+=s*k; w+=k; cl=min(cl,dd); m1+=s*g; m2+=s*s*g; wm+=g; }
         vec3 cur=sum/w; float near=mix(1.,exp(-2.29*cl),ripe); m1/=wm; vec3 e=max(sqrt(max(m2/wm-m1*m1,0.))*(ripe<1.?1.5:1.7),vec3(.004)), h=off?cur:Y(hh.rgb), k=clamp(h,m1-e,m1+e);
         float clip=sat(length(h-k)*7.); n=mix(n,min(n,3.),clip); float move=sat(length(mv.xy*uRes)*.12);
-        float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(bad(r)) r=cur;
+        // qk: small quick things, such as leaves, sparks, spray and threads of light, are taken as they are
+        float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); al=max(al,qk*.72); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(bad(r)) r=cur;
         o=vec4(max(iY(r),0.),min(n+1.,63.)/64.); }`, { ...U('tI', 'tHist', 'tM'), uIn: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() } });
     this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec4 T4(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0);} vec3 T(ivec2 k){return T4(k).rgb;}
       void main(){
@@ -504,7 +505,7 @@ export class Renderer {
     let c = this.under; if (!c) { c = this.under = new THREE.Mesh(this.fsMesh.geometry); c.frustumCulled = c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; this.fxScene.add(c); } // the lit picture lies under the effects, in the same pass; being opaque, it is drawn first
     c.material = this.pCopy; this.pCopy.uniforms.tI.value = lit.textures[0];
     this.u.tScene.value = lit.textures[0]; this.u.tLin.value = lit.textures[1];
-    this.send(); this.gl.setRenderTarget(v.scene); this.forget(); this.gl.render(this.fxScene, cam);
+    this.send(); this.gl.setRenderTarget(v.scene); this.forget(2); this.gl.render(this.fxScene, cam);
   }
   render() {
     this.t0 = performance.now(); const v = this.view, u = this.u, cam = this.cam, gl = this.gl; gl.info.reset(); this.frame++; u.uFrame.value = this.frame; u.uStir.value = this.stir ? 1 : 0; this.stir = false;
@@ -526,13 +527,13 @@ export class Renderer {
       bl.tI.value = a.texture; bl.uDir.value.set(2 / v.w * 1.5, 0); this.fs(this.pBlur, v.giB[0]); bl.tI.value = v.giB[0].texture; bl.uDir.value.set(0, 2 / v.h * 1.5); this.fs(this.pBlur, v.giB[1]); gi = v.giB[1].texture;
     }
     at?.gpu('Sky and clouds'); if (this.frame % 4 === 0 || this.reset > 0) this.fs(this.pEnv, this.env); u.tEnv.value = this.env.texture; this.lightingPass(v, gi, cur); at?.gpu('Water and magic'); this.forwardPass(v, cam, cur); at?.gpu('Fog');
-    const vo = this.pVol.uniforms; vo.tLn.value = cur.textures[1]; const va = v.vol[this.frame & 1]; vo.tHist.value = v.vol[(this.frame + 1) & 1].texture; vo.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; this.fs(this.pVol, va);
+    const vo = this.pVol.uniforms; vo.tLn.value = cur.textures[1]; const va = v.vol[this.frame & 1]; vo.tHist.value = v.vol[(this.frame + 1) & 1].texture; vo.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; vo.uQuick.value = this.quick = Math.max(0, (this.quick || 0) - 0.06); this.fs(this.pVol, va);
     const vb = this.pVolBlur.uniforms; vb.tI.value = va.texture; vb.uDir.value.set(4 / v.w, 0); this.fs(this.pVolBlur, v.vol[2]); vb.tI.value = v.vol[2].texture; vb.uDir.value.set(0, 4 / v.h); this.fs(this.pVolBlur, v.vol[3]);
     at?.gpu('Glow and colour');
     const dn = this.pDown.uniforms, up = this.pUp.uniforms, bl = v.bloom; let src = v.scene.texture;
     bl.forEach(([t], i) => { dn.tI.value = src; dn.uFirst.value = i ? 0 : 1; dn.uPx.value.set(1 / t.width, 1 / t.height); this.fs(this.pDown, t); src = t.texture; });
     for (let i = bl.length - 2; i >= 0; i--) { up.tI.value = src; up.tHi.value = bl[i][0].texture; up.uPx.value.set(1 / bl[i + 1][0].width, 1 / bl[i + 1][0].height); this.fs(this.pUp, bl[i][1]); src = bl[i][1].texture; }
-    const c = this.pComp.uniforms; c.tI.value = v.scene.texture; c.tVo.value = v.vol[3].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
+    const c = this.pComp.uniforms; c.tI.value = v.scene.textures[0]; c.tQk.value = v.scene.textures[1]; c.tVo.value = v.vol[3].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
     at?.gpu('Sharpening'); // gather into the full-size picture
     const t = this.pTaa.uniforms, m = this.pMove.uniforms, ho = this.hist[this.frame & 1];
     m.tOwn.value = v.g.textures[2]; m.tD.value = v.depth; m.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; m.uJit.value.set(J[0], J[1]); m.uReset.value = this.reset > 0 ? 1 : 0; this.fs(this.pMove, v.move);
