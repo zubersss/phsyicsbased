@@ -45,8 +45,8 @@ export class Timber {
   hide(x) { const i = this.list.indexOf(x); if (i < 0) return; this.list.splice(i, 1); this.ids.push(x.id); x.body?.setEnabled(false); }
   show(x) { const y = this.make(x.t, x.core, x.c, x.planes, x.p, x.q, { burn: x.burn, fixed: x.body?.fixed }); if (x.body) this.sim.phys.remove(x.body); x.body = null; Object.assign(x, y); this.list[this.list.length - 1] = x; const b = x.body; if (b) { b.wood = x; b.sync = () => { x.p.copy(b.p); x.q.copy(b.q); x.burn = Math.max(x.burn, b.burn); }; b.onRemove = () => { if (x.body === b) x.body = null; }; } }
 
-  /** Cut along the plane through `o` with normal `n`. `x` is a standing tree, a felled one or a piece. Returns the parts. */
-  split(x, n, o, push = 1.2) {
+  /** Cut along the plane through `o` with normal `n`. `x` is a standing tree, a felled one or a piece. Returns the parts, the one on the side of `n` first. A `clean` cut moves nothing and throws nothing. */
+  split(x, n, o, push = 1.2, clean = false) {
     const S = this.sim, { phys, fx, destroy } = S; let src = x, restore, v = V3(), standing = false, t = x.t || x; if (this.nb > 420) return 0;
     if (x.type === 'tree') {
       if (!t.alive || t.soft) return 0; const b = t.felled && t.body, l = t.loose; const q = new THREE.Quaternion(), p = V3(), s = V3(); t.m.decompose(p, q, s); src = this.whole(t, p, q); standing = !t.felled; if (b) v.copy(b.v); if (l) v.copy(l.v);
@@ -56,11 +56,11 @@ export class Timber {
     const dims = parts.map(g => new THREE.Box3().setFromBufferAttribute(g.attributes.position).getSize(V3())); if (dims.some(d => Math.max(d.x, d.y, d.z) < 0.07 || Math.min(d.x, d.y, d.z) < 0.012)) return 0;
     if (x.type === 'tree') { if (standing) destroy.unseat(t); else if (t.body) t.body.setEnabled(false); else if (t.loose) this.loose.splice(this.loose.indexOf(t.loose), 1); t.alive = false; t.gone = true; t.felled = true; } else this.hide(x);
     const made = parts.map((g, i) => {
-      const k = i ? -1 : 1, off = g.userData.centre, c = off.clone().add(src.c), p = off.clone().applyQuaternion(src.q).add(src.p), pl = src.planes.map(e => e.slice()); pl.push([ln.x * k, ln.y * k, ln.z * k, (ld + ln.dot(src.c)) * k]); let low = 1e9; const a = g.attributes.position; for (let j = 0; j < a.count; j++) low = Math.min(low, a.getY(j) + c.y); const rooted = (standing || src.body?.fixed) && low < 0.1 && Math.abs(ln.y) > 0.3 && ln.y * k < 0;
+      const k = i ? -1 : 1, off = g.userData.centre, c = off.clone().add(src.c), p = off.clone().applyQuaternion(src.q).add(src.p), pl = src.planes.map(e => e.slice()); pl.push([ln.x * k, ln.y * k, ln.z * k, (ld + ln.dot(src.c)) * k]); let low = 1e9; const a = g.attributes.position; for (let j = 0; j < a.count; j++) low = Math.min(low, a.getY(j) + c.y); const rooted = (standing || src.body?.fixed) && low < 0.1 && (clean && Math.abs(ln.y) <= 0.3 || Math.abs(ln.y) > 0.3 && ln.y * k < 0);
       return this.make(t, g, c, pl, p, src.q, { burn: src.burn, fixed: rooted, v: rooted ? null : v.clone().addScaledVector(n, k * push * 0.7).add(V3(0, push * 0.35, 0)) });
     });
     if (standing) destroy.regrow.push({ t, at: S.clock.t + 320, save: t.home.clone() }); phys.log(() => { made.forEach(m => this.drop(m)); restore(); });
-    const r = Math.max(0.12, src.R || t.R); fx.burst(PT.CHIP, o, 12, { r, speed: 3.2, up: 1.4, life: 1.5, size: 0.06 }); if (made.some(m => m.leafy)) fx.burst(PT.LEAF, src.p.clone().add(V3(0, t.felled && !standing ? 0 : t.H * 0.6, 0)), 14, { r: 1.6, speed: 2, life: 6, size: 0.14, hue: t.hue }); return made;
+    const r = Math.max(0.12, src.R || t.R); if (clean) return made; fx.burst(PT.CHIP, o, 12, { r, speed: 3.2, up: 1.4, life: 1.5, size: 0.06 }); if (made.some(m => m.leafy)) fx.burst(PT.LEAF, src.p.clone().add(V3(0, t.felled && !standing ? 0 : t.H * 0.6, 0)), 14, { r: 1.6, speed: 2, life: 6, size: 0.14, hue: t.hue }); return made;
   }
   /** Something crushed or burned it. */
   shatter(b, burnt) {

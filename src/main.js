@@ -21,6 +21,7 @@ import { Water } from './world/water.js';
 import { Props } from './world/props.js';
 import { Village } from './world/village.js';
 import { Destruction } from './world/destruction.js';
+import { Blade } from './world/blade.js';
 import { Globes } from './world/globes.js';
 import { Flood } from './world/flood.js';
 import { Rills } from './world/rill.js';
@@ -63,7 +64,7 @@ class Game {
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); this.far = new FarForest(R, this.terrain, this.veg); this.aloft = new Aloft(R, this.terrain); });
     await step(0.60, 'Sowing grass', () => { this.push = Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 0)); this.grass = new Grass(R, atlas, this.push); });
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
-    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
+    await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.blade = new Blade(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); this.litter = new Litter(R, this.terrain, this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.player = new Player(this); this.powers = new Powers(this); });
     await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
@@ -73,7 +74,7 @@ class Game {
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
     R.onView = cam => { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize()); if (window.ResizeObserver) new ResizeObserver(() => { if (canvas.clientWidth !== this.wide || canvas.clientHeight !== this.tall) this.resize(); }).observe(canvas); // an iPhone says that it was turned before it knows its new size
-    await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
+    await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, this.blade.clod.main, this.blade.clod.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
     await step(0.99, 'Letting the light in', () => { R.rehearse(); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
     if (mobile && !rated && (params.has('rate') || !TEST && !params.has('q') && !store.get('quality', null))) await step(0.99, 'Measuring this phone', () => this.rate());
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.keep(); this.paused = true; if (!document.hidden && rated) store.set('rated', null); ui.lost(); }); // iOS takes the picture from a game in the background when it needs the memory
@@ -133,7 +134,7 @@ class Game {
     const fast = Math.max(1, clock.rate), quick = dt * Math.min(fast, 12);
     this.R.stir = true; this.travel(); const at = this.prof; at?.cpu('Magus and powers'); this.player.input(dt, live); this.powers.update(dt, live); const jobs = this.tasks; this.tasks = []; for (const f of jobs) if (f(dt)) this.tasks.push(f); fields.update(dt); this.sky.tick(dt, this);
     at?.cpu('Physics'); if (!rew) this.phys.step(dt * Math.min(fast, 6), this, fast > 1.2 ? 6 : this.mobile ? 2 : 3); else this.phys.rewind(dt);
-    at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
+    at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.blade.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3));
     at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
     this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); at?.cpu('Water'); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
     at?.cpu('Particles'); this.lamps(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); this.magic.update(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);

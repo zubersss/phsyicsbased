@@ -158,7 +158,7 @@ export class Physics {
     if (!near) { m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; b.lay = 0; if (roll < 1.2) return false; } b.lay = (b.lay || 0) + H; if (roll >= 1.2) b.lay = 1; if (b.lay < 0.8) return false; b.rb.sleep(); return true;
   }
   /** At a hundred metres a second things can slip through the ground between two steps. */
-  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } const off = Math.max(Math.abs(p.x), Math.abs(p.z)); if (off > EDGE - 2 || p.y > 2500) { if (p.y < -40 || off > EDGE + 300 || p.y > 2500) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
+  keepIn(b) { const p = b.p, l = b.v.length(); if (l > 95) { b.v.multiplyScalar(95 / l); b.setVel(b.v); } const off = Math.max(Math.abs(p.x), Math.abs(p.z)); if (off > EDGE - 2 || p.y > 2500) { if (p.y < -40 || off > EDGE + 300 || p.y > 2500) { if (b.wall || b.keep) { b.setEnabled(false); b.broken = this.clock.t; this.log(() => b.setEnabled(true)); } else this.remove(b); } return; } const y = this.T.height(p.x, p.z); if (p.y < y - 0.8 - (b.deep || 0)) { p.y = y + 0.4; b.rb.setTranslation(p, true); b.setVel(_a.set(b.v.x * 0.4, 0, b.v.z * 0.4)); } }
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {

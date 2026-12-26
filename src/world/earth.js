@@ -13,7 +13,7 @@ const T = 64, TN = EN / T, SIZE = WORLD / TN, DEEP = -17, half = THREE.DataUtils
 const OFF = [1, -1, EN, -EN, EN + 1, EN - 1, 1 - EN, -1 - EN], DIST = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(d => d * EC);
 export class Earth {
   constructor(sim) {
-    this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.built = new Map(); this.jobs = []; this.kept = new Map(); this.scars = []; this.acc = 0;
+    this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.built = new Map(); this.jobs = []; this.kept = new Map(); this.scars = []; this.firm = []; this.acc = 0;
     const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); this.rt.texture.wrapS = this.rt.texture.wrapT = THREE.RepeatWrapping; U.tDig.value = this.rt.texture;
     this.buf = new Uint16Array(T * T * 2); 
     sim.terrain.earth = this; sim.phys.earth = this;
@@ -66,6 +66,13 @@ export class Earth {
       if (q < hw) { const u = q / hw; put(i, -depth * tp * (1 - Math.pow(u, 1.7)) * (1 + 0.1 * n), 1); } else { const e = (q - hw) / (w * 0.75 + 0.35), c = noise2(t * L * 1.4 + sd, s * 1.6) * 0.5 + 0.5; if (e < 2) put(i, depth * 0.15 * tp * Math.exp(-e * e * 2.2) * smooth(0, 0.16, e) * (0.35 + 1.3 * c), clamp(1.05 - e * 0.62 - c * 0.34)); }
     }), 16);
   }
+  /** The line a keen blade leaves along a row of points: straight, narrow and deep, with hardly a lip. Nothing is thrown about, so nothing slides. */
+  carve(pts, w, depth) {
+    const near = new Map(), hw = w / 2, R = hw + 0.7; let L = 0; for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), e = 0.25 / Math.max(l, 0.25), from = L; if (l < 0.01) continue; this.strip(a.x, a.z, b.x, b.z, R, -e, 1 + e, (c, t, s) => { const q = Math.abs(s), o = near.get(c); if (!o || q < o[0]) near.set(c, [q, from + t * l]); }); L += l; }
+    const tp = Math.min(3.5, L * 0.3); return this.open(put => { for (const [i, [q, at]] of near) { const k = smooth(-0.3, tp, at) * smooth(L + 0.3, L - tp, at); if (q < hw) put(i, -depth * k * (1 - Math.pow(q / hw, 3) * 0.7), k); else { const e = (q - hw) / 0.7; put(i, 0.05 * k * (1 - e), clamp(0.9 - e) * k); } } }, 0);
+  }
+  /** Take the ground down to a surface: fn(x, z) is its height, or null where nothing is to change. */
+  plane(fn, x0, z0, x1, z1) { const at = (v, o) => clamp(Math.floor((v - o) / EC), 1, EN - 2); return this.open(put => { for (let iz = at(z0, ST.z0); iz <= at(z1, ST.z0); iz++) for (let ix = at(x0, ST.x0); ix <= at(x1, ST.x0); ix++) { const y = fn((ix + 0.5) * EC + ST.x0, (iz + 0.5) * EC + ST.z0); if (y === null) continue; const i = iz * EN + ix, h = this.base(i) + this.d[i]; if (y < h) put(i, y - h, 1); } }, 0); }
   /** A bowl with a rim, and what it threw out lying in rays round it. */
   crater(x, z, r, depth, { lip = 0.2, rays = 1 } = {}) {
     const sd = x * 0.31 + z * 0.17; return this.open(put => this.strip(x - r * 2.4, z, x + r * 2.4, z, r * 2.4, 0, 1, i => {
@@ -92,10 +99,10 @@ export class Earth {
   /** Steepest slope this ground holds. */
   hold(x, z) { const T = this.sim.terrain, a = T.land(x, z, 0), b = T.land(x, z, 1), c = T.land(x, z, 2); return 1.25 - a * 0.30 - b * 0.20 - c * 0.45; }
   slide(rew) {
-    const { d, f, mark, list } = this, S = this.sim, cap = S.mobile ? 7000 : 16000; if (!list.length || rew) return; const next = [], mv = []; let shown = 0, sum = 0, mx = 0, mz = 0, start = list.length > cap ? (this.off = ((this.off || 0) + cap) % list.length) : 0, n = Math.min(cap, list.length);
+    const { d, f, mark, list } = this, S = this.sim, cap = S.mobile ? 7000 : 16000; if (!list.length || rew) return; const next = [], mv = [], { firm } = this; let shown = 0, sum = 0, mx = 0, mz = 0, start = list.length > cap ? (this.off = ((this.off || 0) + cap) % list.length) : 0, n = Math.min(cap, list.length);
     for (let q = 0; q < list.length; q++) {
       const i = list[(q + start) % list.length]; if (q >= n) { next.push(i); continue; } const life = mark[i]; if (rand() < 0.45) { next.push(i); continue; }
-      const x = ((i & (EN - 1)) + 0.5) * EC + ST.x0, z = ((i >> 11) + 0.5) * EC + ST.z0, B = this.base(i), h = B + d[i], hold = this.hold(x, z); let best = 0, to = -1; for (let k = 0; k < 8; k++) { const j = i + OFF[k]; if (j < 0 || j >= EN * EN) continue; const b = this.base(j), ex = h - b - d[j] - Math.max(hold * DIST[k], B - b + 0.03); if (ex > best * 1.0001) { best = ex; to = j; } }
+      const x = ((i & (EN - 1)) + 0.5) * EC + ST.x0, z = ((i >> 11) + 0.5) * EC + ST.z0; if (firm.length && firm.some(g => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && g.in(x, z, -1.3))) { next.push(i); continue; } const B = this.base(i), h = B + d[i], hold = this.hold(x, z); let best = 0, to = -1; for (let k = 0; k < 8; k++) { const j = i + OFF[k]; if (j < 0 || j >= EN * EN) continue; const b = this.base(j), ex = h - b - d[j] - Math.max(hold * DIST[k], B - b + 0.03); if (ex > best * 1.0001) { best = ex; to = j; } }
       if (best > 0.05) {
         // walls stand for a moment, then a bite of them goes
         const m = Math.min(best * 0.5, 0.12 + best * 0.3); mv.push(i, to, m, f[i], f[to]); d[i] -= m; d[to] += m; f[i] = Math.max(f[i], Math.min(255, f[i] + m * 420)); f[to] = Math.max(f[to], Math.min(255, 90 + m * 500)); this.touch(i); this.touch(to); this.used[((to >> 11) >> 6) * TN + ((to & (EN - 1)) >> 6)] = 1; sum += m; mx += x * m; mz += z * m;
@@ -118,7 +125,7 @@ export class Earth {
   tick(dt) {
     const S = this.sim, rew = S.clock.rate < 0; if (S.clock.rate > 0) { this.acc += Math.min(dt * S.clock.rate, 0.1); if (this.acc > 0.05) { this.acc = 0; this.slide(rew); } } if (this.scars.length) this.heal(dt);
     this.jobs = this.jobs.filter(j => S.clock.rate > 0 ? j(dt * Math.min(S.clock.rate, 4)) !== false : true);
-    if (this.up.size) this.upload(this.flush ? 1e9 : S.mobile ? 6 : 12); this.flush = false;
+    if (this.up.size || this.col.size) this.upload(this.flush ? 1e9 : S.mobile ? 6 : 12); this.flush = false;
   }
   upload(n) {
     // Straight to the texture: the renderer's own copy first asks the driver five questions, and on a phone every answer is a wait for the graphics chip.

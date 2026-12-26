@@ -342,7 +342,7 @@ export class Renderer {
 
     // Everything optical that happens in the lens: gravity bends light here, time drains colour, then the grade.
     this.pComp = this.pass('composite', `${H}${ATMOS}
-      uniform sampler2D tI,tVo,tBl,tLn,tEx; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave; out vec4 o;
+      uniform sampler2D tI,tVo,tBl,tLn,tEx; uniform vec4 uLens[3]; uniform float uAsp,uRew,uStasis,uHurt,uExpo; uniform vec4 uGrade; uniform vec3 uTintS,uTintH; uniform vec4 uWave,uSlit,uSlit2; out vec4 o;
       // AgX: bright, saturated light rolls off to white the way film does instead of clipping to a flat hue
       vec3 agx(vec3 v){ v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*max(v,1e-6); v=clamp((log2(v)+12.47393)/16.5,0.,1.); vec3 x2=v*v,x4=x2*x2; v=15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232; return v; }
       vec3 agxOut(vec3 v){ v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v; return pow(max(v,0.),vec3(2.2)); }
@@ -355,10 +355,11 @@ export class Renderer {
         for(int i=0;i<3;i++) if(uLens[i].z>0.){ vec2 q=(uv0-uLens[i].xy)*vec2(uAsp,1.); float r=length(q), R=uLens[i].z; float zc=texture(tLn,uv0).r; 
           float b=R*R*2.6/max(r,R*.35); vec2 k=q/max(r,1e-4)*b*smoothstep(R*9.,R*2.,r); uv-=k/vec2(uAsp,1.)*uLens[i].w; dark*=mix(1.,smoothstep(R*.94,R*1.06,r),uLens[i].w); ring+=uLens[i].w*(exp(-pow((r-R*1.18)/(R*.09),2.))*1.6+exp(-pow((r-R*1.5)/(R*.4),2.))*.25); }
         if(uWave.z>0.){ vec2 q=(uv0-uWave.xy)*vec2(uAsp,1.); float r=length(q); float w=exp(-pow((r-uWave.z)/.05,2.)); uv-=q/max(r,1e-3)*w*uWave.w/vec2(uAsp,1.); }
+        float cut=0.; if(uSlit2.z>0.){ vec2 q=(uv0-uSlit.xy)*vec2(uAsp,1.); float s=dot(q,vec2(-uSlit.w,uSlit.z)), t=abs(dot(q,uSlit.zw))/uSlit2.x; uv+=uSlit.zw/vec2(uAsp,1.)*uSlit2.y*sign(s)*smoothstep(1.25,.9,t); cut=(exp(-abs(s)*900.)*2.2+exp(-abs(s)*130.)*.5)*smoothstep(1.02,.8,t)*uSlit2.z; } // a blade has passed: for a blink the two sides of the picture do not quite meet
         vec2 cc=uv0-.5; float ca=.0006+.004*uRew+.003*uHurt; vec3 c;
         c.r=texture(tI,uv+cc*ca).r; c.g=texture(tI,uv).g; c.b=texture(tI,uv-cc*ca).b;
         c+=mist(uv); vec4 bl=texture(tBl,uv); c+=bl.rgb*.085;
-        c*=dark; c+=ring*vec3(.75,.55,1.25)*dark;
+        c*=dark; c+=ring*vec3(.75,.55,1.25)*dark+cut*vec3(1.5,1.1,2.3);
         vec4 sp=uVP*vec4(uCam+uSunDir*900.,1.); vec2 su=sp.xy/sp.w*.5+.5; // the sun in the lens
         if(sp.w>0.&&uSunDir.y>-.05&&all(lessThan(abs(su-.5),vec2(.75)))){ float vis=0.; for(int i=0;i<6;i++){ vec2 k=clamp(su+vec2(cos(float(i)*1.05),sin(float(i)*1.05))*vec2(.009/uAsp,.009)*float(1+(i&1)),.002,.998); vis+=step(1500.,texture(tLn,k).r)*sat(texture(tI,k).g*.7-.35); } vis=vis/6.*(1.-uStorm)*(1.-uNight)*smoothstep(.75,.4,max(abs(su.x-.5),abs(su.y-.5)));
           if(vis>.002){ vec2 q=(uv0-su)*vec2(uAsp,1.), ax=(vec2(.5)-su)*vec2(uAsp,1.); float r=length(q); vec3 fl=uSunCol*(.30*exp(-r*2.6)+.16*exp(-r*r*60.)+.10*exp(-abs(q.y)*70.)*exp(-abs(q.x)*2.2));
@@ -373,7 +374,7 @@ export class Renderer {
         float vg=1.-dot(cc,cc)*(.46+.6*uRew); c*=vg;
         o=vec4(pow(sat3(c),vec3(1./2.2)),1.);
       }`.replace('void main(){\n        vec2 uv=uv0;', 'vec3 sat3(vec3 c){return clamp(c,0.,1.);}\n      void main(){\n        vec2 uv=uv0;'), {
-      ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() } });
+      ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() }, uSlit: { value: new THREE.Vector4() }, uSlit2: { value: new THREE.Vector4() } });
     // Oil paint: an edge-following Kuwahara filter. Each quadrant is a candidate brush stroke; the calmest wins.
     const R = [0, 2, 3, 4][q.paint];
     this.pPaint = R ? this.pass('paint', `${H} uniform sampler2D tI,tLn; uniform float uAmt; out vec4 o; float L(vec2 k){return dot(texture(tI,uv0+k/uRes).rgb,vec3(.3,.6,.1));}

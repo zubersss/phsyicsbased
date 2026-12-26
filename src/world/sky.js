@@ -50,7 +50,8 @@ export class Sky {
   clear(x, z, r, a) { this.disc(x, z, r, (i, f) => { const k = Math.min(1, a * f * 2.2); this.cut[i] = Math.max(this.cut[i], k); this.d[i] *= 1 - k; this.ch[i] *= 1 - k; }); }
   /** Split the clouds along a line, folding the cut material into two banks. */
   slice(x, z, dx, dz, len, w) {
-    for (let t = -len; t <= len; t += 9) for (let s = -w * 2.6; s <= w * 2.6; s += 9) { const e = 1 - smooth(len * 0.75, len, Math.abs(t)), i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s), a = Math.abs(s) / (w * (0.35 + 0.65 * e)); if (a < 1) { this.cut[i] = Math.max(this.cut[i], 1.6 * e); this.d[i] *= 1 - e; this.ch[i] *= 1 - e; } else if (a < 2) this.d[i] = Math.min(1, this.d[i] + 0.1 * e); }
+    const c = SIZE / N, seen = new Set(), W = Math.max(w, c * 1.5); // never narrower than the map can draw: cells are asked how far they lie from the line, so a slanting cut has clean edges
+    for (let t = -len; t <= len; t += c * 0.7) for (let s = -W * 2.4; s <= W * 2.4; s += c * 0.7) { const i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s); if (seen.has(i)) continue; seen.add(i); let X = ((i % N) + 0.5) * c - SIZE / 2 - x, Z = ((i / N | 0) + 0.5) * c - SIZE / 2 - z; X -= Math.round(X / SIZE) * SIZE; Z -= Math.round(Z / SIZE) * SIZE; const T = X * dx + Z * dz, a = Math.abs(Z * dx - X * dz) / W, e = 1 - smooth(len * 0.72, len, Math.abs(T)), q = e * (1 - smooth(0.55, 1.35, a)); if (q > 0.01) { this.cut[i] = Math.max(this.cut[i], 1.6 * q); this.d[i] *= 1 - q; this.ch[i] *= 1 - q; } else if (a < 2.3) this.d[i] = Math.min(1, this.d[i] + 0.08 * e); }
   }
   /** Where a ray meets the cloud deck. */
   aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (CLOUD_BASE + 40 - o.y) / d.y); return V3(o.x + d.x * t, CLOUD_BASE + 20, o.z + d.z * t); }
