@@ -231,27 +231,29 @@ export class Renderer {
       float dens(vec3 p,float fine,out float ch){
         vec4 m=textureLod(tCloudMap,p.xz/uCloud.x+.5,0.); ch=m.g; float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y); if(h<0.||h>1.) return 0.; if(ch>.08){ h-=ch*.34*roll(p.xz); if(h<0.) return 0.; } // a storm hangs in rolls and rags
         float cov=m.r; if(cov<.06) return 0.;
-        float prof=smoothstep(0.,.08,h)*smoothstep(1.,.35+.3*ch,h/max(.22,min(1.,cov*1.25))), top=cov*1.38*prof; if(top<.02) return 0.;
-        vec3 q=p*.0042+vec3(uCloudT*.0006,0,uCloudT*.0004); float n=textureLod(tVol,q,0.).r*.60+textureLod(tVol,q*3.1+.4,0.).r*.27; n+=fine>.5?textureLod(tVol,q*8.3,0.).r*.13:.065;
-        float x=top-(1.-n)*(.92-ch*.35); x-=smoothstep(.34,.0,h)*(1.-n)*.8*(1.-ch); // the underside is as uneven as the top
-        return x<=0.?0.:x*2.2+smoothstep(0.,.16,x)*.55;
+        float prof=smoothstep(0.,.10,h)*smoothstep(1.,.30+.35*ch,h/max(.24,min(1.,cov*1.3))), top=cov*1.42*prof; if(top<.02) return 0.;
+        vec3 q=p*.0040+vec3(uCloudT*.0006,0,uCloudT*.0004); float n=textureLod(tVol,q,0.).r, b=textureLod(tVol,q*2.9+.4,0.).r, x=top-(1.-n*.62-b*.30)*(1.02-ch*.38); x-=smoothstep(.30,.0,h)*(1.-n)*.62*(1.-ch); // the underside is as uneven as the top
+        if(x<=-.06) return 0.; if(fine>.5) x-=(.64-textureLod(tVol,q*8.7,0.).r)*.44*(1.-smoothstep(.0,.42,x)); // the finest curls only gnaw at the rim
+        return x<=0.?0.:smoothstep(0.,.13,x)*(.45+x*1.5);
       }
       void main(){
         vec2 uv=(floor(gl_FragCoord.xy)*2.+uOff+.5)/uCS, e=1.6/uCS; if(max(max(texture(tD,uv).r,max(texture(tD,uv+e).r,texture(tD,uv-e).r)),max(texture(tD,uv+vec2(e.x,-e.y)).r,texture(tD,uv+vec2(-e.x,e.y)).r))<1.){o=vec4(0,0,0,1);return;}
         vec3 d=normalize(worldAt(uv,1.)-uCam); if(d.y<.015){o=vec4(0,0,0,1);return;}
         float jt=ign(gl_FragCoord.xy+5.588*mod(floor(uFrame*.25),32.)); vec3 au=aurora(d,jt); float t0=(uCloud.y-uCam.y)/d.y,t1=(uCloud.z-uCam.y)/d.y; if(t0>4600.||t1<0.){o=vec4(au,1);return;} t0=max(t0,0.); t1=min(t1,t0+900.);
-        float st=(t1-t0)/float(CSTEPS), t=t0+st*jt; float T=1.; vec3 L=vec3(0); float mt=0.,mw=0.;
-        float mu=dot(d,uKeyDir), fw=max(mu,0.), ph=.42+.9*pow(fw,5.)+2.2*pow(fw,32.);
-        for(int i=0;i<CSTEPS;i++){ vec3 p=uCam+d*t; float ch; float s=dens(p,1.,ch);
-          if(s>.002){ float a=exp(-s*st*.020), c2, sh=dens(p+uKeyDir*11.,1.,c2)*14.+dens(p+uKeyDir*38.,0.,c2)*36.+dens(p+uKeyDir*105.,0.,c2)*70.;
+        float st=(t1-t0)/float(CSTEPS), ds=st, t=t0+st*jt; int gap=0; float T=1.; vec3 L=vec3(0); float mt=0.,mw=0.;
+        float mu=dot(d,uKeyDir), fw=max(mu,0.), ph=.44+.75*pow(fw,5.)+1.35*pow(fw,26.);
+        for(int i=0;i<CSTEPS+6&&t<t1;i++){ vec3 p=uCam+d*t; float ch; float s=dens(p,1.,ch);
+          if(s>.002){ gap=0; if(ds==st&&st>9.){ ds=max(st*.3,6.); t+=ds-st; continue; } // long strides through clear air; where a cloud begins, one stride back and on in short steps
+            float a=exp(-s*ds*.052), c2, sh=dens(p+uKeyDir*7.,1.,c2)*11.+dens(p+uKeyDir*26.,0.,c2)*27.+dens(p+uKeyDir*84.,0.,c2)*78.;
             // light that has bounced inside the cloud: each bounce sees a thinner cloud and forgets where the sun was
-            float li=exp(-sh*.020)*ph*1.25+exp(-sh*.0065)*.34+exp(-sh*.0020)*.15; li*=1.-.45*exp(-s*2.4)*(1.-fw);
+            float li=exp(-sh*.050)*ph*1.15+exp(-sh*.015)*.46+exp(-sh*.0042)*.24; li*=1.-.35*exp(-s*3.)*(1.-fw);
             float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y);
-            vec3 am=mix(uAmbSky*.42+uSkyHor*.16,uSkyTop*.45+uSkyMid*.62,smoothstep(0.,.7,h)); am*=mix(1.,ch>.08?mix(.20,.92,pow(roll(p.xz),1.6)):.5,sat(ch*1.2));
-            vec3 c=uKeyCol*li*.64*(1.-ch*.75)+am*1.12; c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
+            vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); am*=mix(1.,ch>.08?mix(.20,.92,pow(roll(p.xz),1.6)):.5,sat(ch*1.2));
+            vec3 c=mix(uKeyCol,vec3(dot(uKeyCol,vec3(.3,.6,.1))),.38)*li*.64*(1.-ch*.75)+am*1.05; c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
             c+=vec3(.25,.75,.5)*sat(ch-.55)*.05;
             L+=T*(1.-a)*c; mt+=t*T*(1.-a); mw+=T*(1.-a); T*=a; if(T<.02){T=0.;break;} }
-          t+=st; }
+          else if(ds<st&&++gap>2) ds=st;
+          t+=ds; }
         if(mw>0.){ float dist=mt/mw, f=1.-exp(-pow(dist*.00056,1.6)); L=mix(L,skyGrad(d)*(1.-T),f); }
         o=vec4(L+au*T,T); if(bad(o)) o=vec4(0,0,0,1);
       }`, { ...U('tD'), uOff: { value: new THREE.Vector2() }, uCS: { value: new THREE.Vector2() } }, { CSTEPS: q.clouds });
@@ -282,10 +284,9 @@ export class Renderer {
         if(d>=1.){
           vec3 c=skyGrad(rd); float mu=dot(rd,uSunDir);
           if(uNight>.01) c+=uNight*(1.-uStorm)*stars(rd)*vec3(.85,.92,1.)*smoothstep(0.,.2,rd.y);
-          // the big flat sun and its painted rays
-          float disc=smoothstep(.99885,.99905,mu); c=mix(c,uSunCol*1.25+vec3(.9,.75,.25),disc*(1.-uStorm*.9)*step(-.12,uSunDir.y));
-          vec3 rx=normalize(cross(uSunDir,vec3(.01,1,0))), ry=cross(rx,uSunDir); vec2 an=normalize(vec2(dot(rd,rx),dot(rd,ry))+1e-5); // noise along a circle has no seam, noise along an angle has
-          float ray=vnoise(an*7.+31.)*.6+vnoise(an*19.+57.)*.4; ray=smoothstep(.48,.62,ray); c+=uSunCol*ray*.026*smoothstep(-.4,.85,mu)*smoothstep(.02,.4,rd.y)*(1.-uStorm);
+          // the big flat sun
+          float disc=smoothstep(.99885,.99905,mu); c=mix(c,uSunCol*2.6+vec3(.9,.75,.35),disc*(1.-uStorm*.9)*step(-.12,uSunDir.y));
+          float hz=max(mu,0.); c+=mix(uSunCol,vec3(dot(uSunCol,vec3(.35,.5,.15))),.45)*(pow(hz,1100.)*1.3+pow(hz,170.)*.42+pow(hz,24.)*.13)*(1.-disc)*(1.-uStorm)*step(-.12,uSunDir.y); // the air itself shines round the sun, softly: anything with an edge here shows as stripes in every gap of the clouds
           vec3 md=-uSunDir; md=normalize(vec3(md.x,abs(md.y)*.8+.12,md.z)); float mm=dot(rd,md); c+=uNight*(smoothstep(.99955,.99965,mm)*vec3(1.5,1.6,1.7)*(.75+.25*vnoise(rd.xy*160.))+pow(max(mm,0.),220.)*vec3(.10,.13,.2));
           vec4 cl=texture(tCl,uv0); c=c*cl.a+cl.rgb;
           c=mix(c,skyGrad(normalize(vec3(rd.x,.03,rd.z))),smoothstep(.05,-.02,rd.y));
