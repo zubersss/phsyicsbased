@@ -80,13 +80,20 @@ function part(src, n, d, up, low, rim) {
 const RING = Array.from({ length: 12 }, (_, i) => [Math.cos(i / 6 * Math.PI), Math.sin(i / 6 * Math.PI)]);
 /** The corners of a collider in the world, given where its body is. */
 function corners(c, p, q) {
+  if (c.shape.vertices?.length > 200) c.clearShapeCache(); // what it was made from may be far more than its hull
   const s = c.shape, o = [], t = c.translationWrtParent?.() || { x: 0, y: 0, z: 0 }, r = c.rotationWrtParent?.() || ID, T = V3(t.x, t.y, t.z), R = new THREE.Quaternion(r.x, r.y, r.z, r.w), add = (x, y, z) => { const v = V3(x, y, z).applyQuaternion(R).add(T).applyQuaternion(q).add(p); o.push(v); };
   if (s.type === S3.Cuboid) { const h = s.halfExtents; for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) add(x * h.x, y * h.y, z * h.z); } else if (s.type === S3.Cylinder) for (const [a, b] of RING) { add(a * s.radius, -s.halfHeight, b * s.radius); add(a * s.radius, s.halfHeight, b * s.radius); } else if (s.type === S3.Cone) { add(0, s.halfHeight, 0); for (const [a, b] of RING) add(a * s.radius, -s.halfHeight, b * s.radius); }
   else if (s.type === S3.Ball || s.type === S3.Capsule) { const h = s.halfHeight || 0, k = s.radius; add(0, h + k, 0); add(0, -h - k, 0); for (const [a, b] of RING) for (const y of [-1, 1]) add(a * k * 0.8, y * (h + k * 0.5), b * k * 0.8); } else if (s.vertices) for (let i = 0; i < s.vertices.length; i += 3) add(s.vertices[i], s.vertices[i + 1], s.vertices[i + 2]); return o;
 }
+/** Of many points in one plane, only the outline: a cut joins every corner above with every one below, and kept whole they would multiply with every further cut. */
+function rimOf(c, n) {
+  if (c.length < 4) return c; const ux = (Math.abs(n.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)).cross(n).normalize(), uy = V3().crossVectors(n, ux), q = c.map(p => ({ p, x: p.dot(ux), y: p.dot(uy) })).sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = L => { const h = []; for (const p of L) { while (h.length > 1) { const a = h[h.length - 2], b = h[h.length - 1]; if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 1e-7) break; h.pop(); } h.push(p); } h.pop(); return h; };
+  const o = [...half(q), ...half(q.reverse())].filter((p, i, L) => { const k = L[(i + 1) % L.length]; return Math.abs(p.x - k.x) + Math.abs(p.y - k.y) > 0.004; }), step = Math.max(1, o.length / 24), r = []; if (o.length < 3) return [q[0].p, q[q.length - 1].p]; for (let i = 0; i < o.length - 1e-6; i += step) r.push(o[Math.floor(i)].p); return r;
+}
 /** Split the corners of a solid by the plane: [above, below], either of them empty. */
 function split(pts, n, d) {
-  const u = [], l = [], s = pts.map(p => p.dot(n) - d); pts.forEach((p, i) => (s[i] >= 0 ? u : l).push(p)); if (!u.length || !l.length) return [u, l]; const c = []; for (let i = 0; i < pts.length; i++) for (let j = 0; j < pts.length; j++) if (s[i] >= 0 && s[j] < 0 && s[i] - s[j] > 1e-6) c.push(pts[i].clone().lerp(pts[j], s[i] / (s[i] - s[j]))); return [u.concat(c), l.concat(c)];
+  const u = [], l = [], s = pts.map(p => p.dot(n) - d); pts.forEach((p, i) => (s[i] >= 0 ? u : l).push(p)); if (!u.length || !l.length) return [u, l]; const c = []; for (let i = 0; i < pts.length; i++) for (let j = 0; j < pts.length; j++) if (s[i] >= 0 && s[j] < 0 && s[i] - s[j] > 1e-6) c.push(pts[i].clone().lerp(pts[j], s[i] / (s[i] - s[j]))); const r = rimOf(c, n); return [u.concat(r), l.concat(r)];
 }
 const shell = (pts, c) => { const a = new Float32Array(pts.length * 3); pts.forEach((p, i) => { a[i * 3] = p.x - c.x; a[i * 3 + 1] = p.y - c.y; a[i * 3 + 2] = p.z - c.z; }); if (a.length < 12) return null; const d = C.convexHull(a), r = d?.shape.intoRaw(); /* a sliver thinner than the solver can hold has no hull */ if (!r) return null; r.free(); return d; };
 
@@ -131,8 +138,10 @@ export class Blade {
     const { phys } = this.sim, c = S.lo.clone().add(S.hi).multiplyScalar(0.5), g = S.geom(c), cols = []; let vol = 0; for (const s of solids) { const k = shell(s.pts, c); if (!k) continue; cols.push(k.setDensity(s.density).setFriction(0.8).setRestitution(0.02)); } if (!cols.length) { const h = V3().subVectors(S.hi, S.lo).multiplyScalar(0.5); cols.push(C.cuboid(Math.max(0.03, h.x * 0.8), Math.max(0.03, h.y * 0.8), Math.max(0.03, h.z * 0.8)).setDensity(200)); }
     const surf = S.kind === 'rock' ? this.sim.destroy.rockSurf : S.kind === 'clod' ? this.clod : this.sim.props.surf, batch = new PropBatch(this.R, g, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(c.x, c.y, c.z).setLinearDamping(0.03).setAngularDamping(0.35), size = V3().subVectors(S.hi, S.lo);
     const b = phys.add(rb, cols, { name: 'block', kind: 'block', geom: g, surf: S.kind, batch, strength: 60, area: clamp(size.x * size.y + size.z * size.y, 0.05, 60) * 0.35, L: Math.max(size.x, size.y, size.z), clean: this.sim.clock.t + 9, ...o, onRemove: () => { batch.mesh.remove(); g.dispose(); batch.g.dispose(); const i = this.blocks.indexOf(b); if (i >= 0) this.blocks.splice(i, 1); } }); for (const k of b.cols) vol += k.volume?.() || 0; b.vol = o.vol || clamp(vol, 0.002, 4000); b.deep = size.y * 0.45; this.blocks.push(b);
-    if (this.blocks.length > this.max) { const old = this.blocks.find(q => q !== b && !q.fixed && !q.held && !q.house && q.kind !== 'hill' && q.rb.isSleeping()); if (old) phys.remove(old); } return b;
+    if (this.live > this.max) { let old = null; for (const q of this.blocks) if (q !== b && q.enabled && !q.fixed && !q.held && (!q.house || q.vol < 0.4) && q.kind !== 'hill' && q.rb.isSleeping() && (!old || q.vol < old.vol)) old = q; if (old) phys.remove(old); } return b; // the smallest one at rest goes
   }
+  /** How many pieces lie about right now; what they were cut from still exists, for winding back. */
+  get live() { let n = 0; for (const b of this.blocks) if (b.enabled) n++; return n; }
   /** One thing as the cutter wants it. */
   source(b) { return { b, geom: b.geom, m: b.m, kind: b.geom.attributes.aCol ? 'prop' : b.geom.attributes.aO ? 'clod' : 'rock', off: b.head && b.ts < 0.5, hollow: b.hollow, back: b.home ? b.home.clone().multiply(b.m.clone().invert()) : null }; }
   /** On which side of the plane the box round a thing lies: 1 above, -1 below, 0 across. */
@@ -142,7 +151,7 @@ export class Blade {
 
   /** Cut a set of joined things. What is below stays as it was; what is above becomes one block that may slide. */
   divide(list, n, d, wait) {
-    const S = this.sim, { phys, terrain: T } = S; if (phys.world.bodies.len() > (S.mobile ? 900 : 1500)) return 0; if (n.y < 0) { n = n.clone().negate(); d = -d; } const above = [], across = []; for (const b of list) { const s = this.side(b, n, d); if (!s) across.push(b); else if (s > 0) above.push(b); } if (!across.length) return 0;
+    const S = this.sim, { phys, terrain: T } = S; if (phys.list.length > (S.mobile ? 2200 : 3500)) return 0; if (n.y < 0) { n = n.clone().negate(); d = -d; } const above = [], across = []; for (const b of list) { const s = this.side(b, n, d); if (!s) across.push(b); else if (s > 0) above.push(b); } if (!across.length) return 0;
     const fixed = list[0].fixed, kind = this.source(across[0]).kind, up = new Soup(kind), low = new Soup(kind), rim = [], sU = [], sL = [], extra = []; let hit = 0; const f0 = Math.min(...list.map(b => b.p.y));
     const solids = (b, both) => { for (const c of b.cols) { const den = c.density(), pts = corners(c, b.p, b.q), [a, z] = both ? split(pts, n, d) : [pts, []]; if (a.length > 3) sU.push({ pts: a, density: den }); if (z.length > 3) sL.push({ pts: z, density: den }); } };
     for (const b of across) { const q = this.source(b); if (!b.geom.boundingBox) b.geom.computeBoundingBox(); q.foot = b.p.y + b.geom.boundingBox.min.y; q.head = b.p.y + b.geom.boundingBox.max.y; hit += part(q, n, d, up, low, rim); solids(b, true); } if (!hit || !up.n || !low.n) return 0;

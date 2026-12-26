@@ -50,7 +50,7 @@ export class Timber {
 
   /** Cut along the plane through `o` with normal `n`. `x` is a standing tree, a felled one or a piece. Returns the parts, the one on the side of `n` first. A `clean` cut moves nothing and throws nothing. */
   split(x, n, o, push = 1.2, clean = false, { jag = 0, light = false } = {}) {
-    const S = this.sim, { phys, fx, destroy } = S; let src = x, restore, v = V3(), standing = false, t = x.t || x; if (this.nb > 420) return 0;
+    const S = this.sim, { phys, fx, destroy } = S; let src = x, restore, v = V3(), standing = false, t = x.t || x; light ||= this.nb > this.cap * 3; // wood is always cut; past what the solver can carry its pieces fall as light bodies
     if (x.type === 'tree') {
       if (!t.alive || t.soft) return 0; const b = t.felled && t.body, l = t.loose; const q = new THREE.Quaternion(), p = V3(), s = V3(); t.m.decompose(p, q, s); src = this.whole(t, p, q); standing = !t.felled; if (b) v.copy(b.v); if (l) v.copy(l.v);
       restore = () => { t.alive = true; t.gone = false; t.pieces = null; if (standing) { t.felled = false; destroy.felled.delete(t); destroy.stand(t); } else if (b && !b.gone) b.setEnabled(true); else if (l) this.loose.push(l); };
