@@ -9,6 +9,19 @@ import { HALF } from './terrain.js';
 import { ST } from './stage.js';
 
 const FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
+const BANK = [-1, 1, -FN, FN, -FN - 1, -FN + 1, FN - 1, FN + 1];
+
+// The two edges use the same equation. Keep the double-precision result until
+// it is stored in qx or qz, just as in the original two-direction loop.
+function flux(v, wi, wj, bi, bj, g, accel, wind, fr) {
+  if (wi + wj < 0.002) return 0;
+  const ei = bi + wi, ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj);
+  if (hf < 0.004) return 0;
+  const c = hf < 5 ? hf : 5, l = hf * VMAX;
+  v = (v + g * c * (ei - ej) + accel * c + wind) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c)));
+  return v > l ? l : v < -l ? -l : v;
+}
+
 export class Flood {
   constructor(sim) {
     this.sim = sim; const R = sim.R, n = FN * FN; this.cap = sim.mobile ? 40 : 80; for (const k of ['b', 'w', 'qx', 'qz', 'k']) this[k] = new Float32Array(n); this.fz = new Uint8Array(n); this.kept = new Map(); this.on = new Map(); this.free = Array.from({ length: this.cap }, (_, i) => this.cap - 1 - i); this.dirty = new Set(); this.hist = []; this.hT = 0; this.slow = 0; this.hmax = 0; this.vmax = 0; this.volume = 0; this.odd = 0;
@@ -76,13 +89,22 @@ export class Flood {
 
   // --- the simulation -----------------------------------------------------------------------------------
   step(h) {
-    const { b, w, qx, qz, k, fz } = this, L = [...this.on.values()], r = h / DX;
-    for (const t of L) {
+    // No tiles are added or removed within a substep.
+    const { b, w, qx, qz, k, fz } = this, L = this.active ||= [], r = h / DX;
+    L.length = 0;
+    for (const t of this.on.values()) {
+      L.push(t);
       const e = this.on.has(t.t + 1), s = this.on.has(t.t + TN), g = G * t.g * r * t.ts, ax = t.ax * h * t.ts, az = t.az * h * t.ts, wx = t.wx * h, wz = t.wz * h, fr = G * 0.0011 * h, m = t.mask;
-      for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
-        const wi = w[i], bi = b[i], ei = bi + wi; for (let d = 0; d < 2; d++) {
-          const q = d ? qz : qx, j = d ? i + FN : i + 1; if ((d ? z === K - 1 && !s : x === K - 1 && !e) || m && (fz[i] || fz[j])) { q[i] = 0; continue; } const wj = w[j]; if (wi + wj < 0.002) { q[i] = 0; continue; } const bj = b[j], ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj); if (hf < 0.004) { q[i] = 0; continue; }
-          const c = hf < 5 ? hf : 5; let v = q[i]; v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; q[i] = v > l ? l : v < -l ? -l : v;
+      for (let z = 0; z < K; z++) {
+        const south = z !== K - 1 || s;
+        for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
+          const wi = w[i], bi = b[i];
+          if (m && fz[i] || wi + w[i + 1] < 0.002 && wi + w[i + FN] < 0.002) {
+            qx[i] = qz[i] = 0;
+            continue;
+          }
+          qx[i] = (x === K - 1 && !e || m && fz[i + 1]) ? 0 : flux(qx[i], wi, w[i + 1], bi, b[i + 1], g, ax, wx, fr);
+          qz[i] = (!south || m && fz[i + FN]) ? 0 : flux(qz[i], wi, w[i + FN], bi, b[i + FN], g, az, wz, fr);
         }
       }
     }
@@ -134,7 +156,14 @@ export class Flood {
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
         const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
-        let s = 0, c = 0; for (const j of [i - 1, i + 1, i - FN, i + FN, i - FN - 1, i - FN + 1, i + FN - 1, i + FN + 1]) if (w[j] > 0.006) { s += b[j] + w[j]; c++; } const y = this.on.has(this.tile(i)) ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
+        // No temporary neighbour array for each dry cell. Keep summation order.
+        let s = 0, c = 0;
+        for (let h = 0; h < BANK.length; h++) {
+          const j = i + BANK[h];
+          if (w[j] > 0.006) { s += b[j] + w[j]; c++; }
+        }
+        const y = q ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX);
+        D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
       }
       this.tex.addLayerUpdate(t.slot);
     }

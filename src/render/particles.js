@@ -35,11 +35,11 @@ export class Particles {
   }
   alloc() {
     this.S = this.R.q.particles; this.uS && (this.uS.value = this.S); this.rt?.forEach(t => t.dispose());
-    this.rt = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(this.S, this.S, { count: 3, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false }); t.textures[0].type = THREE.FloatType; return t; }); this.cur = 0; this.head = 0;
+    this.rt = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(this.S, this.S, { count: 3, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false }); t.textures[0].type = THREE.FloatType; return t; }); this.cur = 0; this.head = 0; this.used = 0;
     for (const t of this.rt) { this.R.gl.setRenderTarget(t); this.R.gl.setClearColor(0, 0); this.R.gl.clear(true, false, false); }
   }
   buildDraw() {
-    const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = this.S * this.S;
+    const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = this.used;
     this.dU = { t0: { value: null }, t1: { value: null }, t2: { value: null }, uS: this.uS, tLeaf: { value: this.atlas } };
     const mat = this.R.fx({
       name: 'particles', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V int vT; V float vA; V float vSd;', vert: /* glsl */`
@@ -79,7 +79,7 @@ export class Particles {
     // the vertex shader also needs fog, sun and shadows
     const extra = this.R.fxVertexExtras; mat.vertexShader = mat.vertexShader.replace('V vec3 vW; V float vZ;', `${extra}\nV vec3 vW; V float vZ;`); this.mesh = this.R.addFx(this.dg, mat, { order: 20 });
   }
-  setQuality() { if (this.S !== this.R.q.particles) { this.alloc(); this.dg.instanceCount = this.S * this.S; } }
+  setQuality() { if (this.S !== this.R.q.particles) { this.alloc(); this.dg.instanceCount = this.used; } }
   emit(type, p, v, life, size, hue = rand(), seed = rand()) {
     if (this.n >= MAXE) return; const i = this.n++, S = this.S; this.aI[i] = this.head; this.head = (this.head + 1) % (S * S); const j = i * 4;
     this.aP[j] = p.x; this.aP[j + 1] = p.y; this.aP[j + 2] = p.z; this.aP[j + 3] = life; this.aV[j] = v.x; this.aV[j + 1] = v.y; this.aV[j + 2] = v.z; this.aV[j + 3] = type; this.aM[j] = life + 0.001; this.aM[j + 1] = size; this.aM[j + 2] = hue; this.aM[j + 3] = seed;
@@ -91,7 +91,21 @@ export class Particles {
   }
   flame(p, s) { const v = this._v ||= V3(); v.set((rand() - 0.5) * 0.6, 1.2 + rand() * 1.4, (rand() - 0.5) * 0.6); this.emit(PT.FLAME, p, v, 0.55 + rand() * 0.5, s * (0.5 + rand() * 0.4)); if (rand() < 0.32) { v.y += 0.6; this.emit(PT.SMOKE, p, v, 2.6 + rand() * 2.4, s * 0.8, rand() * 0.4); } if (rand() < 0.35) { v.set((rand() - 0.5) * 2, 2 + rand() * 3, (rand() - 0.5) * 2); this.emit(PT.EMBER, p, v, 1.5 + rand() * 2.5, 0.022 + rand() * 0.02); } }
   tick(dt) {
-    const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;[u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; R.fs(this.simMat, b);
+    const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;
+    // Both textures start cleared. Rows no emission has reached cannot
+    // contribute. Never infer death from elapsed time (stasis and rewind).
+    // The bound stays at capacity once the circular buffer wraps.
+    const capacity = this.S * this.S;
+    if (this.used < capacity && this.n) {
+      let last = this.used;
+      for (let i = 0; i < this.n; i++) last = Math.max(last, this.aI[i] + 1);
+      this.used = Math.min(last, capacity);
+    }
+    this.dg.instanceCount = this.used;
+    const rows = Math.max(1, Math.ceil(this.used / this.S));
+    b.scissorTest = rows < this.S;
+    b.scissor.set(0, 0, this.S, rows);
+    [u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; R.fs(this.simMat, b);
     if (this.n) { for (const k of ['aI', 'aP', 'aV', 'aM']) { const t = this.eg.attributes[k]; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.itemSize); t.needsUpdate = true; } this.eg.setDrawRange(0, this.n); R.gl.setRenderTarget(b); R.gl.render(this.es, this.cam); this.n = 0; }
     this.cur = 1 - this.cur;[this.dU.t0.value, this.dU.t1.value, this.dU.t2.value] = b.textures;
   }

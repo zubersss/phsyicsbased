@@ -39,14 +39,24 @@ export class PropBatch {
   constructor(R, geom, surf, cap, { shadow = true } = {}) {
     this.R = R; this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.data = new Float32Array(cap * 16); this.geom = geom; this.max = 0; this.n = 0; this.now = false;
     geom.boundingSphere || geom.computeBoundingSphere(); this.mid = geom.boundingSphere.center; this.rad = geom.boundingSphere.radius;
+    this.bounds = new Float64Array(cap * 4).fill(-1);
     const lot = opts => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
     this.view = lot({ shadow: false }); this.was = new Float32Array(cap * 16); this.mv = drifting(this.view.g, cap); this.hot = 0; this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view.g; R.casters.add(this);
     this.mesh = { remove: () => { for (const l of [this.view, ...this.sh]) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
   slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); return s; }
-  release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.free.push(s); }
-  set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.data, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; }
-  hide(s) { this.data.fill(0, s * 16, s * 16 + 12); }
+  release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.bounds[s * 4 + 3] = -1; this.free.push(s); }
+  set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.data, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3;
+    // Reuse these bounds for the camera and each shadow pass. Read the rounded
+    // instance transform and keep the resulting sphere in double precision.
+    const bounds = this.bounds, i = s * 4, M = this.mid;
+    const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]);
+    bounds[i] = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3];
+    bounds[i + 1] = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7];
+    bounds[i + 2] = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11];
+    bounds[i + 3] = k === 0 ? -1 : Math.sqrt(k) * this.rad;
+  }
+  hide(s) { this.data.fill(0, s * 16, s * 16 + 12); this.bounds[(s < 0 ? this.cap + s : s) * 4 + 3] = -1; }
   /** Immediate mode: begin(), then push() each instance every frame. */
   begin() { this.n = 0; this.now = true; }
   push(m, t0, t1, t2, t3, was = null) { if (this.n >= this.cap) return; const s = this.n++, o = s * 16; this.set(s, m, t0, t1, t2, t3); if (was) this.was.set(was, o); else for (let i = o; i < o + 12; i++) this.was[i] = this.data[i]; }
@@ -54,10 +64,12 @@ export class PropBatch {
   see(R) { this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
   sort(l, R, shade) {
-    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
+    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, bounds = this.bounds, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
     for (let o = 0; o < e; o += 16) {
-      const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
-      const r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (!(shade ? R.casts(x, y, z, r) : R.sees(x, y, z, r))) continue;
+      const idx = o / 4, r = bounds[idx + 3];
+      if (r < 0) continue;
+      const x = bounds[idx], y = bounds[idx + 1], z = bounds[idx + 2];
+      if (!(shade ? R.casts(x, y, z, r) : R.sees(x, y, z, r))) continue;
       for (let i = 0; i < 16; i++) b[n + i] = a[o + i]; n += 16; if (D && drift(D, n / 2 - 8, a, o, old, o)) hot = n / 2;
     }
     if (D) { const k = Math.max(hot, this.hot); if (k) { this.mv.clearUpdateRanges(); this.mv.addUpdateRange(0, k); this.mv.needsUpdate = true; } this.hot = hot; if (!this.now) old.set(e < a.length ? a.subarray(0, e) : a); }
@@ -71,7 +83,7 @@ export class Body {
     this.p = V3(); this.q = new THREE.Quaternion(); this.v = V3(); this.m = new THREE.Matrix4(); this.ts = 1; this.h = new Tape(); this.born = ph.clock.t; this.held = false; this.inWater = false; this.cool = 0;
     if (this.batch) this.slot = this.batch.slot(); const t = this.rb.translation(), r = this.rb.rotation(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.anchor = { p: this.p.clone(), q: this.q.clone() }; this.draw();
   }
-  get mass() { return this.rb.mass() || 1; }
+  get mass() { return this.bodyMass ?? (this.rb.mass() || 1); }
   /** Is it anywhere at all? One body without a place, or out past the stars, stops the solver for good, so it goes back to where it last was. */
   lost(t) {
     if (Math.abs(t.x) + Math.abs(t.y) + Math.abs(t.z) < 2e4) return false; const p = this.p, q = this.q, k = this.ok; if (!(Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) < 2e4)) p.set(...(k || [0, 60, 0])); if (!(q.lengthSq() > 0.5)) q.identity();
@@ -113,24 +125,38 @@ export class Physics {
     const T = this.T, k = tz * LINE + tx, S = TILE, x0 = -EDGE + tx * S, z0 = -EDGE + tz * S, m = n + 1, h = new Float32Array(m * m), old = this.grounds.get(k); if (n === 16) for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.h[(tz * 16 + z) * N + tx * 16 + x]; else for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.sampleRaw(x0 + x * S / n, z0 + z * S / n);
     const was = this.shapes.get(k), dh = old && new Float32Array(m * m); if (old) { let most = 0; const s = was.n / n, w = was.n + 1; for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) { const gx = x * s, gz = z * s, ix = Math.min(was.n - 1, gx | 0), iz = Math.min(was.n - 1, gz | 0), fx = gx - ix, fz = gz - iz, a = was.h, i = ix * w + iz, d = Math.abs(h[x * m + z] - ((a[i] * (1 - fz) + a[i + 1] * fz) * (1 - fx) + (a[i + w] * (1 - fz) + a[i + w + 1] * fz) * fx)); dh[x * m + z] = d; if (d > most) most = d; } if (most < 0.05) return; }
     this.shapes.set(k, { n, h }); const c = this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, h, { x: S, y: 1, z: S }).setTranslation(x0 + S / 2, 0, z0 + S / 2).setFriction(0.95).setCollisionGroups(STILL)); this.grounds.set(k, c); this.land.add(c.handle);
-    if (old) { this.land.delete(old.handle); this.world.removeCollider(old, false); const g = v => clamp(Math.round(v / S * n), 0, n); for (const o of this.list) { if (o.fixed || !o.enabled || !o.rb.isSleeping()) continue; const r = clamp((o.L || o.area) * 0.5, 0.6, 5), x = o.p.x - x0, z = o.p.z - z0; if (x < -r || z < -r || x > S + r || z > S + r) continue; let d = 0; for (let i = g(x - r); i <= g(x + r); i++) for (let j = g(z - r); j <= g(z + r); j++) d = Math.max(d, dh[i * m + j]); if (d > 0.07) { o.lay = 0; o.rb.wakeUp(); } } }
+    if (old) { this.land.delete(old.handle); this.world.removeCollider(old, false); const g = v => clamp(Math.round(v / S * n), 0, n); for (const o of this.list) { if (o.fixed || !o.enabled) continue; const r = clamp((o.L || o.area) * 0.5, 0.6, 5), x = o.p.x - x0, z = o.p.z - z0; if (x < -r || z < -r || x > S + r || z > S + r || !o.rb.isSleeping()) continue;
+      const maxX = g(x + r), minZ = g(z - r), maxZ = g(z + r);
+      let d = 0; for (let i = g(x - r); i <= maxX; i++) for (let j = minZ; j <= maxZ; j++) d = Math.max(d, dh[i * m + j]); if (d > 0.07) { o.lay = 0; o.rb.wakeUp(); } } }
   }
   add(desc, cols, o = {}) {
-    const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;
+    const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; });
+    // A body's colliders and densities stay fixed after assembly. Releasing, hiding and
+    // rewinding it change the solver state but never its mass.
+    b.bodyMass = rb.mass() || 1;
+    this.list.push(b); this.neighbours = null; return b;
   }
-  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
+  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } this.neighbours = null; }
   /** Broken things leave the simulation but are kept, so any amount of rewinding can bring them back. */
-  shelve(b, off) { const A = off ? this.list : this.shelf, B = off ? this.shelf : this.list, i = A.indexOf(b); if (i >= 0) A.splice(i, 1); if (!B.includes(b)) B.push(b); b.shelved = this.clock.t; if (this.shelf.length > 900) this.forget(x => !x.wall && !x.keep); }
+  shelve(b, off) { const A = off ? this.list : this.shelf, B = off ? this.shelf : this.list, i = A.indexOf(b); if (i >= 0) A.splice(i, 1); if (!B.includes(b)) B.push(b); this.neighbours = null; b.shelved = this.clock.t; if (this.shelf.length > 900) this.forget(x => !x.wall && !x.keep); }
   /** Let go of the oldest broken thing that fits, and of the history that needed it. */
   forget(ok) { const old = this.shelf.find(ok); if (!old) return false; this.events = this.events.filter(e => e.t > old.shelved); this.remove(old); return true; }
   /** Something irreversible happened: remember how to take it back. */
   log(undo) { if (this.clock.rate > 0) this.events.push({ t: this.clock.t, undo }); if (this.events.length > 8000) this.events.splice(0, 1000); }
-  near(p, r, fn) { for (const b of [...this.list]) if (b.enabled && b.p.distanceToSquared(p) < r * r) fn(b, b.p.distanceTo(p)); }
+  near(p, r, fn) {
+    // Callbacks can break, add or shelve bodies. Each query needs its original membership
+    // and order, but queries can share that snapshot until the membership changes.
+    const bodies = this.neighbours ||= this.list.slice(), rr = r * r;
+    for (const b of bodies) if (b.enabled) {
+      const d2 = b.p.distanceToSquared(p);
+      if (d2 < rr) fn(b, Math.sqrt(d2));
+    }
+  }
   ray(o, d, max, filter) {
     const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, undefined, filter); if (!hit) return null;
     return { t: hit.timeOfImpact, body: this.byCol.get(hit.collider.handle), col: hit.collider, n: V3(hit.normal.x, hit.normal.y, hit.normal.z), p: V3().copy(o).addScaledVector(d, hit.timeOfImpact) };
   }
-  blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
+  blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, d), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
 
   step(dt, sim, max = 3) {
     if (this.want.length) this.lay(sim.mobile ? 6 : 12); if (this.fresh || (this.look = (this.look || 0) + 1) % 40 === 0) this.rest();
@@ -163,7 +189,7 @@ export class Physics {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
       if (!b.enabled) continue; if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
-      const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
+      const ts = b.fixed ? 1 : Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2); if (calm && (b.rb.isSleeping() || !b.held && !b.think && !b.inWater && ts > 0.95 && this.settle(b, H))) { if (b.burning) this.burn(b, H, sim); continue; }
       const lv = b.rb.linvel(); this.sane(b, lv); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
@@ -178,7 +204,8 @@ export class Physics {
   }
   burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync || b.wood) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
   impact(e, sim) {
-    const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); for (const [x, y] of [[a, b], [b, a]]) {
+    const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); for (let side = 0; side < 2; side++) {
+      const x = side ? b : a, y = side ? a : b;
       if (!x) continue; const j = f * this.H; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
       const sp = j / x.mass; if (sp > 1.3) { x.cool = this.clock.t + 0.12; sim.thud(x, sp); if (x.hp < Infinity && sp > x.hp) sim.breakBody(x); }
     }
@@ -197,17 +224,56 @@ export class Physics {
 
 /** Cut a convex triangle mesh with a plane (local space). Returns two geometries with capped faces, or null. */
 export function sliceGeometry(geom, n, d, cap) {
-  const P = geom.attributes.position, I = geom.index, names = Object.keys(geom.attributes), size = names.map(k => geom.attributes[k].itemSize), rd = i => names.map((k, j) => { const a = geom.attributes[k], o = []; for (let c = 0; c < size[j]; c++) o.push(a.getComponent(i, c)); return o; });
+  const P = geom.attributes.position, I = geom.index, names = Object.keys(geom.attributes), attrs = names.map(k => geom.attributes[k]), size = attrs.map(a => a.itemSize);
+  const cache = I && new Array(P.count), read = i => attrs.map(a => { const o = []; for (let c = 0; c < a.itemSize; c++) o.push(a.getComponent(i, c)); return o; });
   const pi = names.indexOf('position'), dist = v => v[pi][0] * n.x + v[pi][1] * n.y + v[pi][2] * n.z - d, sides = [[], []], rim = []; const cnt = I ? I.count : P.count;
+  // Each edge crosses the plane at the same point for both halves. Keep the original
+  // triangle order and share those vertices until they go into the two output buffers.
+  const tri = [], s = [], cut = [], poly = [];
   for (let t = 0; t < cnt; t += 3) {
-    const tri = [0, 1, 2].map(k => rd(I ? I.getX(t + k) : t + k)), s = tri.map(dist);
-    for (const side of [0, 1]) { const sg = side ? -1 : 1, poly = []; for (let k = 0; k < 3; k++) { const a = tri[k], b = tri[(k + 1) % 3], da = s[k] * sg, db = s[(k + 1) % 3] * sg; if (da >= 0) poly.push(a); if (da * db < 0) { const u = da / (da - db), v = a.map((x, j) => x.map((q, c) => q + (b[j][c] - q) * u)); poly.push(v); if (!side) rim.push(v[pi]); } } for (let k = 1; k + 1 < poly.length; k++) sides[side].push(poly[0], poly[k], poly[k + 1]); }
+    for (let k = 0; k < 3; k++) {
+      const i = I ? I.getX(t + k) : t + k;
+      tri[k] = I ? (cache[i] ||= read(i)) : read(i);
+      s[k] = dist(tri[k]);
+    }
+    for (let k = 0; k < 3; k++) {
+      const next = (k + 1) % 3, da = s[k], db = s[next];
+      cut[k] = null;
+      if (da * db < 0) {
+        const u = da / (da - db), b = tri[next];
+        cut[k] = tri[k].map((x, j) => x.map((q, c) => q + (b[j][c] - q) * u));
+        rim.push(cut[k][pi]);
+      }
+    }
+    for (let side = 0; side <= 1; side++) {
+      const sg = side ? -1 : 1;
+      let count = 0;
+      for (let k = 0; k < 3; k++) {
+        if (s[k] * sg >= 0) poly[count++] = tri[k];
+        if (cut[k]) poly[count++] = cut[k];
+      }
+      for (let k = 1; k + 1 < count; k++) sides[side].push(poly[0], poly[k], poly[k + 1]);
+    }
   }
   if (sides[0].length < 3 || sides[1].length < 3 || rim.length < 3) return null;
   const c = rim.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]).map(x => x / rim.length), u = V3(rim[0][0] - c[0], rim[0][1] - c[1], rim[0][2] - c[2]).normalize(), w = V3().crossVectors(n, u);
   const ring = rim.map(v => { const x = V3(v[0] - c[0], v[1] - c[1], v[2] - c[2]); return { v, a: Math.atan2(x.dot(w), x.dot(u)) }; }).sort((a, b) => a.a - b.a).map(r => r.v);
   const vert = (p, sg) => names.map((k, j) => (k === 'position' ? p : k === 'normal' ? [-n.x * sg, -n.y * sg, -n.z * sg] : cap[k] || new Array(size[j]).fill(0)));
-  for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; sides[0].push(vert(c, 1), vert(b, 1), vert(a, 1)); sides[1].push(vert(c, -1), vert(a, -1), vert(b, -1)); }
-  return sides.map(vs => { const g = new THREE.BufferGeometry(), ctr = [0, 0, 0]; vs.forEach(v => v[pi].forEach((x, k) => (ctr[k] += x / vs.length))); names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(vs.flatMap(v => (k === 'position' ? v[j].map((x, q) => x - ctr[q]) : v[j])), size[j]))); g.userData.centre = V3(...ctr); return g; });
+  return sides.map((vs, side) => {
+    const sg = side ? -1 : 1, mid = vert(c, sg), edge = ring.map(p => vert(p, sg));
+    for (let i = 0; i < edge.length; i++) {
+      const a = edge[i], b = edge[(i + 1) % edge.length];
+      vs.push(mid, side ? a : b, side ? b : a);
+    }
+    const g = new THREE.BufferGeometry(), ctr = [0, 0, 0];
+    for (const v of vs) for (let k = 0; k < 3; k++) ctr[k] += v[pi][k] / vs.length;
+    for (let j = 0; j < names.length; j++) {
+      const a = new THREE.Float32BufferAttribute(vs.length * size[j], size[j]);
+      let offset = 0;
+      for (const v of vs) for (let k = 0; k < size[j]; k++) a.array[offset++] = j === pi ? v[j][k] - ctr[k] : v[j][k];
+      g.setAttribute(names[j], a);
+    }
+    g.userData.centre = V3(...ctr); return g;
+  });
 }
 

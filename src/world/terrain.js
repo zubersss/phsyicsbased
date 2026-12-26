@@ -78,6 +78,15 @@ export class Terrain {
 /** Up to how many metres away the land is drawn finer than it is stored. */
 const R0D = q => (q.paint > 1 ? 60 : q.paint ? 34 : 0);
 const BASE = 50, TW = LAND / BASE, R0 = 32, RW = 128, FROM = EDGE + R0 * BASE, MOST = 420;
+// Each pass rewrites the visible tile list, potentially several times
+// before the next draw. The unused end of the allocation is never read.
+function sendTiles(g, count) {
+  g.instanceCount = count;
+  if (!count) return;
+  const a = g.attributes.aTile;
+  a.clearUpdateRanges(); a.addUpdateRange(0, count * a.itemSize); a.needsUpdate = true;
+}
+
 export class TerrainMesh {
   constructor(R, terrain) {
     this.R = R; this.T = terrain; const h = terrain.h, C = BASE / CELL, lo = this.lo = new Float32Array(TW * TW), hi = this.hi = new Float32Array(TW * TW); this.open = new Map(); this.b = new THREE.Box3();
@@ -154,11 +163,11 @@ export class TerrainMesh {
     };
     // nearest first, so that hills hide what is behind them before it is worked out
     const w = RW >> 3, S = BASE << 3; if (!this.roots) { this.roots = []; for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) this.roots.push([x, z, 0]); } for (const r of this.roots) r[2] = Math.hypot(r[0] * S - FROM + S / 2 - cam.x, r[1] * S - FROM + S / 2 - cam.z); this.roots.sort((a, b) => a[2] - b[2]); for (const r of this.roots) visit(3, r[0], r[1]);
-    this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
+    this.lods.forEach((g, l) => sendTiles(g, n[l]));
   }
   updateShadow(c, R) {
     const fine = this.sh[c + 3], a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile, q = R.lift ? R.cascades[c].at : R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = R.lift ? 9 : c ? 6 : 3; let n = 0, m = 0;
     for (let z = Math.max(0, z0 - D); z <= Math.min(TW - 1, z0 + D); z++) for (let x = Math.max(0, x0 - D); x <= Math.min(TW - 1, x0 + D); x++) { const k = z * TW + x, t = this.open.get(k), X = x * BASE - EDGE, Z = z * BASE - EDGE, B = this.b; B.min.set(X, this.lo[k] + (t ? t[0] : 0), Z); B.max.set(X + BASE, this.hi[k] + (t ? t[1] : 0), Z + BASE); if (!R.castsBox(B)) continue; if (t && fine) b.array.set([X, Z, 1, BASE], m++ * 4); else a.array.set([X, Z, t ? 1 : 0, BASE], n++ * 4); }
-    this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
+    sendTiles(this.sh[c], n); if (fine) sendTiles(fine, m);
   }
 }

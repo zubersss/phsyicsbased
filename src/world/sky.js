@@ -28,6 +28,11 @@ const NIGHT = P(['#070d28', '#14254e', '#2c4c78', '#8fb4ff', '#142040', '#2a4570
 const STORM = ['#2c3844', '#465460', '#6c7a80', '#93a4b4', '#465462', '#66757e', '#5c6c80', '#33383a'].map(h => lin(h));
 const N = 128, SIZE = 2600; export const CLOUD_BASE = 320, CLOUD_TOP = 465;
 
+function sample(a, top, bottom, l, r, fx, fz) {
+  return (a[top + l] * (1 - fx) + a[top + r] * fx) * (1 - fz)
+       + (a[bottom + l] * (1 - fx) + a[bottom + r] * fx) * fz;
+}
+
 export class Sky {
   constructor(shared, fields, clock) {
     this.u = shared.uniforms; this.fields = fields; this.clock = clock; this.hour = 16.4; this.dayLen = 720; this.cover = 0.46; this.scrub = 0;
@@ -38,7 +43,7 @@ export class Sky {
     const v = () => ({ value: V3() }); Object.assign(this.u, { uSunDir: v(), uSunCol: v(), uKeyDir: v(), uKeyCol: v(), uSkyTop: v(), uSkyMid: v(), uSkyHor: v(), uFogA: v(), uFogB: v(), uAmbSky: v(), uAmbGnd: v(), uFogP: { value: new THREE.Vector4() }, uNight: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 }, uFlashDir: { value: this.flashDir }, uAurora: { value: 0 }, tCloudMap: { value: t }, uCloud: { value: V3(SIZE, CLOUD_BASE, CLOUD_TOP) }, uCloudT: { value: 0 }, tVol: { value: volumeNoise() }, uFlood: { value: 0 } });
     for (let i = 0; i < n; i++) this.d[i] = this.target(i); this.upload();
   }
-  target(i) { const x = i % N, y = i / N | 0, q = this.base[((y - Math.round(this.off[1]) % N + N * 4) % N) * N + (x - Math.round(this.off[0]) % N + N * 4) % N]; return smooth(1 - this.cover - 0.13, 1 - this.cover + 0.22, q) * 0.86; }
+  target(i, ox = Math.round(this.off[0]) % N, oz = Math.round(this.off[1]) % N) { const x = i % N, y = i / N | 0, q = this.base[((y - oz + N * 4) % N) * N + (x - ox + N * 4) % N]; return smooth(1 - this.cover - 0.13, 1 - this.cover + 0.22, q) * 0.86; }
   ci(x, z) { const a = (((x / SIZE + 0.5) * N | 0) % N + N) % N, b = (((z / SIZE + 0.5) * N | 0) % N + N) % N; return b * N + a; }
   /** Rain intensity falling on a point. */
   rainAt(x, z) { const i = this.ci(x, z); return smooth(0.32, 0.8, this.ch[i]) * clamp(this.d[i] * 1.4); }
@@ -62,11 +67,12 @@ export class Sky {
     this.acc = (this.acc || 0) + dt; if (this.acc > 0.045) {
       const h = this.acc * clamp(this.clock.rate, -30, 30) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
       this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H);
+      const ox = Math.round(this.off[0]) % N, oz = Math.round(this.off[1]) % N;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const i = y * N + x; let vx = gx, vz = gz;
-        for (const f of F) { let px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
-        const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N, bl = s => (s[a + p] * (1 - fx) + s[a + q] * fx) * (1 - fz) + (s[b2 + p] * (1 - fx) + s[b2 + q] * fx) * fz;
-        const cut = bl(this.cut) * heal, ch = bl(this.ch) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(this.target(i), Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(bl(this.d), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
+        for (const f of F) { const px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; if (Math.abs(px) > 420 || Math.abs(pz) > 420) continue; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
+        const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N;
+        const cut = sample(this.cut, a, b2, p, q, fx, fz) * heal, ch = sample(this.ch, a, b2, p, q, fx, fz) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(this.target(i, ox, oz), Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(sample(this.d, a, b2, p, q, fx, fz), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
       }
       this.b = [this.d, this.ch, this.cut]; this.d = A; this.ch = B; this.cut = C; this.upload();
     }

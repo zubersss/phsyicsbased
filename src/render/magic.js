@@ -119,7 +119,12 @@ export class Magic {
   update(dt) {
     const S = this.sim, R = this.R, cam = R.cam; let n = 0; const A = this.rA.array, B = this.rB.array, C = this.rC.array;
     const seg = (a, b, w0, w1, c, k) => { if (n >= this.capR) return; const i = n++ * 4; A[i] = a.x; A[i + 1] = a.y; A[i + 2] = a.z; A[i + 3] = w0; B[i] = b.x; B[i + 1] = b.y; B[i + 2] = b.z; B[i + 3] = w1; C[i] = c.x; C[i + 1] = c.y; C[i + 2] = c.z; C[i + 3] = k; };
-    for (const b of this.bolts) { b.age += dt; const t = b.age / b.life, k = (1 - t) * (b.flick && rand() < 0.25 ? 0.4 : 1); const N = b.pts.length - 1; for (let i = 0; i < N; i++) seg(b.pts[i], b.pts[i + 1], b.w * (1 - 0.55 * i / N), b.w * (1 - 0.55 * (i + 1) / N), b.col, k); } this.bolts = this.bolts.filter(b => b.age < b.life); this.storms = this.storms.filter(Z => this.burn(Z, dt, seg)); this.trails = this.trails.filter(T => this.blow(T, dt, seg)); this.seg = seg; for (const f of this.ribbons || []) f(seg); this.gR.instanceCount = n; for (const a of [this.rA, this.rB, this.rC]) a.needsUpdate = true; this.meshR.visible = n > 0;
+    for (const b of this.bolts) { b.age += dt; const t = b.age / b.life, k = (1 - t) * (b.flick && rand() < 0.25 ? 0.4 : 1); const N = b.pts.length - 1; for (let i = 0; i < N; i++) seg(b.pts[i], b.pts[i + 1], b.w * (1 - 0.55 * i / N), b.w * (1 - 0.55 * (i + 1) / N), b.col, k); } this.bolts = this.bolts.filter(b => b.age < b.life); this.storms = this.storms.filter(Z => this.burn(Z, dt, seg)); this.trails = this.trails.filter(T => this.blow(T, dt, seg)); this.seg = seg; for (const f of this.ribbons || []) f(seg); this.gR.instanceCount = n;
+    // All live segments are repacked each tick. Upload that prefix only.
+    if (n) for (const a of [this.rA, this.rB, this.rC]) {
+      a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true;
+    }
+    this.meshR.visible = n > 0;
     // discs
     const x = V3(), y = V3(), put = (a, i, X, Y, Z, W) => { const o = i * 4; a.array[o] = X; a.array[o + 1] = Y; a.array[o + 2] = Z; a.array[o + 3] = W; }; let d = 0;
     const drawDisc = (D, k, ag) => { if (d >= this.capD) return; const nr = D.n; x.copy(D.up || (Math.abs(nr.y) > 0.9 ? V3(0, 0, 1) : V3(0, 1, 0))); x.cross(nr).normalize(); y.crossVectors(nr, x); const c = Math.cos(D.roll), s = Math.sin(D.roll), X = x.clone().multiplyScalar(c).addScaledVector(y, s), Y = y.clone().multiplyScalar(c).addScaledVector(x, -s); put(this.diA, d, D.p.x, D.p.y, D.p.z, D.size); put(this.diB, d, X.x, X.y, X.z, D.type); put(this.diC, d, Y.x, Y.y, Y.z, k); put(this.diD, d, D.col.x, D.col.y, D.col.z, ag); d++; };
