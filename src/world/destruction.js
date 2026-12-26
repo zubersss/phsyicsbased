@@ -6,28 +6,35 @@ import { RAPIER, sliceGeometry, pole, TRUNK, CROWN, STILL } from '../physics/wor
 import { PT } from '../render/particles.js';
 import { ROCK_FRAG, SOFT } from './vegetation.js';
 import { Timber } from './timber.js';
+import { Woods } from './woods.js';
 import { press } from '../physics/fields.js';
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0);
 export class Destruction {
   constructor(sim) {
     this.sim = sim; this.felled = sim.veg.fallen; this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
-    veg.hold = t => t.type === 'rock' ? this.seat(t) : this.stand(t); veg.free = t => this.unhold(t); void phys; veg.gather(sim.focus, 1e9); this.timber = new Timber(sim);
+    veg.hold = t => t.type === 'rock' ? this.seat(t) : this.stand(t); veg.free = t => this.unhold(t); void phys; veg.gather(sim.focus, 1e9); this.timber = new Timber(sim); this.woods = new Woods(this);
     this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', was: 'drift', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
   }
   stand(t) { const k = this.sim.phys.world.createCollider(C.cylinder(t.H * 0.36, Math.max(0.12, t.R)).setTranslation(t.x, t.y + t.H * 0.34, t.z).setFriction(0.7).setCollisionGroups(STILL)); t.col = k; this.byCol.set(k.handle, t); }
   seat(k) { const ty = this.sim.veg.rockTypes[k.ty], a = ty.hull, v = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { v[i] = a[i] * k.S.x; v[i + 1] = a[i + 1] * k.S.y; v[i + 2] = a[i + 2] * k.S.z; } const d = C.convexHull(v) || C.ball(k.s * 0.8), c = this.sim.phys.world.createCollider(d.setTranslation(k.x, k.y, k.z).setRotation(k.q).setFriction(0.8).setCollisionGroups(STILL)); k.col = c; this.byCol.set(c.handle, k); }
   unseat(t) { t.touched = true; this.sim.veg.far?.mark(t); this.unhold(t); }
   unhold(t) { if (t.col) { this.byCol.delete(t.col.handle); this.sim.phys.world.removeCollider(t.col, false); t.col = null; } }
-  /** Break a tree near the ground, or at height `cut`; it topples along `dir` with speed `push`. */
+  /** Let a tree feel a load (see woods.js): it holds, or snaps, or comes up by the roots. */
+  strain(t, load, dir, h, o) { return this.woods.strain(t, load, dir, h, o); }
+  /** Cut through near the ground, or at height `cut`; it topples along `dir` with speed `push`. */
   fell(t, dir, push = 1, cut = 0, must = false) {
-    if (!t.alive || t.felled || t.elder) return null; const { phys, clock, fx, audio } = this.sim; if (t.soft) { t.shakeUntil = clock.t + 1; return null; }
+    if (!t.alive || t.felled || t.elder) return null; const { clock, fx, audio } = this.sim; if (t.soft) { t.shakeUntil = clock.t + 1; return null; }
     if (cut > 0.6) { const d = dir.clone().setY(0).normalize(), m = this.timber.split(t, V3(d.x * -0.35, 1, d.z * -0.35).normalize(), V3(t.x, t.y + cut, t.z), push); if (m) { audio?.at('crack', V3(t.x, t.y + cut, t.z), 0.9); const top = m.find(x => x.body && !x.body.fixed); top?.body.rb.applyImpulse({ x: d.x * push * top.body.mass, y: 0, z: d.z * push * top.body.mass }, true); return top?.body || null; } }
     if (!must && this.timber.nb > this.timber.cap * 0.75) return this.timber.flee(t, dir, push);
-    this.unseat(t); const save = t.m.clone(), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(t.m)), H = t.H, c = V3(t.x, t.y, t.z).add(V3(0, H / 2, 0).applyQuaternion(q)); t.felled = true; const b = this.trunk(t, c, q, H, 0); this.timber.nb++;
-    b.setVel(dir.clone().setY(0).normalize().multiplyScalar(push * 0.8)); const ax = V3().crossVectors(UP, dir).normalize(); b.rb.setAngvel({ x: ax.x * push * 0.22, y: 0, z: ax.z * push * 0.22 }, true); this.felled.add(t); audio?.at('crack', c, 0.9);
-    fx.burst(PT.CHIP, V3(t.x, t.y + 0.3, t.z), 16, { r: t.R, speed: 3.4, up: 1.6, life: 1.6, size: 0.07 }); if (t.kind !== 'snag') fx.burst(PT.LEAF, V3(t.x, t.y + H * 0.7, t.z), 26, { r: H * 0.2, speed: 2, life: 6, size: 0.15, hue: t.hue });
-    phys.log(() => { phys.remove(b); t.m.copy(save); t.felled = false; t.body = null; t.gone = false; t.alive = true; this.felled.delete(t); this.stand(t); }); this.regrow.push({ t, at: clock.t + 320, save }); return b;
+    const c = V3(t.x, t.y, t.z), b = this.whole(t, dir, push); audio?.at('crack', c, 0.9);
+    fx.burst(PT.CHIP, V3(t.x, t.y + 0.3, t.z), 16, { r: t.R, speed: 3.4, up: 1.6, life: 1.6, size: 0.07 }); if (t.kind !== 'snag') fx.burst(PT.LEAF, V3(t.x, t.y + t.H * 0.7, t.z), 26, { r: t.H * 0.2, speed: 2, life: 6, size: 0.15, hue: t.hue }); return b;
+  }
+  /** The standing tree becomes one loose body, moving along dir. */
+  whole(t, dir, push) {
+    const { phys, clock } = this.sim; this.unseat(t); const save = t.m.clone(), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(t.m)), H = t.H, c = V3(t.x, t.y, t.z).add(V3(0, H / 2, 0).applyQuaternion(q)); t.felled = true; const b = this.trunk(t, c, q, H, 0); this.timber.nb++;
+    b.setVel(dir.clone().setY(0).normalize().multiplyScalar(push * 0.8)); const ax = V3().crossVectors(UP, dir).normalize(); b.rb.setAngvel({ x: ax.x * push * 0.22, y: 0, z: ax.z * push * 0.22 }, true); this.felled.add(t);
+    phys.log(() => { phys.remove(b); t.m.copy(save); t.felled = false; t.body = null; t.gone = false; t.alive = true; this.felled.delete(t); this.stand(t); }); this.regrow.push({ t, at: clock.t + (t.roots ? 470 : 320), save: (t.stood || save).clone() }); return b;
   }
   /** The rigid body of a whole fallen tree. */
   trunk(t, p, q, L) {
@@ -57,13 +64,13 @@ export class Destruction {
     b.setEnabled(false); phys.log(() => { made.forEach(s => phys.remove(s)); b.setEnabled(true); b.burn = Math.min(b.burn, 0.3); if (b.anchor && b.wall) b.refix(); }); if (b.wall || b.keep) b.broken = this.sim.clock.t; void where;
   }
   tick(dt) {
-    const S = this.sim, t = S.clock.t, F = S.fields; this.timber.tick(dt); this.q = (this.q || []).filter(e => { if (e.set > t) return false; if (t > e.at) { e.fn(); return false; } return true; });
+    const S = this.sim, t = S.clock.t, F = S.fields; this.timber.tick(dt); this.woods.tick(dt); this.q = (this.q || []).filter(e => { if (e.set > t) return false; if (t > e.at) { e.fn(); return false; } return true; });
     // wind strong enough to beat roots, weight enough to snap trunks
-    this.wt = (this.wt || 0) - 1; if (this.wt < 0 && F.list.length && S.clock.rate > 0) { this.wt = 5; const w = V3(), p = V3(); let left = 7; for (const f of F.list) { const ty = f.type, heavy = ty === 5 && f.param > 3; if (ty === 6 || ty === 7 || ty === 8 || ty === 5 && !heavy) continue; const c = ty === 1 ? p.copy(f.p).addScaledVector(f.d, f.r * 0.5).clone() : f.p, R = ty === 3 ? f.r * 1.7 + 3 : ty === 1 ? f.r * 0.55 : ty === 4 ? Math.min(f.r, 90) : f.r + 2;
-      S.veg.near(c.x, c.z, R, o => { if (!left || !o.alive || o.type !== 'tree' || o.felled || o.soft || o.elder || rand() > 0.16) return; p.set(o.x, o.y + o.H * 0.5, o.z); if (F.timeAt(p) < 0.5) return; let s, dir; if (heavy) { F.accelAt(p, w); s = -w.y / 9.81 * 4; dir = V3(rand() - 0.5, 0, rand() - 0.5); } else if (ty === 4) { s = F.accelAt(p, w) < 2 ? w.length() * 2.6 : 0; dir = w.clone(); } else { s = F.windAt(p, w).length(); dir = w.clone(); } if (s < 26 + o.R * 34) return; left--; this.fell(o, dir.lengthSq() > 0.01 ? dir : V3(1, 0, 0), heavy ? 0.6 : 2.5 + s * 0.05, 0); });
+    this.wt = (this.wt || 0) - 1; if (this.wt < 0 && F.list.length && S.clock.rate > 0) { this.wt = 5; const w = V3(), p = V3(), h = Math.min(0.2, dt * 6); for (const f of F.list) { const ty = f.type, heavy = ty === 5 && f.param > 3; if (ty === 6 || ty === 7 || ty === 8 || ty === 5 && !heavy) continue; const c = ty === 1 ? p.copy(f.p).addScaledVector(f.d, f.r * 0.5).clone() : f.p, R = ty === 3 ? f.r * 1.7 + 3 : ty === 1 ? f.r * 0.55 : ty === 4 ? Math.min(f.r, 90) : f.r + 2;
+      S.veg.near(c.x, c.z, R, o => { if (!o.alive || o.type !== 'tree' || o.felled || o.soft || o.elder) return; p.set(o.x, o.y + o.H * 0.5, o.z); if (F.timeAt(p) < 0.5) return; let s, dir; if (heavy) { F.accelAt(p, w); s = -w.y / 9.81 * 5.5; dir = V3(rand() - 0.5, 0, rand() - 0.5); } else if (ty === 4) { s = F.accelAt(p, w) < 2 ? w.length() * 3.2 : 0; dir = w.clone(); } else { s = F.windAt(p, w).length(); dir = w.clone(); } if (s > 24) this.woods.strain(o, s, dir, h, heavy ? { push: 0.5 } : undefined); });
       if (heavy && rand() < 0.5) this.crush(f); } }
     // the forest heals behind you
-    for (let i = this.regrow.length - 1; i >= 0; i--) { const e = this.regrow[i], o = e.t || e.rock || e.soft; if (e.soft && (o.alive || t >= e.at && S.earth.bare(o.x, o.z) < 0.2 && Math.hypot(o.x - S.focus.x, o.z - S.focus.z) > 60)) { o.alive = true; this.regrow.splice(i, 1); continue; } if (e.soft) continue; if (e.t && !e.t.felled || e.rock && e.rock.alive) { this.regrow.splice(i, 1); continue; } if (t < e.at || this.sim.clock.rate < 3 && Math.hypot(o.x - this.sim.focus.x, o.z - this.sim.focus.z) < 90) continue; if (e.t) { const T = e.t; if (T.body && !T.body.gone) this.sim.phys.remove(T.body); if (T.loose) { this.timber.loose.splice(this.timber.loose.indexOf(T.loose), 1); T.loose = null; } for (const x of [...T.pieces || []]) this.timber.drop(x); T.m.copy(e.save); Object.assign(T, { felled: false, gone: false, alive: true, body: null, burn: 0, pieces: null }); this.felled.delete(T); this.stand(T); if (this.sim.clock.rate >= 3) this.sprout(T, e.save); } else if (e.cut) S.blade.heal(e.cut); else { e.rock.alive = true; e.rock.hp = undefined; this.seat(e.rock); } this.regrow.splice(i, 1); }
+    for (let i = this.regrow.length - 1; i >= 0; i--) { const e = this.regrow[i], o = e.t || e.rock || e.soft; if (e.soft && (o.alive || t >= e.at && S.earth.bare(o.x, o.z) < 0.2 && Math.hypot(o.x - S.focus.x, o.z - S.focus.z) > 60)) { o.alive = true; this.regrow.splice(i, 1); continue; } if (e.soft) continue; if (e.t && !e.t.felled || e.rock && e.rock.alive) { this.regrow.splice(i, 1); continue; } if (t < e.at || e.t?.roots && S.earth.at(o.x, o.z) < -0.12 || this.sim.clock.rate < 3 && Math.hypot(o.x - this.sim.focus.x, o.z - this.sim.focus.z) < 90) continue; if (e.t) { const T = e.t; if (T.body && !T.body.gone) this.sim.phys.remove(T.body); if (T.loose) { this.timber.loose.splice(this.timber.loose.indexOf(T.loose), 1); T.loose = null; } for (const x of [...T.pieces || []]) this.timber.drop(x); T.m.copy(e.save); Object.assign(T, { felled: false, gone: false, alive: true, body: null, burn: 0, pieces: null, roots: 0, wear: 0, lost: 0, leant: 0, stood: null }); this.felled.delete(T); this.stand(T); if (this.sim.clock.rate >= 3) this.sprout(T, e.save); } else if (e.cut) S.blade.heal(e.cut); else { e.rock.alive = true; e.rock.hp = undefined; this.seat(e.rock); } this.regrow.splice(i, 1); }
   }
   /** Seen from a time-lapse, a tree comes up out of the ground. */
   sprout(T, m) { const s = new THREE.Matrix4(), t0 = this.sim.clock.t; this.sim.tasks.push(() => { const k = clamp((this.sim.clock.t - t0) / 90); if (!T.alive || T.felled) return false; const e = 0.04 + 0.96 * k * (2 - k); T.m.copy(m).multiply(s.makeScale(e, e, e)); return k < 1; }); }
