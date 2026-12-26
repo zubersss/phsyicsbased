@@ -86,7 +86,7 @@ export class Vegetation {
         frag: /* glsl */`
           float hu=clamp(vHue+(vD.z-.5)*.36+(tx.g-.5)*.8,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
           { vec2 ln=texture(tLeafN,vUv2).rg*2.-1.; N=bump(N,vW,dFdx(vUv2),dFdy(vUv2),vec2(ln.x,-ln.y)*(vD.w>1.5?1.15:.8)); } gloss=.34*(1.-tx.b);
-          c*=.42+tx.r*.95; c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&ign(gl_FragCoord.xy)>dc/1.4) discard;
+          c*=.42+tx.r*.95; c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&fract(ign(gl_FragCoord.xy)+LEAFT)>dc/1.4) discard;
           ao=vD.y*sat(.42+tx.r*1.15); albedo=c*(.72+.4*vD.x)*(.62+.42*vD.y); trans=.85*(1.-tx.b); if(vD.w>1.5) trans=.35;
           if(vD.w>3.5){ if(tx.g>.9) albedo=(vHue<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
           else if(vD.w>2.5){ albedo=mix(S(54.,72.,64.),S(134.,152.,130.),tx.r); trans=.38; }

@@ -134,8 +134,8 @@ export class Renderer {
   addFx(geom, mat, { order = 0, matrix } = {}) {
     const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; if (matrix) m.matrixWorld = matrix; this.fxScene.add(m); return m;
   }
-  /** Queue a point light for this frame. */
-  light(p, radius, r, g, b, shadowless = 0) { this.lights.push({ x: p.x, y: p.y, z: p.z, radius, r, g, b, d: 0 }); }
+  /** Queue a point light for this frame. `air` is how much of it the mist catches. */
+  light(p, radius, r, g, b, air = 1) { this.lights.push({ x: p.x, y: p.y, z: p.z, radius, r, g, b, air, d: 0 }); }
 
   /** Extra declarations for effects that light themselves in the vertex shader. */
   get fxVertexExtras() { return `${ATMOS}\n${SHADOWS}`; }
@@ -329,7 +329,7 @@ export class Renderer {
           float n=.55+.9*vnoise3(vec3(p.x*.09-uWindOff.x*.05,p.y*.14,p.z*.09-uWindOff.y*.05)); float de=uMist*n*exp(-max(p.y-uFogP.y,0.)*.028);
           a+=s*tr*de*st; tr*=exp(-de*st*.85); t+=st; }
         L=uKeyCol*a*ph;
-        for(int i=0;i<uLn;i++){ vec3 q=uLp[i].xyz-uCam; float b=dot(q,d), h=sqrt(max(dot(q,q)-b*b,.02)); float x0=atan(-b/h), x1=atan((len-b)/h); L+=uLc[i].rgb*(x1-x0)/h*uMist*.55*smoothstep(uLp[i].w,uLp[i].w*.2,h); }
+        for(int i=0;i<uLn;i++){ vec3 q=uLp[i].xyz-uCam; float b=dot(q,d), h=sqrt(max(dot(q,q)-b*b,.02)); float x0=atan(-b/h), x1=atan((len-b)/h); L+=uLc[i].rgb*uLc[i].a*(x1-x0)/h*uMist*.55*smoothstep(uLp[i].w,uLp[i].w*.2,h); }
         o=vec4(L,z); vec4 pc=uPVP*vec4(uCam+d*len*.6,1.); vec2 pu=pc.xy/pc.w*.5+.5; if(uReset<.5&&all(lessThan(abs(pu-.5),vec2(.5)))){ vec4 h=texture(tHist,pu); if(abs(h.a-z)<z*.25+.6) o.rgb=mix(h.rgb,L,mix(.12,.6,uQuick)); }
       }`, { ...U('tLn', 'tHist'), uMist: { value: 0.02 }, uReset: { value: 0 }, uQuick: { value: 0 } }, { VSTEPS: q.vol });
     this.pVolBlur = this.pass('vol-blur', `${H} uniform sampler2D tI; uniform vec2 uDir; out vec4 o;
@@ -518,7 +518,7 @@ export class Renderer {
     // the nearest lights win the 24 slots
     for (const l of this.lights) l.d = Math.hypot(l.x - cp.x, l.y - cp.y, l.z - cp.z) - l.radius * 1.5;
     this.lights.sort((a, b) => a.d - b.d); u.uLn.value = Math.min(24, this.lights.length);
-    for (let i = 0; i < u.uLn.value; i++) { const l = this.lights[i]; u.uLp.value[i].set(l.x, l.y, l.z, l.radius); u.uLc.value[i].set(l.r, l.g, l.b, 0); } this.lights.length = 0;
+    for (let i = 0; i < u.uLn.value; i++) { const l = this.lights[i]; u.uLp.value[i].set(l.x, l.y, l.z, l.radius); u.uLc.value[i].set(l.r, l.g, l.b, l.air); } this.lights.length = 0;
     cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); const at = this.prof; at?.gpu('Shadows'); this.updateShadows(this.reset > 0);
     // nudge the projection by part of a pixel so successive frames see between each other's samples
     const J = JIT[this.frame % (this.q.scale * this.dyn < 0.75 ? 16 : 8)]; this.setCam(cam, v.w, v.h); this.nj.copy(u.uVP.value); this.onView?.(cam); cam.projectionMatrix.elements[8] -= J[0] * 2 / v.w; cam.projectionMatrix.elements[9] -= J[1] * 2 / v.h; this.setCam(cam, v.w, v.h);

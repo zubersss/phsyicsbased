@@ -76,7 +76,7 @@ export class Powers {
     } if (T && ready) { if (T.t <= 0) this.ray = null; T.t -= dt; } if (!this.held) this.latch = 0;
     this.busy = !!(this.jetF || this.on.rew || this.on.fwd || this.scr || this.storming || this.tide.busy); this.casting = S.time < this.castT || this.busy || !!this.held || !!this.ghost; if (this.held) this.carry(dt, A); if (this.on.rew) this.wind_back(dt); if (this.on.fwd) this.wind_on(dt); this.pocket.tick(dt); this.halo(A, dt); this.tend(dt);
     const cu = S.R.pComp.uniforms; cu.uRew.value = damp(cu.uRew.value, S.clock.rate < 0 ? 1 : 0, 6, dt); cu.uStasis.value = damp(cu.uStasis.value, this.s.fields.list.some(f => f.type === F.TIME && f.p.distanceTo(S.R.cam.position) < f.r) ? 0.5 : 0, 6, dt); cu.uHurt.value = damp(cu.uHurt.value, 0, 2, dt); S.sky.windBase.lerp(this.calm || (this.calm = V3(2.2, 0, 1.1)), 1 - Math.exp(-dt * 0.012));
-    const g = S.player.w.u.uGem.value, k = 0.22 + S.player.w.u.uGlow.value * 0.5; S.R.light(this.tip, 5, g.x * k, g.y * k, g.z * k);
+    const g = S.player.w.u.uGem.value, k = 0.22 + S.player.w.u.uGlow.value * 0.5; S.R.light(this.tip, 5, g.x * k, g.y * k, g.z * k, 0.12);
   }
   release() { this.ray = null; this.spot = this.drawn = null; for (const k of SLOTS) if (this.on[k]) { this.quiet = true; this.on[k] = 0; this[ACTS[this.i]](k, 'up', this.aim, 0); this.quiet = false; } this.ghost = null; this.grow = 0; if (this.latch && this.held) { this.quiet = true; this.hurl(this.aim); this.quiet = false; } this.latch = 0; }
 

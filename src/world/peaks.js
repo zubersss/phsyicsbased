@@ -38,7 +38,7 @@ export class Peaks {
   each(n, f) { const Q = this.Q0, Y = this.Y; for (let q = 0; q < n; q++) { const c = Q[q], j = c / N | 0, i = c - j * N; f(i, j, Y[(j & 255) << 8 | i & 255], c); } }
   /** What the plane n·p = d takes off within a stroke: a list, nearest first. Goes in steps: a stroke across broken country asks a great many questions. */
   *find(o, n, d, mid, ea, eb, reach, near) {
-    const S = this.S, H = S.terrain.h, out = [], steep = n.y < 0.07, py = (i, j) => (d - n.x * X(i) - n.z * X(j)) / n.y, L = this.left ||= new Uint8Array(262144), A0 = ST.ox * 16, B0 = ST.oz * 16, seen = (i, j) => L[(j - B0) * 512 + i - A0]; L.fill(0); let tries = 12;
+    const S = this.S, H = S.terrain.h, out = [], steep = n.y < 0.07, py = (i, j) => (d - n.x * X(i) - n.z * X(j)) / n.y, L = this.left ||= new Uint8Array(262144), A0 = ST.ox * 16, B0 = ST.oz * 16, seen = (i, j) => L[(j - B0) * 512 + i - A0]; L.fill(0); const asked = []; let tries = 16;
     const a = V3().crossVectors(ea, n), b = V3().crossVectors(n, eb), P = [o, ...[a, b, mid].map(e => o.clone().addScaledVector(e, reach * (e.dot(mid) > 0 ? 1 : -1)))], lo = k => Math.min(...P.map(p => p[k])), hi = k => Math.max(...P.map(p => p[k])), i0 = AT(Math.max(lo('x'), ST.x0 + 14)) | 1, i1 = AT(Math.min(hi('x'), ST.x0 + 786)), j0 = AT(Math.max(lo('z'), ST.z0 + 14)) | 1, j1 = AT(Math.min(hi('z'), ST.z0 + 786)), seeds = [];
     // where the plane meets the ground inside the stroke
     for (let j = j0; j <= j1; j += 2) { let was = 0; const z = X(j) - o.z; for (let i = i0; i <= i1; i += 2) {
@@ -46,10 +46,11 @@ export class Peaks {
     } } const hl = Math.hypot(n.x, n.z), hx = n.x / (hl || 1), hz = n.z / (hl || 1), slope = steep || hl < 0.17 ? 0 : 0.2;
     seeds.sort((p, q) => p[0] - q[0]); yield;
     for (const [far, i, j] of seeds) {
-      if (!tries) break; if (seen(i, j)) continue; if (tries < 12) yield; tries--; let q = null, floor = py, foot = -1e9, base = null;
-      if (!steep) q = this.flood(i, j, py, true);
+      if (!tries) break; const open = seen(i, j) === 1; if (seen(i, j) && !open || asked.some(([a, b]) => Math.abs(a - i) + Math.abs(b - j) < 9)) continue; asked.push([i, j]); if (tries < 16) yield; tries--; let q = null, floor = py, foot = -1e9, base = null;
+      if (!steep && !open) q = this.flood(i, j, py, true); // open country is asked only once; but there may be more than one summit in it
       if (!q) { // the plane runs out into the ground on one side: then it is what stands above the land round it, if it stands at all
-        let u = i, v = j, h = this.h(i, j); for (let g = 0; g < 60; g++) { let b = h, U = u, W = v; for (let dv = -2; dv <= 2; dv++) for (let du = -2; du <= 2; du++) { const y = this.h(u + du, v + dv); if (y > b) { b = y; U = u + du; W = v + dv; } } if (b <= h) break; h = b; u = U; v = W; }
+        let u = i, v = j, h = this.h(i, j); // up to the top of what the plane would take: the summit itself may be on its other side
+        for (let g = 0; g < 60; g++) { let b = h, U = u, W = v; for (let dv = -2; dv <= 2; dv++) for (let du = -2; du <= 2; du++) { const y = this.h(u + du, v + dv); if (y > b && (steep || y > py(u + du, v + dv))) { b = y; U = u + du; W = v + dv; } } if (b <= h) break; h = b; u = U; v = W; }
         if (seen(u, v) > 1) { if (seen(u, v) === 3) tries++; continue; } if (u < A0 + 9 || v < B0 + 9 || u > A0 + 503 || v > B0 + 503) continue; const no = () => { L[(v - B0) * 512 + u - A0] = 3; L[(j - B0) * 512 + i - A0] ||= 1; };
         const fl = F => steep ? () => F : (a, b) => Math.max(F, py(a, b)); let A = h - 90, B = h - 9, best = null; for (let g = 0; g < 7; g++) { const F = g ? (A + B) / 2 : B, r = this.flood(u, v, fl(F), false, 96); if (r) { best = r; foot = F; B = F; } else { if (!g) break; A = F; } }
         if (!best || best.top - foot < Math.max(9, best.wide * 0.4)) { no(); continue; } foot = Math.max(foot, best.top - 90) + 0.6;
@@ -59,6 +60,7 @@ export class Peaks {
         if (q && slope) { let m = -1e9; this.each(q.n, (a, b) => { m = Math.max(m, X(a) * hx + X(b) * hz); }); const F = foot, up = foot + slope * m; floor = (a, b) => Math.max(up - slope * (X(a) * hx + X(b) * hz), py(a, b)); base = { up, s: slope, hx, hz, n: V3(hx * slope, 1, hz * slope).normalize() }; q = this.h(q.si, q.sj) > floor(q.si, q.sj) + 2 ? this.flood(q.si, q.sj, floor) : null; void F; }
         if (!q) { no(); continue; }
       }
+      { let had = 0; this.each(q.n, (a, b) => { if (seen(a, b) === 2) had++; }); if (had) { L[(j - B0) * 512 + i - A0] ||= 1; continue; } } // another way up to what this stroke has already taken
       const slight = q.most < Math.max(2, q.wide * 0.09) || q.vol < 90; this.mark(q.n, slight ? 1 : 2); if (slight) continue; const on = new Map(); this.each(q.n, (a, b, y, c) => on.set(c, y)); const P = (x, z) => (d - n.x * x - n.z * z) / n.y, B = base ? (x, z) => base.up - base.s * (x * base.hx + z * base.hz) : () => foot;
       Object.assign(q, { on, floor, foot, far, steep, n, d, base, fl: steep ? B : (x, z) => Math.max(P(x, z), B(x, z)), nor: steep ? () => UP : (x, z) => P(x, z) > B(x, z) ? n : base ? base.n : UP }); { let c = 0; for (const k of on.keys()) if (q.nor(X(k % N), X(k / N | 0)) !== n) c++; q.low = c / on.size; } out.push(q); if (out.length >= (S.mobile ? 3 : 6)) break;
     }
@@ -134,7 +136,7 @@ export class Peaks {
   ear(p) { const c = this.S.R.cam.position, d = c.distanceTo(p); return d > 45 ? c.clone().lerp(p, 45 / d) : p; }
   /** Lie still: as firm as the hill it came from, until something pulls hard enough. */
   rest(b, log = false) { const g = b.giant; g.live = false; g.v.set(0, 0, 0); g.w.set(0, 0, 0); g.still = 0; b.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); b.fixed = true; b.shake = 0; b.anchor = { p: b.p.clone(), q: b.q.clone() }; b.v.set(0, 0, 0); if (log) this.S.phys.log(() => { if (b.gone || !b.fixed) return; b.fixed = false; b.rb.setBodyType(KIN(), false); }); }
-  wake(b) { const g = b.giant; if (g.live || b.gone || !b.enabled) return; if (b.fixed) { const at = b.anchor; b.fixed = false; this.S.phys.log(() => { b.anchor = at; b.refix(); g.live = false; }); } b.rb.setBodyType(KIN(), true); g.live = true; g.still = g.age = 0; g.hits = 0; g.sink = 0.12; g.x.copy(g.c).applyQuaternion(b.q).add(b.p); if (g.on && !g.mounted) this.mount(b); }
+  wake(b) { const g = b.giant; if (g.live || b.gone || !b.enabled) return; if (b.fixed) { const at = b.anchor; b.fixed = false; this.S.phys.log(() => { b.anchor = at; b.refix(); g.live = false; }); } b.rb.setBodyType(KIN(), true); g.live = true; g.still = g.age = g.down = 0; g.hits = 0; g.sink = 0.12; g.x.copy(g.c).applyQuaternion(b.q).add(b.p); if (g.on && !g.mounted) this.mount(b); }
   /** After a cut: a level one stays where it is. A leaning one waits a moment, as if it had not noticed, and then goes. `q` is what it was cut from, if that was the land. */
   go(b, n, d, wait, q) {
     const S = this.S, lean = Math.hypot(n.x, n.z); if (lean < 0.17 || n.y < 0.07) return; const B = q?.low > 0.3 ? q.base?.n : null, m = B || n; let t = -wait;
@@ -157,7 +159,7 @@ export class Peaks {
   // --- moving -----------------------------------------------------------------------------------------
   step(H) {
     if (!this.list.length) return; this.list = this.list.filter(b => !b.gone); for (const b of this.list) {
-      const g = b.giant; if (!b.enabled) { g.live = false; continue; } if (b.fixed) { g.live = false; continue; } if (!g.live) { g.live = true; g.still = 0; } if (b.rb.bodyType() !== KIN()) { if (!g.told) g.v.set(0, 0, 0); g.w.set(0, 0, 0); b.rb.setBodyType(KIN(), true); g.x.copy(g.c).applyQuaternion(b.q).add(b.p); } // after time has been wound back
+      const g = b.giant; if (!b.enabled) { g.live = false; continue; } if (b.fixed) { g.live = false; continue; } if (!g.live) { g.live = true; g.still = g.down = 0; } if (b.rb.bodyType() !== KIN()) { if (!g.told) g.v.set(0, 0, 0); g.w.set(0, 0, 0); b.rb.setBodyType(KIN(), true); g.x.copy(g.c).applyQuaternion(b.q).add(b.p); } // after time has been wound back
       g.told = false;
       const ts = this.S.fields.list.length ? Math.max(0.015, this.S.fields.timeAt(g.x)) : 1, k = H > 0.02 ? 2 : 1; b.ts = ts; for (let i = 0; i < k; i++) this.move(b, g, H / k * ts); b.p.copy(g.c).applyQuaternion(b.q).negate().add(g.x); b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.v.copy(g.v); b.dirty = true; this.wear(b, g, H * ts); }
   }
@@ -180,9 +182,12 @@ export class Peaks {
       if (c.j <= 0) continue; const vx = v.x + w.y * c.rz - w.z * c.ry, vy = v.y + w.z * c.rx - w.x * c.rz, vz = v.z + w.x * c.ry - w.y * c.rx, vn = vx * c.nx + vy * c.ny + vz * c.nz; let tx = c.jx - (vx - vn * c.nx) * c.f, ty = c.jy - (vy - vn * c.ny) * c.f, tz = c.jz - (vz - vn * c.nz) * c.f; const l = Math.hypot(tx, ty, tz), top = c.mu * c.j; if (l > top) { const s = top / l; tx *= s; ty *= s; tz *= s; } const dx = tx - c.jx, dy = ty - c.jy, dz = tz - c.jz; c.jx = tx; c.jy = ty; c.jz = tz; v.x += dx; v.y += dy; v.z += dz; const px = c.ry * dz - c.rz * dy, py = c.rz * dx - c.rx * dz, pz = c.rx * dy - c.ry * dx; w.x += K[0] * px + K[1] * py + K[2] * pz; w.y += K[3] * px + K[4] * py + K[5] * pz; w.z += K[6] * px + K[7] * py + K[8] * pz;
     }
     if (g.live) for (let i = 0; i < n; i++) { const c = C[i]; if (c.cap < 1e8 && c.j > c.cap * 0.95 && c.d > 0.3) { const B = g.bites ||= []; if (B.length < 24) B.push(x.x + c.rx, x.y + c.ry, x.z + c.rz); } }
+    // Rock that size grinds what it touches to gravel, and that takes the swing out of it: the longer it has been down, the more.
+    if (n > 1 && !slick && !b.held) { g.down = (g.down || 0) + h; const k = 0.3 + Math.min(1.5, g.down * 0.3); w.multiplyScalar(Math.exp(-h * k * 1.2)); v.multiplyScalar(Math.exp(-h * k * 0.4)); }
     x.addScaledVector(v, h); const l = w.length(); if (l > 1e-5) { _q.setFromAxisAngle(_a.copy(w).multiplyScalar(1 / l), l * h); q.premultiply(_q).normalize(); }
     if (slick) { if (g.from && x.distanceTo(g.from) > g.R * 0.75 || g.age > 9) { g.slick = 0; const a = g.age; this.S.phys.log(() => { g.slick = 1; g.age = Math.min(a, 8); g.hits = 0; }); } } if (hit > 4.5 && !(slick && g.age < 0.5)) this.slam(b, g, hx, hy, hz, hit); g.n = n;
-    const quiet = v.lengthSq() < 0.10 && w.lengthSq() < 0.0008 && n > 2; g.still = quiet ? g.still + h : 0; if (quiet && g.still > 0.25) { v.multiplyScalar(0.8); w.multiplyScalar(0.8); } if (g.still > 0.6 && !b.held) { b.p.copy(g.c).applyQuaternion(q).negate().add(x); b.rb.setTranslation(b.p, false); b.rb.setRotation(b.q, false); this.rest(b, true); b.draw(); }
+    const lax = slick ? 0.316 : 0.316 + clamp((g.down || 0) - 5, 0, 8) * 0.15, quiet = v.lengthSq() < lax * lax && w.lengthSq() < lax * lax * 0.008 && n > 2; // wedged, after a while, is as good as lying
+    g.still = quiet ? g.still + h : 0; if (quiet && g.still > 0.25) { v.multiplyScalar(0.8); w.multiplyScalar(0.8); } if (g.still > 0.6 && !b.held) { b.p.copy(g.c).applyQuaternion(q).negate().add(x); b.rb.setTranslation(b.p, false); b.rb.setRotation(b.q, false); this.rest(b, true); b.draw(); }
   }
   /** The faces of a body's solids, in its own frame: per solid its box and then a plane (normal, distance) for each face. Asking the solver for each corner instead costs a hundred times as much. */
   faces(b) {
