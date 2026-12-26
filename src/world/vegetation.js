@@ -36,7 +36,9 @@ const VERT = /* glsl */`
   wpos+=stand*bend*h*h*uTall*scl*.55; wpos.y-=stand*dot(bend,bend)*h*h*uTall*.22*min(1.,scl);
   vec3 fl=vec3(sin(tl*(2.6+T.z)+aD.y*3.+wpos.x*.6),sin(tl*3.3+aD.y*5.),cos(tl*(2.2+T.z)+aD.y*4.+wpos.z*.6));
   wpos+=fl*am*(lf*1.15+aD.y*.02*(1.-lf)*step(.5,aD.y))*(.35+h)*min(1.,uTall*.2)*min(1.,scl*2.)*stand;
-  wpos.y+=lf*ac.y*.03*h;`;
+  // boughs carry their own weight: more of it and they hang, less and they rise
+  { vec2 out2=wpos.xz-base.xz; wpos.y+=stand*(clamp(ac.y*.030,-1.,0.)*.42+(1.-ac.w)*.10)*min(dot(out2,out2)/max(uTall*scl*.42,.6),uTall*scl*.34)*step(1.5,uTall); }
+  wpos.y+=lf*max(ac.y,-8.)*.03*h;`;
 
 // Pieces of a cut tree: every fragment outside the cutting planes is dropped, and where the eye then looks
 // into the hollow mesh, the cut face itself is worked out and drawn there: rings, sapwood and all.

@@ -82,6 +82,6 @@ This boots the real game in a headless browser, uses every action of every tool,
 
 ## Credits
 
-[three.js](https://threejs.org) r180 (MIT) and [Rapier](https://rapier.rs) 0.19 (Apache-2.0) are vendored in `vendor/`.
+[three.js](https://threejs.org) r180 (MIT) and [Rapier](https://rapier.rs) 0.20 with SIMD (Apache-2.0) are vendored in `vendor/`.
 
 Bark, rock, soil, leaf litter, masonry, roof slates, fir twigs and fern fronds are made from photo scans by [Poly Haven](https://polyhaven.com) (CC0), prepared by `tools/blender/scan.py` and `tools/blender/twigs.py`.

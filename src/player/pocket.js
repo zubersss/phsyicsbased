@@ -23,7 +23,7 @@ export class Pocket {
     this.hold(I); S.phys.log(() => { this.settle(I, V3()); this.items = null; this.full = false; this.end(); }); this.dir = 1; this.busy = 0.001; this.at = c.clone(); return this.count;
   }
   hold(I) {
-    const S = this.s; this.items = I; this.full = true; for (const e of I.veg) { S.destroy.unseat(e.t); S.veg.lift(e.t); S.veg.burning.delete(e.t); } for (const b of I.bodies) { b.enabled = false; b.rb.setEnabled(false); b.G = this.G; b.burning = false; } for (const x of I.wood) x.G = this.G; for (const a of I.who) { a.pocket = this.G; a.drop?.(); }
+    const S = this.s; this.items = I; this.full = true; for (const e of I.veg) { S.destroy.unseat(e.t); S.veg.lift(e.t); S.veg.burning.delete(e.t); } for (const b of I.bodies) { b.unhinge?.(); b.enabled = false; b.rb.setEnabled(false); b.G = this.G; b.burning = false; } for (const x of I.wood) x.G = this.G; for (const a of I.who) { a.pocket = this.G; a.drop?.(); }
     if (!this.globe || this.globe.dead) this.globe = S.magic.shell(SHELL.GLOBE, I.c, I.r, { k: 1 }); this.at = I.c.clone();
   }
   /** Where the pocket would open: its new centre on the ground at p. */

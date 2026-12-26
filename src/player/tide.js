@@ -47,18 +47,24 @@ export class Tide {
 
   // --- draw: everything goes back in ----------------------------------------------------------------------
   draw(A) {
-    const S = this.s, P = this.P; P.act('draw', true); S.audio?.loop('draw', 1); const pull = this.pull = S.rills.open({ kind: 'draw', emit: gap => this.sip(gap), move: (q, h) => this.home(q, h, P.tip, 0.04) }); if (!pull) this.pull = null;
+    const S = this.s, P = this.P; P.act('draw', true); S.audio?.loop('draw', 1); const pull = this.pull = S.rills.open({ kind: 'draw', emit: gap => this.sip(gap), move: (q, h) => this.home(q, h, P.tip, 0.04) }); if (!pull) { this.pull = null; return; }
+    // it comes as a rope: thinner strands rise round the first one and are twisted into it on the way
+    this.twine = [1, 2].map(i => S.rills.free.length < 2 ? null : S.rills.open({ kind: 'twine', emit: () => this.strand(i), move: (q, h) => this.home(q, h, P.tip, 0.03) })).filter(Boolean);
   }
   sip(gap) {
-    const S = this.s, P = this.P, D = P.size, F = P.force, A = P.aim, s = this.source(A), full = this.v >= this.cap, want = (24 + D * 1.3) * (0.4 + F * 0.13) * gap; P.castT = S.time + 0.2; let got = 0, r = clamp(0.10 + D * 0.0055, 0.12, 1.2);
+    const S = this.s, P = this.P, D = P.size, F = P.force, A = P.aim, s = this.src = this.source(A), full = this.v >= this.cap, want = (24 + D * 1.3) * (0.4 + F * 0.13) * gap; P.castT = S.time + 0.2; let got = 0, r = clamp(0.19 + D * 0.0085, 0.2, 1.5);
     if (s.kind === 'river') { got = want; if ((this.sT || 0) < S.time) { this.sT = S.time + 0.16; S.water.splash(s.p, 1.1 + r * 1.6, -0.22 - r * 0.12); } if (rand() < 0.5) S.fx.burst(PT.SPLASH, s.p, 3, { r: 0.5 + r, speed: 1.6, up: 3, life: 0.7, size: 0.05 }); } if (s.kind === 'flood') { got = S.flood.take(s.p.x, s.p.z, 2 + D * 0.09, want * 1.6); if (got < want * 0.05) r *= 0.3; } if (s.kind === 'globe') { const x = s.x, V = ball(x.R), k = Math.min(V, want * 2); got = k; x.R = Math.cbrt((V - k) / 4.18879); if (x.R < 0.16) S.globes.list.splice(S.globes.list.indexOf(x), 1); } if (s.kind === 'cloud') { got = want * 0.8; S.sky.clear(s.p.x, s.p.z, 130, gap * 1.3); S.note('cloudjuice'); } if (s.kind === 'snow') { got = want * 0.4; r *= 0.7; S.ground.disc(s.p.x, s.p.z, 2 + D * 0.05, (i, f) => { S.ground.snow[i] = Math.max(0, S.ground.snow[i] - gap * f * 0.8); }); if (rand() < 0.4) S.fx.burst(PT.SNOW, s.p, 4, { r: 1.5, speed: 1.4, up: 2, life: 1.4, size: 0.05 }); } if (s.kind === 'air') { got = want * 0.06; r = 0.05; S.fx.emit(PT.SMOKE, s.p.clone().add(V3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(5)), V3().subVectors(P.tip, s.p).multiplyScalar(0.5), 1.4, 0.5, 2.7); }
     if (got <= 0) return null; this.v = Math.min(this.cap, this.v + got); if (!full) S.note('gulp'); const to = V3().subVectors(P.tip, s.p), a = rand() * TAU; return { p: s.p.clone(), v: V3(Math.cos(a) * 1.5, 3 + to.length() * 0.10, Math.sin(a) * 1.5).addScaledVector(to, 0.25), r: r * (0.75 + 0.5 * rand()), r0: r, ph: this.phase = (this.phase || 0) + 0.42 };
+  }
+  strand(i) {
+    const S = this.s, P = this.P, s = this.src; if (!s || s.kind === 'air' || !this.pull) return null; const D = P.size, w = (this.phase || 0) * 0.35 + i * 2.6, R = s.kind === 'cloud' ? 9 : s.kind === 'globe' ? 0.3 : 1.2 + D * 0.055, p = s.p.clone().add(V3(Math.cos(w) * R, 0, Math.sin(w) * R)); if (s.kind === 'river' || s.kind === 'flood') { const T = S.terrain, y = T.waterLevel(p.x, p.z); if (T.depth(p.x, p.z) < 0.04) p.copy(s.p); else p.y = y; if (rand() < 0.35) S.water.splash(p, 0.8 + R * 0.3, -0.2); if (rand() < 0.5) S.fx.emit(PT.SPLASH, p, V3((rand() - 0.5) * 2, 2.5 + rand() * 3, (rand() - 0.5) * 2), 0.9, 0.06); }
+    const to = V3().subVectors(P.tip, p), r = clamp(0.085 + D * 0.005, 0.1, 0.8) * (0.7 + 0.5 * rand()); return { p, v: V3(-Math.sin(w) * 4, 4 + to.length() * 0.12, Math.cos(w) * 4).addScaledVector(to, 0.2), r, r0: r, ph: (this.phase || 0) + i * 2.09 };
   }
   /** A parcel on its way to a point: quicker the nearer it gets, winding round the line as it comes. */
   home(q, h, to, mouth) {
     const S = this.s, ts = S.fields.list.length ? S.fields.timeAt(q.p) : 1; h *= ts; const d = V3().subVectors(to, q.p), L = d.length(); if (L < 0.35 || q.age > 4) return true; d.multiplyScalar(1 / L); const sp = 11 + L * 1.1 + q.age * 9, n = V3().crossVectors(d, UP).normalize(), b = V3().crossVectors(n, d), w = Math.min(2.4, L * 0.16); q.age += h; q.v.lerp(d.multiplyScalar(sp).addScaledVector(n, Math.cos(q.ph + q.age * 6) * w * 3).addScaledVector(b, Math.sin(q.ph + q.age * 6) * w * 3), 1 - Math.exp(-h * (3 + q.age * 9))); q.o.copy(q.p); q.p.addScaledVector(q.v, Math.min(h, L / sp)); q.r = Math.max(mouth, q.r0 * smooth(0.2, 3.4, L)); return false;
   }
-  cease() { if (this.pull) { this.pull.on = false; this.pull = null; } this.P.stop('draw'); this.s.audio?.loop('draw', 0); }
+  cease() { if (this.pull) { this.pull.on = false; this.pull = null; } for (const x of this.twine || []) x.on = false; this.twine = null; this.P.stop('draw'); this.s.audio?.loop('draw', 0); }
 
   // --- command: a mass of water that goes where he looks -----------------------------------------------
   raise(A) {

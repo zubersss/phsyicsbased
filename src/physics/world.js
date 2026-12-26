@@ -86,7 +86,8 @@ export class Body {
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
   release() { if (!this.fixed || this.gone) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
   refix() { if (this.gone) return; this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
-  setEnabled(v) { if (this.gone) return; this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  /** The solver stops dead if something that was hinged this very moment is taken out of the world with the hinge still on it, so the hinge goes first. */
+  setEnabled(v) { if (this.gone) return; if (!v) this.unhinge?.(); this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
   heat(a) { if (!this.flammable || this.burning || this.burn > 0.5) return; this.warm = (this.warm || 0) + a; if (this.warm > 0.6 && !this.inWater) this.burning = true; }
 }
 
@@ -106,7 +107,7 @@ export class Physics {
   lay(n) { while (n-- > 0 && this.want.length) { const [, x, z] = this.want.pop(); if (this.grounds.has(z * LINE + x)) continue; this.tile(x, z, 16); this.fresh = true; } }
   under(x, z) { return this.grounds.has(((z + EDGE) / TILE | 0) * LINE + ((x + EDGE) / TILE | 0)); }
   /** Loose things where no ground is laid wait as they are until the wearer comes back. */
-  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
+  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.unhinge?.(); b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
   /** One 25 m square of ground, as fine as it needs to be. A change too small to feel is not worth rebuilding it for, and
    *  only what the ground moved under is woken: rubble that is shaken awake all the time never settles. */
   tile(tx, tz, n) {
