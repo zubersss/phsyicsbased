@@ -54,7 +54,7 @@ export class Sky {
     for (let t = -len; t <= len; t += c * 0.7) for (let s = -W * 2.4; s <= W * 2.4; s += c * 0.7) { const i = this.ci(x + dx * t - dz * s, z + dz * t + dx * s); if (seen.has(i)) continue; seen.add(i); let X = ((i % N) + 0.5) * c - SIZE / 2 - x, Z = ((i / N | 0) + 0.5) * c - SIZE / 2 - z; X -= Math.round(X / SIZE) * SIZE; Z -= Math.round(Z / SIZE) * SIZE; const T = X * dx + Z * dz, a = Math.abs(Z * dx - X * dz) / W, e = 1 - smooth(len * 0.72, len, Math.abs(T)), q = e * (1 - smooth(0.55, 1.35, a)); if (q > 0.01) { this.cut[i] = Math.max(this.cut[i], 1.6 * q); this.d[i] *= 1 - q; this.ch[i] *= 1 - q; } else if (a < 2.3) this.d[i] = Math.min(1, this.d[i] + 0.08 * e); }
   }
   /** Where a ray meets the cloud deck. */
-  aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (CLOUD_BASE + 40 - o.y) / d.y); return V3(o.x + d.x * t, CLOUD_BASE + 20, o.z + d.z * t); }
+  aim(o, d) { if (d.y < 0.03) return null; const t = Math.min(1100, (this.deck + 40 - o.y) / d.y); return V3(o.x + d.x * t, this.deck + 20, o.z + d.z * t); }
   strikeFlash(dir, k = 1) { this.flash = Math.min(1, Math.max(this.flash, k)); this.flashDir.copy(dir).normalize(); }
 
   tick(dt, sim) {
@@ -89,7 +89,7 @@ export class Sky {
     // cosine-convolved, divided by pi so that a white wall under a white sky reads one
     const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375], eyes = lerp(1, 2.1, u.uNight.value); C.forEach((c, j) => { const w = W[j] / n * eyes; /* at night the shade is lit beyond what the sky gives, the way eyes grow used to the dark */ u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
   }
-  windBase = V3(2.2, 0, 1.1); _h = V3();
+  windBase = V3(2.2, 0, 1.1); deck = CLOUD_BASE; _h = V3();
   upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
 
   /** Blend palettes by where the camera is, what time it is and what the weather is doing. */
@@ -101,12 +101,16 @@ export class Sky {
     for (let i = 0; i < 4; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.f[i], PAL[b].day.f[i], dayK); o.f[i] = lerp(v, NIGHT.f[i], night * (i === 1 ? 0 : 1)); } for (let i = 0; i < 2; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.g[i], PAL[b].day.g[i], dayK); o.g[i] = lerp(v, NIGHT.g[i], night); }
     const sk = st * 0.86, dim = lerp(1, 0.13, night); for (const i of [0, 1, 2, 4, 5, 6, 7]) o.c[i].lerp(this._t ? this._t.copy(STORM[i]).multiplyScalar(dim) : (this._t = V3().copy(STORM[i])).multiplyScalar(dim), sk);
     u.uSkyTop.value.copy(o.c[0]).multiplyScalar(1.0); u.uSkyMid.value.copy(o.c[1]).multiplyScalar(0.92); { const q = u.uSkyHor.value.copy(o.c[2]), l = (q.x + q.y + q.z) / 3; q.lerp(this._h.set(l * 0.98, l, l * 1.06), 0.38).multiplyScalar(1.24); } u.uFogA.value.copy(o.c[4]).multiplyScalar(0.6); u.uFogB.value.copy(o.c[5]).multiplyScalar(0.7); u.uAmbSky.value.copy(o.c[6]).multiplyScalar(lerp(0.80, 0.82, night)); u.uAmbGnd.value.copy(o.c[7]).multiplyScalar(0.55);
-    u.uFogP.value.set(o.f[0] * 0.25 * (1 + st * 2.6), o.f[1], o.f[2], Math.min(0.97, o.f[3] + st * 0.03));
-    const sun = u.uSunCol.value.copy(o.c[3]).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
+    // from high up the air is clear, and what haze there is has the colour of the sky
+    const H = this.high = smooth(90, 290, R.cam.position.y) * dayK * (1 - st) * (1 - night); if (H > 0) { u.uFogA.value.lerp(this._a ||= lin('#6f9fd6').multiplyScalar(0.62), H * 0.75); u.uFogB.value.lerp(this._b ||= lin('#c4dcf4').multiplyScalar(0.80), H * 0.8); u.uSkyHor.value.lerp(this._c ||= lin('#bcdaf6').multiplyScalar(1.75), H * 0.9); u.uSkyMid.value.lerp(this._d ||= lin('#4f9ae6').multiplyScalar(1.05), H * 0.85); u.uSkyTop.value.lerp(this._e ||= lin('#1f62bc'), H * 0.7); }
+    // whoever climbs never bumps into the clouds: they draw up ahead of them
+    { const x = R.cam.position.y - 200, up = Math.max(0, 0.5 * (x + Math.sqrt(x * x + 3600)) - 4.6); this.deck = CLOUD_BASE + up; u.uCloud.value.set(SIZE, this.deck, CLOUD_TOP + up); }
+    u.uFogP.value.set(o.f[0] * 0.25 * (1 + st * 2.6) * (1 - 0.34 * H), o.f[1], o.f[2], Math.min(0.97, o.f[3] + st * 0.03));
+    const sun = u.uSunCol.value.copy(o.c[3]).lerp(this._s ||= lin('#fff0da'), (this.high || 0) * 0.6).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
     u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash * (1 - 0.75 * Math.min(1, this.tired || 0)); // the eye gets used to it when one stroke follows the other
     u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
-    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 1.4, night);
+    R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 1.4, night) * (1 + 0.10 * H); R.pFinal.uniforms.uSharp.value = 0.9 + 0.2 * H;
     this.harmonics(R);
     c.uTintS.value.copy(u.uAmbSky.value).multiplyScalar(1 / Math.max(0.001, u.uAmbSky.value.x + u.uAmbSky.value.y + u.uAmbSky.value.z)).multiplyScalar(1.5).lerp(V3(0.5, 0.5, 0.5), 0.5); c.uTintH.value.set(1.03, 1, 0.95);
   }

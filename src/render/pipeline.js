@@ -232,7 +232,8 @@ export class Renderer {
         float cov=m.r; if(cov<.06) return 0.;
         float prof=smoothstep(0.,.08,h)*smoothstep(1.,.35+.3*ch,h/max(.22,min(1.,cov*1.25))), top=cov*1.38*prof; if(top<.02) return 0.;
         vec3 q=p*.0042+vec3(uCloudT*.0006,0,uCloudT*.0004); float n=textureLod(tVol,q,0.).r*.60+textureLod(tVol,q*3.1+.4,0.).r*.27; n+=fine>.5?textureLod(tVol,q*8.3,0.).r*.13:.065;
-        float x=top-(1.-n)*(.92-ch*.35); return x<=0.?0.:x*2.2+smoothstep(0.,.16,x)*.55;
+        float x=top-(1.-n)*(.92-ch*.35); x-=smoothstep(.34,.0,h)*(1.-n)*.8*(1.-ch); // the underside is as uneven as the top
+        return x<=0.?0.:x*2.2+smoothstep(0.,.16,x)*.55;
       }
       void main(){
         vec2 uv=(floor(gl_FragCoord.xy)*2.+uOff+.5)/uCS, e=1.6/uCS; if(max(max(texture(tD,uv).r,max(texture(tD,uv+e).r,texture(tD,uv-e).r)),max(texture(tD,uv+vec2(e.x,-e.y)).r,texture(tD,uv+vec2(-e.x,e.y)).r))<1.){o=vec4(0,0,0,1);return;}

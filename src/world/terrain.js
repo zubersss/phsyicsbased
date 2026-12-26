@@ -1,9 +1,9 @@
 // The land: 3.1 km of ground shaped ahead of time (tools/land), read from a handful of pictures full of numbers.
 // In its middle lies the valley with its village; four countries run outward from there to the mountains and the sea.
 import * as THREE from 'three';
-import { clamp, lerp, smooth, V3, nextTask } from '../core/util.js';
+import { clamp, lerp, smooth, noise2, V3, nextTask } from '../core/util.js';
 import { unpack, unweave } from '../core/png.js';
-import { LAND, EDGE, N, CELL, coast, SPRINGS, CASCADE } from './shape.js';
+import { LAND, EDGE, N, CELL, ISLES, coast, SPRINGS, CASCADE } from './shape.js';
 export * from './shape.js';
 
 const M = N - 1, tex = (a, n, format, type, f, o = {}) => { const t = new THREE.DataTexture(a, n, n, format, type); t.minFilter = t.magFilter = f; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; Object.assign(t, o); t.needsUpdate = true; return t; };
@@ -14,7 +14,10 @@ export class Terrain {
     let got = 0; const get = async name => { const r = await fetch(new URL(`assets/${name}`, document.baseURI)); if (!r.ok) throw new Error(`${name}: ${r.status}`); const b = await r.arrayBuffer(); progress?.(0.6 * ++got / 7); return b; };
     const [H, W, near, flow, lands, things, info] = await Promise.all(['land-height.png', 'land-water.png', 'land-near.png', 'land-flow.png', 'land-lands.png', 'land-things.png', 'land.json'].map((n, i) => get(n).then(b => i < 6 ? unpack(b) : JSON.parse(new TextDecoder().decode(b)))));
     const n = N * N, both = new Uint16Array(n * 2), h = this.h = new Float32Array(n), water = this.water = new Float32Array(n), u = new Uint16Array(n); this.info = info; this.things = things.data;
-    unweave(H.data, N, u); for (let i = 0; i < n; i++) { both[i * 2] = u[i]; h[i] = u[i] * 0.01 - 50; } progress?.(0.7); await nextTask();
+    unweave(H.data, N, u); for (let i = 0; i < n; i++) { both[i * 2] = u[i]; h[i] = u[i] * 0.01 - 50; }
+    // the shelf round each island falls away into deep water, not off an edge
+    for (const [X, Z, r] of ISLES) { const c = v => clamp(Math.round((v + EDGE) / CELL), 0, N - 1), E = r + 97; for (let j = c(Z - E); j <= c(Z + E); j++) for (let i = c(X - E); i <= c(X + E); i++) { const k = j * N + i, y = h[k]; if (y > -8) continue; const x = i * CELL - EDGE, z = j * CELL - EDGE, dx = x - X, dz = z - Z, d = Math.hypot(dx, dz); if (d > E) continue; const q = d - r + 26 * noise2(x * 0.013 + 3, z * 0.013) + 12 * noise2(x * 0.04, z * 0.04 + 8), t = smooth(-8, -12, y) * smooth(0, 62, q), f = (E + 6) / d, y1 = h[c(Z + dz * f) * N + c(X + dx * f)]; if (t <= 0 || y1 > y) continue; h[k] = lerp(y, y1, t); both[k * 2] = Math.round((h[k] + 50) * 100); } }
+    progress?.(0.7); await nextTask();
     unweave(W.data, N, u); for (let i = 0; i < n; i++) { both[i * 2 + 1] = u[i]; water[i] = u[i] ? u[i] * 0.01 - 50 : -99; } progress?.(0.78); await nextTask();
     this.path = near.data.subarray(0, n); this.riv = near.data.subarray(n, n * 2); this.flow = flow.data; this.lands = lands.data; const nr = new Uint8Array(n * 2), nm = new Uint8Array(n * 2), b4 = new Uint8Array(BN * BN * 4);
     for (let i = 0; i < n; i++) { nr[i * 2] = this.path[i]; nr[i * 2 + 1] = this.riv[i]; } for (let i = 0, m = BN * BN; i < m; i++) for (let k = 0; k < 4; k++) b4[i * 4 + k] = this.lands[k * m + i];
@@ -109,8 +112,8 @@ export class TerrainMesh {
         float cl=smoothstep(.80,.6,n.y); N=n;
         { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(uFar2*2.3,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         // the materials that lie here, each let through where it stands higher than its neighbour
-        // from the air the eye would find the repeat of the tiles, so they are read from further off
-        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); { float hi=1.+5.*smoothstep(110.,250.,dist)*smoothstep(.2,.55,(uCam.y-vW.y)/dist); dx*=hi; dy*=hi; } float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
+        // from the air the eye would find the repeat of the tiles, so there they are laid out fourteen times as large, and a little bent
+        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); { float hi=smoothstep(110.,250.,dist)*smoothstep(.12,.40,(uCam.y-vW.y)/dist); if(hi>0.&&ign(gl_FragCoord.xy+fract(uTime)*61.)<hi){ uv=uv*.072+(vec2(vnoise(vW.xz*.017),vnoise(vW.zx*.017+17.))-.5)*.8; dx*=.072; dy*=.072; } } float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
         if(g.rock<.98){ vec2 u2=vec2(uv.x*.809+uv.y*.588,uv.y*.809-uv.x*.588)*.62; vec2 ex=vec2(dx.x*.809+dx.y*.588,dx.y*.809-dx.x*.588)*.62, ey=vec2(dy.x*.809+dy.y*.588,dy.y*.809-dy.x*.588)*.62;
           m=matG(L_TURF,uv,dx,dy); if(bi.y>.4) m.c=mix(vec3(dot(m.c,vec3(.33))),m.c,.4);
           if(g.m.x>.02) m=over(m,matG(L_LITTER,u2*1.5,ex*1.5,ey*1.5),g.m.x);

@@ -6,7 +6,6 @@ import { V3, clamp, lerp, smooth, rand, TAU } from '../core/util.js';
 import { F } from '../physics/fields.js';
 import { PT } from '../render/particles.js';
 import { DISC } from '../render/magic.js';
-import { CLOUD_BASE } from '../world/sky.js';
 import { EDGE } from '../world/shape.js';
 
 const UP = V3(0, 1, 0), BLUE = V3(0.42, 0.62, 1.7);
@@ -34,7 +33,7 @@ export class Ruin {
 
   // === LIGHTNING ==================================================================================
   /** One stroke out of the clouds onto p. */
-  stroke(p, power = 1, o = {}) { const S = this.s, top = V3(p.x + (rand() - 0.5) * 80, CLOUD_BASE + 16, p.z + (rand() - 0.5) * 80); S.magic.lightning(top, p, { w: 0.16 + 0.10 * power, forks: S.mobile ? 7 : 11, pulses: 2 + (rand() * 3 | 0), light: 0.7 + power * 0.4, ...o, onHit: z => { S.sky.strikeFlash(V3().subVectors(top, S.player.p), Math.min(1, 0.55 + power * 0.25)); S.audio?.thunder(p.distanceTo(S.player.p), Math.min(1.4, 0.7 + power * 0.3)); o.onHit?.(z); } }); }
+  stroke(p, power = 1, o = {}) { const S = this.s, top = V3(p.x + (rand() - 0.5) * 80, S.sky.deck + 16, p.z + (rand() - 0.5) * 80); S.magic.lightning(top, p, { w: 0.16 + 0.10 * power, forks: S.mobile ? 7 : 11, pulses: 2 + (rand() * 3 | 0), light: 0.7 + power * 0.4, ...o, onHit: z => { S.sky.strikeFlash(V3().subVectors(top, S.player.p), Math.min(1, 0.55 + power * 0.25)); S.audio?.thunder(p.distanceTo(S.player.p), Math.min(1.4, 0.7 + power * 0.3)); o.onHit?.(z); } }); }
   /** Creeping discharges along the ground, burning the figure they draw. */
   creep(p, R, n, o = {}) {
     const S = this.s, T = S.terrain, g = S.ground; for (let i = 0; i < n; i++) { let a = i / n * TAU + rand() * 0.6; const pts = [], N = 9, l = R * (0.45 + rand() * 0.6); let x = p.x, z = p.z; for (let k = 0; k <= N; k++) { pts.push(V3(x, this.ground(x, z) + 0.25, z)); a += (rand() - 0.5) * 1.1; x += Math.cos(a) * l / N; z += Math.sin(a) * l / N; }

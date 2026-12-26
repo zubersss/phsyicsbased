@@ -87,7 +87,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   g.grass=bio.x+bio.y*(.72+.28*plain)+bio.z*.85+bio.w*.12; g.snow=bio.w;
   g.m.x=(bio.x>.003?bio.x*max(lit*.9,smoothstep(.42,.60,vnoise(p.xz*.055+3.)+.34*(s1.r-.5)+.42*(s2.r-.5))*.75*(1.-M*.6)):0.)+bio.z*bus*.7; g.m.y=bio.y*(1.-smoothstep(mix(.35,-.2,plain),mix(.65,.35,plain),M))*.9+bio.z*smoothstep(.5,.2,M)*.8;
   // cliffs
-  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+(bio.w>.003?bio.w*(vnoise(p.xz*.10+p.y*.05)*.6+vnoise(p.xz*.31)*.4-.52)*.42:0.));
+  float cl=smoothstep(.80,.64,n.y+(t-.5)*.1+(bio.w>.003?bio.w*((vnoise(p.xz*.23+n.xz*2.6)+vnoise(p.xz*.23)+vnoise(p.xz*.23-n.xz*2.6))*.23+vnoise(p.xz*.07+p.y*.05)*.31-.50)*.46:0.));
   g.h=(t-.5)*.014+(m-.5)*.012;
   if(cl>.003){
   float cu=abs(n.x)>abs(n.z)?p.z:p.x, sy=p.y+vnoise(p.xz*.028)*7.+t*.25, bed=vnoise(vec2(sy*.42,1.5)), thin=vnoise(vec2(sy*1.7,cu*.03)), b2=texture(tStroke,vec2((p.x+p.z)*.035,p.y*.16)).r*.6+.4*thin;
@@ -180,7 +180,7 @@ uniform vec3 uCloud; // map size, base height, top height
 float shTap(int c,vec3 q){ return c==0?texture(tSh0,q):c==1?texture(tSh1,q):texture(tSh2,q); }
 float cloudShade(vec3 p){
   vec3 d=uKeyDir; if(d.y<.03) return 1.;
-  vec2 q=p.xz+d.xz*min((mix(uCloud.y,uCloud.z,.3)-p.y)/d.y,1500.);
+  vec2 q=p.xz+d.xz*min((363.5-p.y)/d.y,1500.);
   float c=texture(tCloudMap,q/uCloud.x+.5).r;
   return 1.-.82*smoothstep(.34,.72,c);
 }

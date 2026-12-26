@@ -29,10 +29,11 @@ export class FarForest {
         float hi=step(.36+.12*fract(iQ.w*7.3),-e.y/max(h,1.)), lift=hi>.5?${LIFT[1]}:${LIFT[0]}, near=rock?uPix.y:k.z; vR=vec3(-f.z,0,f.x); vUp=vec3(0,cos(lift),0)+f*sin(lift); if(hi<.5) vUp=vec3(0,1,0);
         vU=position.xy; vH=position.y; float l=clamp(log2(${(CELL / 2).toFixed(1)}*d/(uPix.x*r)),0.,4.); vC=vec4(k.w+iQ.y*2.+hi,l,sat((d-near+14.)/14.),rock?1.:0.); vF=vec4(f,iQ.w); bool gone=d<near-14.||r*uPix.x/d<.45; wpos=gone?vec3(0,-9e3,0):b+(vR*position.x+vUp*position.y)*r; wnor=vec3(0,1,0);`,
       alpha: /* glsl */`float l=vC.y, pad=.5*exp2(l)/${CELL}.; vec2 cu=clamp(vU*.5+.5,pad,1.-pad); float ci=vC.x; if(vF.w>.5) cu.x=1.-cu.x; vec2 fu=(vec2(mod(ci,${ROW}.),floor(ci/${ROW}.))+cu)/${ROW}.; vec4 fa=textureLod(tFarA,fu,l); if(fa.a<mix(.5,.30,l*.25)||vC.z<1.&&ign(gl_FragCoord.xy)>vC.z) discard;`,
-      frag: /* glsl */`vec4 fb=textureLod(tFarB,fu,l); albedo=fa.rgb*fa.rgb; vec3 nc=vec3(fb.xy*2.-1.,0.); if(vF.w>.5) nc.x=-nc.x; nc.z=sqrt(max(.02,1.-dot(nc.xy,nc.xy))); N=normalize(vR*nc.x+vUp*nc.y-normalize(cross(vUp,vR))*(-nc.z)); trans=fb.z; gloss=.06;
-        vec4 bio=bioAt(vW.xz); float low=smoothstep(-.9,.35,vH); albedo*=mix(.42,1.,low)*(.93+.14*fract(vF.w*13.)); trans*=.4+.6*low;
+      frag: /* glsl */`vec4 fb=textureLod(tFarB,fu,l); albedo=fa.rgb*fa.rgb; vec3 nc=vec3(fb.xy*2.-1.,0.); if(vF.w>.5) nc.x=-nc.x; nc.z=sqrt(max(.02,1.-dot(nc.xy,nc.xy))); N=normalize(vR*nc.x+vUp*nc.y-normalize(cross(vUp,vR))*nc.z); trans=fb.z; gloss=.06;
+        vec4 bio=bioAt(vW.xz); float low=smoothstep(-.9,.35,vH); albedo*=mix(.42,1.,low)*(.93+.14*fract(vF.w*13.)); trans*=.25+.5*low;
         if(vC.w>.5){ albedo=(S(140.,128.,128.)*bio.x+S(222.,142.,92.)*bio.y+S(134.,122.,100.)*bio.z+S(124.,138.,166.)*bio.w)*(.55+.6*albedo.g); trans=0.; }
-        albedo=mix(albedo,S(224.,234.,250.),max(bio.w,stateAt(vW.xz).w)*smoothstep(.05,.7,N.y+fract(vF.w*5.)*.2-.1)*.85);`,
+        albedo*=mix(vec3(1),vec3(1.7,1.5,1.05),bio.y*(1.-vC.w)); trans=max(trans,.25*bio.y*(1.-vC.w)); // the plain lights its few trees from below
+        { float over=smoothstep(.1,.6,(uCam.y-vW.y)/max(distance(uCam,vW),1.)); albedo=mix(albedo,S(232.,240.,252.),max(bio.w,stateAt(vW.xz).w)*smoothstep(mix(.05,.70,over),mix(.7,1.10,over),N.y+fract(vF.w*5.)*.24-.1)*.88); }`,
     });
     for (const L of by) if (L.length) {
       L.sort((a, b) => b[8] - a[8]); const P = new Float32Array(L.length * 4), Q = new Float32Array(L.length * 4), c = { x: 0, y: 0, z: 0, r: 0, d: 0, n: L.length, sizes: new Float32Array(L.length), P }; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
