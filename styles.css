@@ -51,6 +51,13 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 #cross.on i { width: 20px; height: 20px; margin: -10px; background: #fff0; box-shadow: inset 0 0 0 2px var(--pow), 0 0 0 1px #0006; }
 #cross::before { content: ""; position: absolute; border-radius: 50%; background: conic-gradient(var(--pow) calc(var(--ch, 0) * 1turn), #0a231d80 0); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(closest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px)); opacity: 0; transition: opacity .15s; pointer-events: none; }
 #cross::before { inset: -30px; }
+/* Under the eye is something this power could join with: two sparks, one in the colour of each, go round it. */
+#cross u { position: absolute; inset: -17px; border-radius: 50%; opacity: 0; scale: 1.7; transition: opacity .2s, scale .35s cubic-bezier(.2, 1.4, .4, 1); background: conic-gradient(#0000 0 8%, var(--pow) 34%, #fff 38%, #0000 39% 58%, var(--two, #fff) 84%, #fff 88%, #0000 89%); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3px)); mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3px)); animation: spin 1.5s linear infinite paused; }
+#cross.both u { opacity: 1; scale: 1; animation-play-state: running; }
+#hint { position: absolute; top: 0; left: 28px; translate: 0 -50%; white-space: nowrap; font: 600 19px/1 var(--title); color: color-mix(in srgb, var(--two, #fff) 45%, #fff); opacity: 0; transition: opacity .2s; } #cross.both #hint { opacity: 1; }
+@keyframes spin { to { rotate: 1turn; } }
+#tools .met .shape { animation: met 1.1s ease-out; } @keyframes met { 0% { filter: none; scale: 1; } 18% { filter: drop-shadow(0 0 7px var(--two)) drop-shadow(0 0 3px #fff); scale: 1.22; } 100% { filter: none; scale: 1; } }
+.touch #pad button.both .shape { animation: both .8s ease-in-out infinite alternate; } @keyframes both { from { color: var(--pow); } to { color: var(--two); filter: drop-shadow(0 0 6px var(--two)); } }
 body:not(.touch).charge #cross::before { opacity: 1; }
 .full-charge #cross::before { background: #fff; animation: beat .28s infinite alternate; }
 @keyframes beat { to { scale: 1.12; } }

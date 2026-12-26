@@ -37,11 +37,12 @@ export class Fields {
   update(dt) {
     this.wind.lerp(this.windTarget, 1 - Math.exp(-dt * 0.8));
     this.windOff.x += this.wind.x * dt * this.clock.rate; this.windOff.y += this.wind.z * dt * this.clock.rate;
+    const real = dt, held = this.list.some(f => f.type === F.TIME); // a wind, a tornado, a black hole or a blast that time has been stopped round waits like everything else
     for (const f of this.list) {
-      f.age += dt;
+      dt = held && f.type !== F.TIME ? real * this.timeAt(f.p) : real; f.age += dt;
       f.k = clamp(f.age / f.fadeIn) * (f.life === Infinity ? 1 : clamp((f.life - f.age) / f.fadeOut));
       if (f.type === F.GUST) { f.p.addScaledVector(f.d, dt * (f.speed || 26)); f.param = Math.min(f.age * (f.speed || 26), 42 + f.r * 2); } // param: how far the air it has set moving trails behind
-      f.onStep?.(f, dt);
+      if (dt < real * 0.3) { f.saved = (f.saved || 0) + dt; if (f.saved > real * 0.6) { f.onStep?.(f, f.saved); f.saved = 0; } } else f.onStep?.(f, dt);
       if (f.age >= f.life) { f.dead = true; f.onEnd?.(f); }
     }
     this.list = this.list.filter(f => !f.dead);

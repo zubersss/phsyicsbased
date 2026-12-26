@@ -37,7 +37,9 @@ export class Terrain {
   /** Water surface level, or -99 where there is none. `flood` lifts it when it has been raining. */
   natural(x, z) { const w = this.water[this.idx(x, z)]; return w < -50 ? -99 : w + (this.flood || 0); }
   /** The same, with whatever is running over the land counted in. */
-  waterLevel(x, z) { const n = this.natural(x, z), p = this.pool ? this.pool.level(x, z) : -99; return p > n ? p : n; }
+  /** Where a blade has parted the water there is none, for as long as it stands. */
+  dry(x, z) { for (const q of this.rifts) { const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, L = Math.hypot(dx, dz), px = x - q.a.x, pz = z - q.a.z, u = (px * dx + pz * dz) / L; if (u < 0 || u > L) continue; if (Math.abs(px * dz - pz * dx) / L < q.w * q.k * smooth(0, 6, u) * smooth(0, 6, L - u) - 0.4) return true; } return false; }
+  waterLevel(x, z) { if (this.rifts && this.dry(x, z)) return -99; const n = this.natural(x, z), p = this.pool ? this.pool.level(x, z) : -99; return p > n ? p : n; }
   depth(x, z) { const w = this.waterLevel(x, z); return w < -50 ? -1 : w - this.sampleRaw(x, z); }
   normal(x, z, out = V3()) { const e = 1.2; return out.set(this.sampleRaw(x - e, z) - this.sampleRaw(x + e, z), 2 * e, this.sampleRaw(x, z - e) - this.sampleRaw(x, z + e)).normalize(); }
   slope(x, z) { return this.normal(x, z, this._n ||= V3()).y; }

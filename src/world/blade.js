@@ -88,7 +88,7 @@ function corners(c, p, q) {
 function split(pts, n, d) {
   const u = [], l = [], s = pts.map(p => p.dot(n) - d); pts.forEach((p, i) => (s[i] >= 0 ? u : l).push(p)); if (!u.length || !l.length) return [u, l]; const c = []; for (let i = 0; i < pts.length; i++) for (let j = 0; j < pts.length; j++) if (s[i] >= 0 && s[j] < 0 && s[i] - s[j] > 1e-6) c.push(pts[i].clone().lerp(pts[j], s[i] / (s[i] - s[j]))); return [u.concat(c), l.concat(c)];
 }
-const shell = (pts, c) => { const a = new Float32Array(pts.length * 3); pts.forEach((p, i) => { a[i * 3] = p.x - c.x; a[i * 3 + 1] = p.y - c.y; a[i * 3 + 2] = p.z - c.z; }); return a.length > 11 ? C.convexHull(a) : null; };
+const shell = (pts, c) => { const a = new Float32Array(pts.length * 3); pts.forEach((p, i) => { a[i * 3] = p.x - c.x; a[i * 3 + 1] = p.y - c.y; a[i * 3 + 2] = p.z - c.z; }); if (a.length < 12) return null; const d = C.convexHull(a), r = d?.shape.intoRaw(); /* a sliver thinner than the solver can hold has no hull */ if (!r) return null; r.free(); return d; };
 
 // === THE LIGHT IN THE CUT ===========================================================================
 /** Along the outline of every cut runs a thread of light, white, then violet, then gone. */
@@ -217,7 +217,7 @@ export class Blade {
       t += h; let left = S.mobile ? 6 : 12; const T1 = performance.now(); while (i < todo.length && left > 0 && todo[i].t < 30 + t * 900 && performance.now() - T1 < 9) { const e = todo[i++]; if (e.k === 'soft') { S.ruin_.mow(e.x, 3); continue; } const q = this.one(e, n, d, Math.max(0.12, T0 - t + e.t * 0.0012)); if (q) hits++; left -= e.k === 'house' ? 5 : e.k === 'wood' ? 2 : 1; }
       if (t - h < 0.02) S.ruin_.every(w => { const y = w.size * 0.5; c.set(w.p.x, w.p.y + y, w.p.z); if (Math.abs(c.dot(n) - d) > w.size * (0.46 * n.y + 0.14) || !inside(c, w.size * 0.3)) { if (inside(c, 5)) w.scare?.(o, 2); return; } if (w.kid) { w.fling?.(V3(n.x * 3, 2.5, n.z * 3), 'space'); return; } if (w.sever(n, o)) { hits++; S.note('undivided'); } });
       if (i < todo.length && t < 3) return true; if (hits) S.note('unzipped'); if (hits > 12) S.note('lumber'); return false;
-    }); for (const f of S.fields.list) if (f.type === F.VORTEX && !f.dead && Math.abs(n.x * f.p.x + n.z * f.p.z + n.y * (f.p.y + 8) - d) < f.r * 0.7 + 4 && inside(c.set(f.p.x, f.p.y + 6, f.p.z), f.r)) S.fields.end(f); return { n, d, many, land, sky, hill: () => hill };
+    }); for (const f of S.fields.list) if (f.type === F.VORTEX && !f.dead && Math.abs(n.x * f.p.x + n.z * f.p.z + n.y * (f.p.y + 8) - d) < f.r * 0.7 + 4 && inside(c.set(f.p.x, f.p.y + 6, f.p.z), f.r)) S.weave.halve(f, Math.abs(n.y) > 0.15 ? (d - n.x * f.p.x - n.z * f.p.z) / n.y : f.p.y + f.param * 0.4); S.weave.part(rays, n, d, k); return { n, d, many, land, sky, hill: () => hill };
   }
   /** The stroke itself: seen across the whole view for a moment, heard once. */
   flash(o, a, b, reach) { const S = this.sim, r = Math.min(9, reach * 0.4), p = o.clone().addScaledVector(a, r), q = o.clone().addScaledVector(b, r); void p; void q; S.audio?.at('blade', S.powers?.tip || o, 1); const m = V3().addVectors(a, b).normalize(); for (let i = 0; i < 22; i++) { const u = rand(), e = a.clone().lerp(b, u).normalize(); S.fx.emit(PT.VOID, o.clone().addScaledVector(e, 5 + rand() * 16), m.clone().multiplyScalar(5), 0.5 + rand() * 0.4, 0.03); } S.R.light(o.clone().addScaledVector(m, 7), 16, 2.6, 1.5, 5); }

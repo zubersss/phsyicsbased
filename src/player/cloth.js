@@ -22,7 +22,8 @@ export class Cloth {
   turn(t, px, pz) { const s = Math.sin(t), c = Math.cos(t); for (const q of [this.x, this.v]) for (let i = 0; i < q.length; i += 3) { const dx = q[i] - px, dz = q[i + 2] - pz; q[i] = px + dx * c + dz * s; q[i + 2] = pz + dz * c - dx * s; } }
   /** caps: [ax,ay,az,bx,by,bz,ra,rb] tapered capsules in world space. */
   step(h, m, env, caps, carry, floorY, air = null) {
-    const { x, v, cols, rows, rest, len } = this, n = cols * rows, mid = p.fromArray(x, ((rows >> 1) * cols + (cols >> 1)) * 3); const g = env.fields.accelAt(mid, a), gx = a.x, gy = a.y - 9.81 * g, gz = a.z; env.fields.windAt(mid, w); if (air) w.add(air); const hh = h * h, dr = this.drag;
+    const { x, v, cols, rows, rest, len } = this, n = cols * rows, mid = p.fromArray(x, ((rows >> 1) * cols + (cols >> 1)) * 3); const g = env.fields.accelAt(mid, a); { const l = a.length(); if (l > 11) a.multiplyScalar(11 / l); if (a.y > 6) a.y = 6; } const gx = a.x, gy = a.y - 9.81 * g, gz = a.z; env.fields.windAt(mid, w); if (air) w.add(air); if (w.y > 7) w.y = 7 + (w.y - 7) * 0.2; // whatever pulls or blows, a robe billows; it does not go over its wearer's head
+    const hh = h * h, dr = this.drag;
     for (let i = 0; i < cols; i++) { p.fromArray(rest, i * 3).applyMatrix4(m); p.toArray(x, i * 3); p.toArray(v, i * 3); }
     for (let i = cols; i < n; i++) {
       const j = i * 3; let vx = (x[j] - v[j]) / h, vy = (x[j + 1] - v[j + 1]) / h, vz = (x[j + 2] - v[j + 2]) / h; v[j] = x[j]; v[j + 1] = x[j + 1]; v[j + 2] = x[j + 2];
@@ -36,7 +37,7 @@ export class Cloth {
       for (let q = 0; q < M; q++) { const i = ki[q], j = kj[q], dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9, e = (d - kl[q]) / d, s = e * ka[q], t = e * kb[q]; x[i] += dx * s; x[i + 1] += dy * s; x[i + 2] += dz * s; x[j] -= dx * t; x[j + 1] -= dy * t; x[j + 2] -= dz * t; }
       if (!(it & 1)) continue; // the body is felt on every second pass: cloth cannot get far in one
       for (let j = C3, b = 0, i = cols; j < N3; j += 3, i++, b = b + 3 === C3 ? 0 : b + 3) {
-        let X = x[j], Y = x[j + 1], Z = x[j + 2], dx = X - x[b], dy = Y - x[b + 1], dz = Z - x[b + 2]; const d = dx * dx + dy * dy + dz * dz, mx = len[i] * 1.03; if (d > mx * mx) { const s = mx / Math.sqrt(d); X = x[b] + dx * s; Y = x[b + 1] + dy * s; Z = x[b + 2] + dz * s; }
+        let X = x[j], Y = x[j + 1], Z = x[j + 2], dx = X - x[b], dy = Y - x[b + 1], dz = Z - x[b + 2]; const d = dx * dx + dy * dy + dz * dz, mx = len[i] * 1.03; if (d > mx * mx) { const s = mx / Math.sqrt(d); X = x[b] + dx * s; Y = x[b + 1] + dy * s; Z = x[b + 2] + dz * s; } { const hi = x[b + 1] - len[i] * 0.12 + 0.05; if (Y > hi) { Y += (hi - Y) * 0.6; v[j + 1] += (Y - v[j + 1]) * 0.5; } }
         for (let o = 0; o < nc * 9; o += 9) { const ax = X - B[o], ay = Y - B[o + 1], az = Z - B[o + 2], ex = B[o + 3], ey = B[o + 4], ez = B[o + 5]; let t = (ax * ex + ay * ey + az * ez) * B[o + 6]; t = t < 0 ? 0 : t > 1 ? 1 : t; dx = ax - ex * t; dy = ay - ey * t; dz = az - ez * t; const r = B[o + 7] + B[o + 8] * t, q = dx * dx + dy * dy + dz * dz; if (q < r * r) { const s = r / Math.sqrt(q + 1e-9) - 1; X += dx * s; Y += dy * s; Z += dz * s; v[j] += (X - v[j]) * 0.36; v[j + 1] += (Y - v[j + 1]) * 0.1; v[j + 2] += (Z - v[j + 2]) * 0.36; } }
         if (Y < fy) { Y = fy; v[j] += (X - v[j]) * 0.75; v[j + 2] += (Z - v[j + 2]) * 0.75; } x[j] = X; x[j + 1] = Y; x[j + 2] = Z;
       }

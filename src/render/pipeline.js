@@ -356,7 +356,7 @@ export class Renderer {
           float b=R*R*2.6/max(r,R*.35); vec2 k=q/max(r,1e-4)*b*smoothstep(R*9.,R*2.,r); uv-=k/vec2(uAsp,1.)*uLens[i].w; dark*=mix(1.,smoothstep(R*.94,R*1.06,r),uLens[i].w); ring+=uLens[i].w*(exp(-pow((r-R*1.18)/(R*.09),2.))*1.6+exp(-pow((r-R*1.5)/(R*.4),2.))*.25); }
         if(uWave.z>0.){ vec2 q=(uv0-uWave.xy)*vec2(uAsp,1.); float r=length(q); float w=exp(-pow((r-uWave.z)/.05,2.)); uv-=q/max(r,1e-3)*w*uWave.w/vec2(uAsp,1.); }
         float cut=0.; if(uSlit2.z>0.){ vec2 q=(uv0-uSlit.xy)*vec2(uAsp,1.); float s=dot(q,vec2(-uSlit.w,uSlit.z)), t=abs(dot(q,uSlit.zw))/uSlit2.x; uv+=uSlit.zw/vec2(uAsp,1.)*uSlit2.y*sign(s)*smoothstep(1.25,.9,t); cut=(exp(-abs(s)*900.)*2.2+exp(-abs(s)*130.)*.5)*smoothstep(1.02,.8,t)*uSlit2.z; } // a blade has passed: for a blink the two sides of the picture do not quite meet
-        vec2 cc=uv0-.5; float ca=.0006+.004*uRew+.003*uHurt; vec3 c;
+        vec2 cc=uv0-.5; float ca=.0006+.0022*uRew+.003*uHurt; vec3 c;
         c.r=texture(tI,uv+cc*ca).r; c.g=texture(tI,uv).g; c.b=texture(tI,uv-cc*ca).b;
         c+=mist(uv); vec4 bl=texture(tBl,uv); c+=bl.rgb*.085;
         c*=dark; c+=ring*vec3(.75,.55,1.25)*dark+cut*vec3(1.5,1.1,2.3);
@@ -368,10 +368,10 @@ export class Renderer {
             c+=fl*vis; } }
         c=tone(c,bl.a);
         float l=dot(c,vec3(.27,.62,.11));
-        c=mix(vec3(l),c,uGrade.x*(1.-.55*uRew-.5*uStasis)); c=mix(c,c*c*(3.-2.*c),uGrade.y*.35);
+        c=mix(vec3(l),c,uGrade.x*(1.-.32*uRew-.34*uStasis)); c=mix(c,c*c*(3.-2.*c),uGrade.y*.35);
         c=mix(c*uTintS*2.,c,smoothstep(0.,.5,l)); c=mix(c,c*uTintH*1.0,smoothstep(.45,1.,l));
-        c=mix(c,vec3(l)*vec3(1.12,.98,.72)+.02,uRew*.55); c+=uHurt*vec3(.25,-.02,-.02)*dot(cc,cc)*2.;
-        float vg=1.-dot(cc,cc)*(.46+.6*uRew); c*=vg;
+        c=mix(c,c*vec3(1.16,1.,.74)+vec3(l)*vec3(.22,.13,-.02),uRew*.8); c+=vec3(.30,.17,.045)*uRew*smoothstep(.10,.42,dot(cc,cc))*(.55+.45*l); c+=uHurt*vec3(.25,-.02,-.02)*dot(cc,cc)*2.;
+        float vg=1.-dot(cc,cc)*(.46-.12*uRew); c*=vg;
         o=vec4(pow(sat3(c),vec3(1./2.2)),texture(tQk,uv).r);
       }`.replace('void main(){\n        vec2 uv=uv0;', 'vec3 sat3(vec3 c){return clamp(c,0.,1.);}\n      void main(){\n        vec2 uv=uv0;'), {
       ...U('tI', 'tVo', 'tBl', 'tLn', 'tEx', 'tQk'), uAsp: { value: 1 }, uRew: { value: 0 }, uStasis: { value: 0 }, uHurt: { value: 0 }, uExpo: { value: 1 }, uGrade: { value: new THREE.Vector4(1.12, 0.25, 0, 0) }, uTintS: { value: V3(0.5, 0.5, 0.5) }, uTintH: { value: V3(1, 1, 1) }, uWave: { value: new THREE.Vector4() }, uSlit: { value: new THREE.Vector4() }, uSlit2: { value: new THREE.Vector4() } });
