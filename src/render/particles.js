@@ -34,16 +34,16 @@ export class Particles {
     this.buildDraw();
   }
   alloc() {
-    this.S = this.R.q.particles; this.uS && (this.uS.value = this.S); this.rt?.forEach(t => t.dispose());
+    this.S = this.R.q.particles; this.life = new Float32Array(this.S); this.uS && (this.uS.value = this.S); this.rt?.forEach(t => t.dispose());
     this.rt = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(this.S, this.S, { count: 3, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false }); t.textures[0].type = THREE.FloatType; return t; }); this.cur = 0; this.head = 0;
     for (const t of this.rt) { this.R.gl.setRenderTarget(t); this.R.gl.setClearColor(0, 0); this.R.gl.clear(true, false, false); }
   }
   buildDraw() {
-    const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = this.S * this.S;
-    this.dU = { t0: { value: null }, t1: { value: null }, t2: { value: null }, uS: this.uS, tLeaf: { value: this.atlas } };
+    const g = this.dg = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0;
+    this.dU = { t0: { value: null }, t1: { value: null }, t2: { value: null }, uS: this.uS, uFrom: { value: 0 }, tLeaf: { value: this.atlas } };
     const mat = this.R.fx({
-      name: 'particles', quick: '(ty==2||ty==4||ty==14)?0.:max(o.a,max(o.r,max(o.g,o.b))*.7)*1.6-.05', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS;', vary: 'V vec2 vQ; V vec4 vC; flat V float vT; V float vA; V float vSd;', vert: /* glsl */`
-        int id=gl_InstanceID; ivec2 i=ivec2(id%int(uS),id/int(uS)); vec4 a=texelFetch(t0,i,0); vQ=position.xy; vC=vec4(0); vT=0.; vA=0.; vSd=0.; if(a.w<=0.){ gl_Position=vec4(9.,9.,9.,1.); vW=vec3(0); vZ=0.; return; }
+      name: 'particles', quick: '(ty==2||ty==4||ty==14)?0.:max(o.a,max(o.r,max(o.g,o.b))*.7)*1.6-.05', uniforms: this.dU, uni: 'uniform sampler2D t0,t1,t2,tLeaf; uniform float uS,uFrom;', vary: 'V vec2 vQ; V vec4 vC; flat V float vT; V float vA; V float vSd;', vert: /* glsl */`
+        int id=(gl_InstanceID+int(uFrom))%int(uS*uS); ivec2 i=ivec2(id%int(uS),id/int(uS)); vec4 a=texelFetch(t0,i,0); vQ=position.xy; vC=vec4(0); vT=0.; vA=0.; vSd=0.; if(a.w<=0.){ gl_Position=vec4(9.,9.,9.,1.); vW=vec3(0); vZ=0.; return; }
         vec4 b=texelFetch(t1,i,0), m=texelFetch(t2,i,0); int ty=int(b.w+.5); vT=float(ty); float n=sat(1.-a.w/m.x), s=m.y, hu=m.z; vA=n; vSd=m.w; vec3 v=b.xyz; float inn=min(1.,(m.x-a.w)*(ty==2||ty==4?6.:ty==0||ty==15||ty==12?30.:10.)+.1), out1=smoothstep(1.,.75,n);
         vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); float sp=length(v), st=0.; vec4 c=vec4(1);
         if(ty==0||ty==15){ float an=uTime*(1.+m.w*3.)*min(1.,sp)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); if(sp<.05){ X=vec3(cos(m.w*40.),0.,sin(m.w*40.)); Y=vec3(-X.z,.12,X.x); } else { X=normalize(cross(ax,vec3(sin(an),cos(an),.3))); Y=cross(ax,X); } vec3 lc=hu<.25?mix(S(96.,140.,46.),S(214.,196.,66.),hu*4.):hu<.6?mix(S(240.,196.,60.),S(236.,130.,40.),(hu-.25)*2.86):mix(S(226.,96.,34.),S(176.,48.,30.),(hu-.6)*2.5); if(ty==15) lc=mix(S(255.,70.,150.),S(255.,170.,210.),hu); c=vec4(lc,inn*out1); }
@@ -82,9 +82,9 @@ export class Particles {
     // the vertex shader also needs fog, sun and shadows
     const extra = this.R.fxVertexExtras; mat.vertexShader = mat.vertexShader.replace('V vec3 vW; V float vZ;', `${extra}\nV vec3 vW; V float vZ;`); this.mesh = this.R.addFx(this.dg, mat, { order: 20 });
   }
-  setQuality() { if (this.S !== this.R.q.particles) { this.alloc(); this.dg.instanceCount = this.S * this.S; } }
+  setQuality() { if (this.S !== this.R.q.particles) { this.alloc(); this.dg.instanceCount = 0; } }
   emit(type, p, v, life, size, hue = rand(), seed = rand()) {
-    if (this.n >= MAXE) return; const i = this.n++, S = this.S; this.aI[i] = this.head; this.head = (this.head + 1) % (S * S); const j = i * 4;
+    if (this.n >= MAXE) return; const i = this.n++, S = this.S, row = this.head / S | 0, last = type === PT.LEAF || type === PT.PETAL ? life / 0.45 : life; if (this.life[row] < last) this.life[row] = last; this.aI[i] = this.head; this.head = (this.head + 1) % (S * S); const j = i * 4;
     this.aP[j] = p.x; this.aP[j + 1] = p.y; this.aP[j + 2] = p.z; this.aP[j + 3] = life; this.aV[j] = v.x; this.aV[j + 1] = v.y; this.aV[j + 2] = v.z; this.aV[j + 3] = type; this.aM[j] = life + 0.001; this.aM[j + 1] = size; this.aM[j + 2] = hue; this.aM[j + 3] = seed;
   }
   /** n particles in a ball of radius r, flying outward at up to `speed` on top of a base velocity. */
@@ -93,7 +93,13 @@ export class Particles {
     for (let i = 0; i < n; i++) { const z = rand() * 2 - 1, t = rand() * TAU, s = Math.sqrt(1 - z * z); a.set(Math.cos(t) * s, flat ? z * 0.12 : z, Math.sin(t) * s); const q = Math.cbrt(rand()); b.copy(p).addScaledVector(a, r * q); a.multiplyScalar(speed * (0.35 + 0.65 * rand())); a.y += up * rand(); if (vel) a.add(vel); this.emit(type, b, a, life * (0.6 + 0.6 * rand()), size * (0.6 + 0.8 * rand()), hue ?? rand()); }
   }
   flame(p, s) { const v = this._v ||= V3(); v.set((rand() - 0.5) * 0.6, 1.2 + rand() * 1.4, (rand() - 0.5) * 0.6); this.emit(PT.FLAME, p, v, 0.55 + rand() * 0.5, s * (0.5 + rand() * 0.4)); if (rand() < 0.32) { v.y += 0.6; this.emit(PT.SMOKE, p, v, 2.6 + rand() * 2.4, s * 0.8, rand() * 0.4); } if (rand() < 0.35) { v.set((rand() - 0.5) * 2, 2 + rand() * 3, (rand() - 0.5) * 2); this.emit(PT.EMBER, p, v, 1.5 + rand() * 2.5, 0.022 + rand() * 0.02); } }
+  /** Which rows of the ring may still hold something alive? Only that stretch is drawn. A leaf at rest ages at less than half speed, and in slowed time nothing is known to die. */
+  stretch(dt) {
+    const L = this.life, S = this.S, u = this.R.u; let slow = 1, fast = 1; for (let i = 0; i < u.uFn.value; i++) if (Math.round(u.uFi.value[i].x) === 6) { slow = 0; fast = 1000; } const d = dt > 0 ? dt * slow : dt * fast;
+    if (d) for (let r = 0; r < S; r++) if (L[r] > -0.2) L[r] = Math.min(600, L[r] - d); const h = this.head / S | 0; let k = 1; while (k <= S && L[(h + k) % S] <= -0.2) k++; const n = S + 1 - k; this.dU.uFrom.value = (h + k) % S * S; this.dg.instanceCount = Math.max(0, n) * S; this.mesh.visible = n > 0;
+  }
   tick(dt) {
+    this.stretch(dt);
     const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;[u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; if (!this.n) R.fs(this.simMat, b);
     if (this.n) { for (const k of ['aI', 'aP', 'aV', 'aM']) { const t = this.eg.attributes[k]; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.itemSize); t.needsUpdate = true; } this.eg.setDrawRange(0, this.n); if (!this.all) { this.all = new THREE.Mesh(R.fsMesh.geometry, this.simMat); this.all.frustumCulled = false; this.es.add(this.all); } R.gl.setRenderTarget(b); R.forget(3); R.gl.render(this.es, this.cam); this.n = 0; } // the old ones move and the new ones join in one pass
     this.cur = 1 - this.cur;[this.dU.t0.value, this.dU.t1.value, this.dU.t2.value] = b.textures;

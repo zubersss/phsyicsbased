@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { COMMON, GROUND, ATMOS, SHADOWS, PBR } from './glsl.js';
 import { MATS } from './materials.js';
+import { Veil } from './veil.js';
 import { V3, clamp } from '../core/util.js';
 
 /** `scale` is the share of output pixels traced each frame; `out` caps the output in megapixels. */
@@ -44,7 +45,7 @@ export class Renderer {
     // `flat` values belong to the last corner of a triangle in WebGL and to the first in Apple's Metal. Left alone, every such draw has its mesh rewritten,
     // in the middle of the pass. All corners agree here, so either will do; where the browser gives no choice, they are blended, which comes to the same.
     { const c = gl.getContext(), x = c.getExtension('WEBGL_provoking_vertex'), i = c.getExtension('WEBGL_debug_renderer_info'); x?.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); this.smooth = !x && /Apple/.test(String(c.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : c.RENDERER))); }
-    this.cam = new THREE.PerspectiveCamera(58, 1, NEAR, FAR);
+    this.cam = new THREE.PerspectiveCamera(58, 1, NEAR, FAR); this.veil = new Veil();
     this.scene = new THREE.Scene(); this.fxScene = new THREE.Scene(); this.shScenes = [0, 1, 2].map(() => new THREE.Scene());
     for (const s of [this.scene, this.fxScene, ...this.shScenes]) s.matrixWorldAutoUpdate = false;
     this.fine = !!shared.fine; this.qname = qualityName; this.q = tier(qualityName, this.fine); this.dyn = 1; this.gpuMs = 0; this.paintAmount = 0;
@@ -483,7 +484,7 @@ export class Renderer {
   /** Is any of this ball in the picture, and is it bigger than a dot? */
   sees(x, y, z, r) {
     const P = this.frustum.planes; for (let i = 0; i < 6; i++) { const n = P[i].normal; if (n.x * x + n.y * y + n.z * z + P[i].constant < -r) return false; }
-    const c = this.cam.position, a = x - c.x, b = y - c.y, d = z - c.z; return a * a + b * b + d * d < r * r * 360000;
+    const c = this.cam.position, a = x - c.x, b = y - c.y, d = z - c.z; return a * a + b * b + d * d < r * r * 360000 && !this.veil.hides(x, y + r, z, r);
   }
   /** Time one picture from the outside: from its first command until the graphics chip says that it is done. */
   stopwatch() {

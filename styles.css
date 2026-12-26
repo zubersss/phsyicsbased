@@ -78,7 +78,8 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #tools { display: flex; gap: 6px; }
 #tools button { --c: #fff; position: relative; width: 48px; height: 48px; display: grid; place-items: center; opacity: .82; transition: opacity .16s, scale .16s; }
 #tools svg { width: 27px; height: 27px; grid-area: 1 / 1; z-index: 1; }
-#tools .shape { width: 48px; height: 48px; z-index: 0; opacity: 0; scale: .7; transition: opacity .16s, scale .2s cubic-bezier(.2, 1.5, .5, 1); } #tools .shape .body { fill: var(--c); stroke: none; } #tools .shape :not(.body) { display: none; }
+/* Each rests on a small dark piece of its own shape, so it can be read over leaves, snow or sky; the chosen one fills with its colour. */
+#tools .shape { width: 48px; height: 48px; z-index: 0; opacity: .5; scale: .84; transition: opacity .16s, scale .2s cubic-bezier(.2, 1.5, .5, 1); } #tools .shape .body { fill: #0a231d; stroke: none; transition: fill .16s; } #tools [aria-pressed=true] .shape .body { fill: var(--c); } #tools .shape :not(.body) { display: none; }
 #tools small { position: absolute; top: 100%; font: 500 13px/1 var(--face); opacity: .8; }
 #tools button[aria-pressed=true] { opacity: 1; } #tools [aria-pressed=true] .shape { opacity: 1; scale: 1; } #tools [aria-pressed=true] svg:not(.shape) { color: #0a1a16; filter: none; } #tools button:hover { opacity: 1; }
 #say { position: absolute; left: 0; right: 0; bottom: 130px; text-align: center; opacity: 0; transition: opacity .3s; } .saying #say { opacity: 1; }
@@ -107,7 +108,7 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 .touch #talk { top: auto; bottom: 74px; }
 .touch #bubbles div { max-width: 200px; font-size: 15px; line-height: 1.2; padding: 5px 10px; }
 .touch #belt { left: 6px; bottom: auto; top: 50%; translate: 0 -50%; zoom: var(--k, 1); }
-.touch #tools { flex-direction: column; gap: 0; } .touch #tools button { width: 50px; height: 46px; } .touch #tools .shape { width: 44px; height: 44px; } .touch #tools small { display: none; } .touch #tools button { color: color-mix(in srgb, var(--c) 62%, #fff); }
+.touch #tools { flex-direction: column; gap: 0; } .touch #tools button { width: 50px; height: 46px; } .touch #tools .shape { width: 44px; height: 44px; } .touch #tools small { display: none; } .touch #tools button { color: color-mix(in srgb, var(--c) 62%, #fff); opacity: .94; }
 .touch #say { left: calc(66px * var(--k, 1)); right: auto; bottom: auto; top: calc(50% + (var(--i, 0) - 2.5) * 46px * var(--k, 1)); translate: 0 -17px; width: min(256px, 29vw); text-align: left; } .touch #say b { font-size: 34px; } .touch #say:has(span) { top: clamp(60px, calc(50% + (var(--i, 0) - 2.5) * 46px * var(--k, 1)), calc(100% - 96px)); } .touch #say span { margin-top: 5px; font-size: 16px; line-height: 1.25; }
 
 /* The right thumb: one big control, a row of small ones beside it, all in the shape of their power. */

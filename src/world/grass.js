@@ -169,7 +169,7 @@ export class Grass {
         const x = (c0x + i) * s, z = (c0z + j) * s, dx = Math.max(x - cam.x, 0, cam.x - x - s), dz = Math.max(z - cam.z, 0, cam.z - z - s), dd = dx * dx + dz * dz; if (dd > r.far * r.far) continue;
         const fx = Math.max(Math.abs(x - cam.x), Math.abs(x + s - cam.x)), fz = Math.max(Math.abs(z - cam.z), Math.abs(z + s - cam.z)); if (r.near && fx * fx + fz * fz < r.near * r.near * 0.5) continue;
         if (x < ST.x0 + 2 || z < ST.z0 + 2 || x + s > ST.x0 + 798 || z + s > ST.z0 + 798) continue; const D = this.thick(r, c0x + i, c0z + j); if (D < 0.004) continue;
-        const h = T.height(x + s / 2, z + s / 2), v = s * 0.8 + 1.5; box.min.set(x - 0.6, h - v, z - 0.6); box.max.set(x + s + 0.6, h + v, z + s + 0.6); if (!frustum.intersectsBox(box)) continue;
+        const h = T.height(x + s / 2, z + s / 2), v = s * 0.8 + 1.5; box.min.set(x - 0.6, h - v, z - 0.6); box.max.set(x + s + 0.6, h + v, z + s + 0.6); if (!frustum.intersectsBox(box) || this.R.veil.hides(x + s / 2, h + v, z + s / 2, s * 0.71)) continue;
         const near = Math.sqrt(dd), u = Math.min(1, Math.max(0, (near - r.from) / (r.to - r.from))), need = r.need(D, 1 + (r.lo - 1) * u); let k = PARTS.length - 1; while (k > 0 && PARTS[k] < need) k--;
         const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; p.t.array.set([x, z, s, hsh], p.n++ * 4);
       }

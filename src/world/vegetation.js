@@ -160,12 +160,12 @@ export class Vegetation {
     const P = this.planes ||= new Float64Array(24); frustum.planes.forEach((p, i) => { P[i * 4] = p.normal.x; P[i * 4 + 1] = p.normal.y; P[i * 4 + 2] = p.normal.z; P[i * 4 + 3] = p.constant; });
     if (this.turn-- <= 0) { this.turn = 12; for (const b of this.order) b.d = Math.hypot(b.x - cam.x, b.z - cam.z) - b.r; this.order.sort((a, b) => a.d - b.d); } // near ones first, so that what they hide need not be painted
     for (const p of this.views) { p.n = p.hot = 0; if (p.at.length) { for (const k of p.at) p.mv.array.fill(0, k, k + 8); p.at.length = 0; } }
-    const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, fallen = this.fallen, up = Math.max(0, cam.y - (this.T || this.terrain).height(cam.x, cam.z) - 25);
+    const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, veil = this.R.veil, fallen = this.fallen, up = Math.max(0, cam.y - (this.T || this.terrain).height(cam.x, cam.z) - 25);
     const show = (t, part) => {
-      const dx = t.cx - cam.x, dz = t.cz - cam.z, d = Math.sqrt(dx * dx + dz * dz); if (t.type === 'rock') { if (d > (60 + t.s * 260) * this.keen || d > this.reach || part && !side(t.cx, t.cy, t.cz, t.cr)) return; this.push(this.rockTypes[t.ty].lods[d < 14 + t.s * 16 ? 0 : 1], t); return; }
-      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
+      const dx = t.cx - cam.x, dz = t.cz - cam.z, d = Math.sqrt(dx * dx + dz * dz); if (t.type === 'rock') { if (d > (60 + t.s * 260) * this.keen || d > this.reach || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr)) return; this.push(this.rockTypes[t.ty].lods[d < 14 + t.s * 16 ? 0 : 1], t); return; }
+      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr * 0.8)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
     };
-    for (const b of this.order) { const k = side(b.x, b.y, b.z, b.r); if (k) for (const t of b.list) if (t.alive && !(t.felled && fallen.has(t))) show(t, k < 2); }
+    for (const b of this.order) { const k = side(b.x, b.y, b.z, b.r); if (k && !veil.hides(b.x, b.y + b.r, b.z, b.r)) for (const t of b.list) if (t.alive && !(t.felled && fallen.has(t))) show(t, k < 2); }
     for (const S of [fallen, away]) for (const t of S) if (t.alive) { this.fit(t); show(t, true); } this.send(this.views);
   }
   updateShadow(c, R) {

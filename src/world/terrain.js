@@ -152,7 +152,7 @@ export class TerrainMesh {
   update(cam, frustum) {
     this.fine.value = Math.max(1, R0D(this.R.q)); const n = this.n = [0, 0, 0, 0, 0], L = this.levels, put = (l, x, z, dug, s) => { const a = this.lods[l].attributes.aTile.array, o = n[l] * 4; if (n[l] >= MOST) return; a[o] = x; a[o + 1] = z; a[o + 2] = dug; a[o + 3] = s; n[l]++; };
     const visit = (l, x, z) => {
-      const s = BASE << l, w = RW >> l, i = (z * w + x) * 2, X = x * s - FROM, Z = z * s - FROM, b = this.box(X, Z, s, L[l], i), t = l ? null : this.open.get((z - R0) * TW + x - R0); if (t) { b.min.y += t[0]; b.max.y += t[1]; } if (!frustum.intersectsBox(b)) return;
+      const s = BASE << l, w = RW >> l, i = (z * w + x) * 2, X = x * s - FROM, Z = z * s - FROM, b = this.box(X, Z, s, L[l], i), t = l ? null : this.open.get((z - R0) * TW + x - R0); if (t) { b.min.y += t[0]; b.max.y += t[1]; } if (!frustum.intersectsBox(b) || this.R.veil.hides(X + s / 2, b.max.y, Z + s / 2, s * 0.71)) return;
       const d = Math.max(Math.abs(cam.x - X - s / 2), Math.abs(cam.z - Z - s / 2)) - s / 2; if (l && d < s * 2.1) { x *= 2; z *= 2; visit(l - 1, x, z); visit(l - 1, x + 1, z); visit(l - 1, x, z + 1); visit(l - 1, x + 1, z + 1); return; }
       const near = R0D(this.R.q); if (!l && d < near * 0.95) { put(t && d < 34 ? 3 : 4, X, Z, t ? 3 : 2, s); return; }
       if (l) put(d < 1500 ? 0 : 1, X, Z, 0, s); else put(t ? d < 34 ? 3 : d < 130 ? 4 : 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
