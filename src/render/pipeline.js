@@ -80,7 +80,9 @@ export class Renderer {
     const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${vert}\n${was ? `#ifndef SHADOW\nvec3 wold=wpos; ${was} vMo=(wold-wpos)*uStir;\n#endif\n` : ''}vW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
     const head = `#define V in\n#ifdef SHADOW\n#define LEAFT 0.\n#else\n#define LEAFT mod(uFrame,16.)*.61803\n#endif\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
     const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); ${was ? 'vec4 q0=uPNJ*vec4(vW,1.), q1=q0+uPNJ*vec4(vMo,0.); oC=vec4(q1.w>.05&&q0.w>.05?(q1.xy/q1.w-q0.xy/q0.w)*.5:vec2(0),0.,1.);' : 'oC=vec4(0);'} }` });
-    const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alphaS}\n oA=vec4(1.); }` });
+    // Cascades sample only their depth texture. Keep all alpha tests and depth
+    // writes, but don't store a constant red value for each passing fragment.
+    const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', colorWrite: false, glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alphaS}\n oA=vec4(1.); }` });
     return { main, shadow };
   }
   /** Forward effect drawn over the lit scene. Depth-tests by hand so shaders can also read depth. */
@@ -158,6 +160,13 @@ export class Renderer {
     v.gi = [0, 1].map(() => this.target(hw, hh)); v.giB = [0, 1].map(() => this.target(hw, hh)); v.vol = [0, 1, 2, 3].map(() => this.target(w >> 2, h >> 2));
     v.ldr = this.target(w, h, { type: THREE.UnsignedByteType }); v.move = this.target(w, h, { minFilter: N, magFilter: N });
     v.bloom = []; for (let i = 0, a = hw, b = hh; i < this.q.bloom; i++) { v.bloom.push([this.target(a, b), this.target(a, b)]); a >>= 1; b >>= 1; if (a < 4 || b < 4) break; }
+    // The two GI blur targets and the horizontal fog blur are dead by bloom.
+    // Share their storage at matching resolutions. Three allocates textures on
+    // first use, so the unused handles above preserve construction order (UUID
+    // generation consumes the same RNG as weather) without allocating GPU memory.
+    v.glow = v.bloom.slice();
+    if (v.glow.length) v.glow[0] = v.giB;
+    if (v.glow.length > 1) v.glow[1] = [v.vol[2], v.bloom[1][1]];
     const cw = Math.max(2, Math.ceil(w * this.q.cloudRes / 2) * 2), ch = Math.max(2, Math.ceil(h * this.q.cloudRes / 2) * 2); v.cloud = [0, 1].map(() => this.target(cw, ch)); v.cloudQ = this.target(cw / 2, ch / 2); return v;
   }
   disposeView(v) { for (const x of [v.g, v.scene, v.ldr, v.move, ...v.cloud, v.cloudQ, ...v.lit, ...v.gi, ...v.giB, ...v.vol, ...v.bloom.flat()]) x?.dispose(); v.depth.dispose(); }
@@ -535,7 +544,7 @@ export class Renderer {
     const vo = this.pVol.uniforms; vo.tLn.value = cur.textures[1]; const va = v.vol[this.frame & 1]; vo.tHist.value = v.vol[(this.frame + 1) & 1].texture; vo.uReset.value = this.reset > 0 || this.fresh > 0 ? 1 : 0; vo.uQuick.value = this.quick = Math.max(0, (this.quick || 0) - 0.06); this.fs(this.pVol, va);
     const vb = this.pVolBlur.uniforms; vb.tI.value = va.texture; vb.uDir.value.set(4 / v.w, 0); this.fs(this.pVolBlur, v.vol[2]); vb.tI.value = v.vol[2].texture; vb.uDir.value.set(0, 4 / v.h); this.fs(this.pVolBlur, v.vol[3]);
     at?.gpu('Glow and colour');
-    const dn = this.pDown.uniforms, up = this.pUp.uniforms, bl = v.bloom; let src = v.scene.texture;
+    const dn = this.pDown.uniforms, up = this.pUp.uniforms, bl = v.glow; let src = v.scene.texture;
     bl.forEach(([t], i) => { dn.tI.value = src; dn.uFirst.value = i ? 0 : 1; dn.uPx.value.set(1 / t.width, 1 / t.height); this.fs(this.pDown, t); src = t.texture; });
     for (let i = bl.length - 2; i >= 0; i--) { up.tI.value = src; up.tHi.value = bl[i][0].texture; up.uPx.value.set(1 / bl[i + 1][0].width, 1 / bl[i + 1][0].height); this.fs(this.pUp, bl[i][1]); src = bl[i][1].texture; }
     const c = this.pComp.uniforms; c.tI.value = v.scene.textures[0]; c.tQk.value = v.scene.textures[1]; c.tVo.value = v.vol[3].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);

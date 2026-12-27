@@ -11,10 +11,18 @@ const MAXE = 2048;
 export class Particles {
   constructor(R, atlas) {
     this.R = R; this.atlas = atlas; this.head = 0; this.n = 0; this.alloc();
-    const e = this.eg = new THREE.BufferGeometry(), at = (n, s) => { const a = new THREE.BufferAttribute(new Float32Array(MAXE * s), s).setUsage(THREE.DynamicDrawUsage); e.setAttribute(n, a); return a.array; }; this.aI = at('aI', 1); this.aP = at('aP', 4); this.aV = at('aV', 4); this.aM = at('aM', 4); e.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXE * 3), 3)); e.setDrawRange(0, 0);
+    // Every emission writes all four fields together. A single streaming buffer
+    // also keeps the explicit ring index across wraps and quality changes.
+    const e = this.eg = new THREE.BufferGeometry();
+    const data = this.emissions = new THREE.InterleavedBuffer(new Float32Array(MAXE * 13), 13).setUsage(THREE.DynamicDrawUsage);
+    e.setAttribute('aI', new THREE.InterleavedBufferAttribute(data, 1, 0));
+    e.setAttribute('aP', new THREE.InterleavedBufferAttribute(data, 4, 1));
+    e.setAttribute('aV', new THREE.InterleavedBufferAttribute(data, 4, 5));
+    e.setAttribute('aM', new THREE.InterleavedBufferAttribute(data, 4, 9));
+    e.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXE * 3), 3)); e.setDrawRange(0, 0);
     this.uS = { value: this.S };
     this.emitMat = new THREE.ShaderMaterial({ name: 'emit', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { uS: this.uS }, vertexShader: 'in float aI; in vec4 aP,aV,aM; uniform float uS; out vec4 a,b,c; void main(){ a=aP;b=aV;c=aM; vec2 q=vec2(mod(aI,uS),floor(aI/uS))+.5; gl_Position=vec4(q/uS*2.-1.,0,1); gl_PointSize=1.; }', fragmentShader: 'precision highp float; in vec4 a,b,c; layout(location=0) out vec4 x; layout(location=1) out vec4 y; layout(location=2) out vec4 z; void main(){x=a;y=b;z=c;}' });
-    this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; pts.renderOrder = 1; this.es.add(pts); this.cam = new THREE.Camera();
+    this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; pts.renderOrder = 1; this.es.add(pts); this.cam = R.fsCam;
     // gravity, wind coupling, drag, bounce
     const K = [[1.5, 1.7, 1.7, 0], [-1.6, 2.4, 1.6, 0], [-0.9, 1.4, 1.2, 0], [9.8, 0.15, 0.3, 0.45], [0.25, 1.8, 1.8, 0], [9.8, 0.35, 0.3, 0], [1.1, 2.2, 1.9, 0], [0, 5, 4.2, 0], [0, 0.5, 1.4, 0], [0, 0.35, 1.2, 0], [0, 0.6, 0.9, 0], [0, 0.5, 1.6, 0], [9.8, 0.1, 0.2, 0.35], [-4.2, 1.5, 1.7, 0], [0.02, 1.4, 1.5, 0], [0.9, 2.1, 1.9, 0]];
     this.simMat = R.pass('particle-sim', `${COMMON}
@@ -84,8 +92,11 @@ export class Particles {
   }
   setQuality() { if (this.S !== this.R.q.particles) { this.alloc(); this.dg.instanceCount = 0; } }
   emit(type, p, v, life, size, hue = rand(), seed = rand()) {
-    if (this.n >= MAXE) return; const i = this.n++, S = this.S, row = this.head / S | 0, last = type === PT.LEAF || type === PT.PETAL ? life / 0.45 : life; if (this.life[row] < last) this.life[row] = last; this.aI[i] = this.head; this.head = (this.head + 1) % (S * S); const j = i * 4;
-    this.aP[j] = p.x; this.aP[j + 1] = p.y; this.aP[j + 2] = p.z; this.aP[j + 3] = life; this.aV[j] = v.x; this.aV[j + 1] = v.y; this.aV[j + 2] = v.z; this.aV[j + 3] = type; this.aM[j] = life + 0.001; this.aM[j + 1] = size; this.aM[j + 2] = hue; this.aM[j + 3] = seed;
+    if (this.n >= MAXE) return; const i = this.n++, S = this.S, row = this.head / S | 0, last = type === PT.LEAF || type === PT.PETAL ? life / 0.45 : life; if (this.life[row] < last) this.life[row] = last; const a = this.emissions.array, j = i * this.emissions.stride;
+    a[j] = this.head; this.head = (this.head + 1) % (S * S);
+    a[j + 1] = p.x; a[j + 2] = p.y; a[j + 3] = p.z; a[j + 4] = life;
+    a[j + 5] = v.x; a[j + 6] = v.y; a[j + 7] = v.z; a[j + 8] = type;
+    a[j + 9] = life + 0.001; a[j + 10] = size; a[j + 11] = hue; a[j + 12] = seed;
   }
   /** n particles in a ball of radius r, flying outward at up to `speed` on top of a base velocity. */
   burst(type, p, n, o = {}) {
@@ -101,7 +112,7 @@ export class Particles {
   tick(dt) {
     this.stretch(dt);
     const R = this.R, a = this.rt[this.cur], b = this.rt[1 - this.cur], u = this.simMat.uniforms;[u.t0.value, u.t1.value, u.t2.value] = a.textures; u.uDt.value = dt; if (!this.n) R.fs(this.simMat, b);
-    if (this.n) { for (const k of ['aI', 'aP', 'aV', 'aM']) { const t = this.eg.attributes[k]; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.itemSize); t.needsUpdate = true; } this.eg.setDrawRange(0, this.n); if (!this.all) { this.all = new THREE.Mesh(R.fsMesh.geometry, this.simMat); this.all.frustumCulled = false; this.es.add(this.all); } R.gl.setRenderTarget(b); R.forget(3); R.gl.render(this.es, this.cam); this.n = 0; } // the old ones move and the new ones join in one pass
+    if (this.n) { const t = this.emissions; t.clearUpdateRanges(); t.addUpdateRange(0, this.n * t.stride); t.needsUpdate = true; this.eg.setDrawRange(0, this.n); if (!this.all) { this.all = new THREE.Mesh(R.fsMesh.geometry, this.simMat); this.all.frustumCulled = false; this.es.add(this.all); } R.gl.setRenderTarget(b); R.forget(3); R.gl.render(this.es, this.cam); this.n = 0; } // the old ones move and the new ones join in one pass
     this.cur = 1 - this.cur;[this.dU.t0.value, this.dU.t1.value, this.dU.t2.value] = b.textures;
   }
 }
