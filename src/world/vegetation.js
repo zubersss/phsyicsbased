@@ -45,7 +45,9 @@ const VERT = /* glsl */`
 const CUT_VARY = 'V vec3 vLp; flat V float vIx; flat V vec3 vRa,vRb,vRc,vB;', CUT_VERT = VERT.replace('smoothstep(.6,.95,upv.y)', '0.') + 'vIx=iT.w; vLp=lp*scl; vRa=normalize(iA.xyz); vRb=normalize(iB.xyz); vRc=normalize(iC.xyz); vB=base;';
 // Where wood was torn and not cut, the plane is only where the break runs on average: splinters stand up from it, along the grain.
 const JAG = p => `ja*((vnoise(${p}.xz*jk*1.9+jo.x)-.5)*1.3+pow(vnoise(${p}.xz*jk*6.1+jo.x*1.7),3.)*1.5-.22)`, JAG0 = 'vec4 jo=texelFetch(tCut,ivec2(11,int(vIx+.5)),0); int jp=int(jo.z), jn=int(jo.w); float ja=fract(jo.z)*2., jk=1./max(jo.y,.05);';
-const CUT_ALPHA = `{ ${JAG0} float jh=ja>.02?${JAG('vLp')}:0.; for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)-cp.w+jh*float(((jp>>i)&1)-((jn>>i)&1))<0.) discard; } }`;
+// Every piece is drawn as its whole tree, so most of the cards of leaves it draws belong to another piece. They are told by their middle (aC) and folded away before a single point of them is filled; and one that lies all on the right side is not asked again, point by point.
+const CARD_VERT = `{ int cj=int(iT.w+.5); vec4 cg=texelFetch(tCut,ivec2(11,cj),0); vec3 cm=aC.xyz*scl; float cr=aC.w*scl+fract(cg.z)*3., ci=1e6; for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,cj),0); if(cp.w<-1e5) break; ci=min(ci,dot(cp.xyz,cm)-cp.w); } if(ci<-cr) wpos=base; else if(ci>cr) vIx=-1.; }`;
+const CUT_ALPHA = `if(vIx>-.5){ ${JAG0} float jh=ja>.02?${JAG('vLp')}:0.; for(int i=0;i<11;i++){ vec4 cp=texelFetch(tCut,ivec2(i,int(vIx+.5)),0); if(cp.w<-1e5) break; if(dot(cp.xyz,vLp)-cp.w+jh*float(((jp>>i)&1)-((jn>>i)&1))<0.) discard; } }`;
 const CUT_FACE = /* glsl */`
   // how round the limb is here, and which way it runs: a cut face lies inside the wood, never in the air in front of it
   vec3 px=dFdx(vW),py=dFdy(vW),on=normalize(vN),nx=dFdx(on),ny=dFdy(on),cc=dot(nx,nx)>dot(ny,ny)?nx:ny; float ar=dot(cross(px,py),on), cu=(dot(cross(nx,py),on)+dot(cross(px,ny),on))/(abs(ar)>1e-12?ar:1e-12);
@@ -77,7 +79,7 @@ export class Vegetation {
           albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;${cut ? CUT_FACE : ''}`,
       });
       const leaf = R.surface({
-        name: cut ? 'cut-leaf' : 'leaf', ...X, uniforms: u, side: THREE.DoubleSide, // a crown covers its own shadow many times over, so its shadow asks one question only
+        name: cut ? 'cut-leaf' : 'leaf', ...X, ...(cut ? { attrs: attrs + ' in vec4 aC;', vert: CUT_VERT + CARD_VERT } : {}), uniforms: u, side: THREE.DoubleSide, // a crown covers its own shadow many times over, so its shadow asks one question only
         alphaS: `${cut ? CUT_ALPHA : ''}if(texture(tLeaf,vUv2).a<.14+.6*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))||vBurn>.35&&h31(floor(vL*3.))<smoothstep(.35,.95,vBurn)) discard;`,
         alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.27+.26*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); } float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;
 #ifndef SHADOW

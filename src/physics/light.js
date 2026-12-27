@@ -3,7 +3,7 @@
 // ground, the water, the fields and the face of the cut they came off, and nothing else. It slides, topples, rolls
 // and comes to rest like the others, at a twentieth of the price. What has come to rest costs nothing at all.
 import * as THREE from 'three';
-import { V3, rand } from '../core/util.js';
+import { V3, clamp, rand } from '../core/util.js';
 
 const G = V3(), W = V3(), I = new Float64Array(9), C = new Float64Array(9), _q = new THREE.Quaternion(), _a = V3(), E = 0.8;
 // the thing in hand: how fast it goes and turns
@@ -38,7 +38,7 @@ export function fall(l, dt, F, T) {
   vx = v.x + gx * h; vy = v.y + (gy - 9.81 * g) * h; vz = v.z + gz * h; wx = w.x; wy = w.y; wz = w.z; let windy = 0;
   if (on) { F.windAt(p, W); const x = W.x - vx, y = W.y - vy, z = W.z - vz; windy = Math.sqrt(x * x + y * y + z * z); const k = Math.min(1, h * windy * l.air); vx += x * k; vy += y * k; vz += z * k; if (W.x * W.x + W.y * W.y + W.z * W.z > 200) { const c = h * windy * 0.25; wx += (rand() - 0.5) * c; wy += (rand() - 0.5) * c; wz += (rand() - 0.5) * c; } if (g < 0.3) { const e = Math.exp(-h * 0.6); vx *= e; vy *= e; vz *= e; } } else { const k = 1 / (1 + h * Math.sqrt(vx * vx + vy * vy + vz * vz) * l.air); vx *= k; vy *= k; vz *= k; }
   let sp = Math.sqrt(vx * vx + vy * vy + vz * vz); if (sp > 80) { const k = 80 / sp; vx *= k; vy *= k; vz *= k; sp = 80; } { const m = Math.sqrt(wx * wx + wy * wy + wz * wz), k = (1 - h * 0.3) * (m > 7 ? 7 / m : 1); wx *= k; wy *= k; wz *= k; }
-  const wl = T.waterLevel(p.x, p.z), swims = wl > -50 && l.float > 1; if (wl > -50 && p.y - l.B * 0.5 < wl) { const k = Math.exp(-h * 1.7); T.flowAt(p.x, p.z, _a); vx = vx * k + _a.x * (1 - k); vy *= k; vz = vz * k + _a.z * (1 - k); wx *= k; wy *= k; wz *= k; }
+  const wl = T.waterLevel(p.x, p.z), swims = wl > -50 && l.float > 1; if (wl > -50 && p.y - l.B * 0.5 < wl) { const k = Math.exp(-h * 1.7); T.flowAt(p.x, p.z, _a); const c = (1 - k) * (swims ? 1 : 0.3); vx = vx * k + _a.x * c; vy *= k; vz = vz * k + _a.z * c; wx *= k; wy *= k; wz *= k; }
   const n = sp > 14 || sp > 7 && l.near ? 2 : 1, e = h / n, bed = l.bed; let hit = 0; hard = 0;
   for (let u = 0; u < n; u++) {
     p.x += vx * e; p.y += vy * e; p.z += vz * e; const a = Math.sqrt(wx * wx + wy * wy + wz * wz); if (a > 1e-4) { _q.setFromAxisAngle(_a.set(wx / a, wy / a, wz / a), a * e); q.premultiply(_q).normalize(); } frame(q, l.k); let up = 0, off = 0;
@@ -50,8 +50,10 @@ export function fall(l, dt, F, T) {
     if (up) p.y += Math.min(up, 0.5) * 0.7; if (off) p.addScaledVector(bed.n, off * 0.5);
   }
   if (bed && (!bed.mu && hit > 1 || (p.x - bed.x) ** 2 + (p.z - bed.z) ** 2 > (bed.r + l.B) ** 2)) l.bed = null; l.age += h;
-  if (hit) { const k = Math.exp(-h * 1.6), o = l.lie = (l.lie || 0) + h, c = Math.exp(-h * Math.min(3, o * 0.3)); wx *= k; wy *= k; wz *= k; vx *= c; vz *= c; if (hard > l.thud) l.thud = hard; } // what lies on the ground does not roll for ever
-  v.set(vx, vy, vz); w.set(wx, wy, wz); const lax = 1 + Math.max(0, (l.lie || 0) - 2.5); if (hit && g > 0.6 && (!on || W.x * W.x + W.y * W.y + W.z * W.z < 150) && vx * vx + vy * vy + vz * vz < 0.05 * lax && wx * wx + wy * wy + wz * wz < 0.02 * lax) l.rest += h; else l.rest = 0;
+  if (hit) { const k = Math.exp(-h * 1.6), o = l.lie = (l.lie || 0) + h, c = Math.exp(-h * (Math.min(3, o * 0.3) + clamp(o - 9, 0, 12) * 1.5)); wx *= k; wy *= k; wz *= k; vx *= c; vz *= c; if (hard > l.thud) l.thud = hard; } // what lies on the ground does not roll for ever, and what creeps down a steep place digs itself in
+  v.set(vx, vy, vz); w.set(wx, wy, wz); const lax = 1 + Math.max(0, (l.lie || 0) - 2.5), calm = hit && g > 0.6 && (!on || W.x * W.x + W.y * W.y + W.z * W.z < 150); if (calm && vx * vx + vy * vy + vz * vz < 0.05 * lax && wx * wx + wy * wy + wz * wz < 0.02 * lax) l.rest += h; else l.rest = 0;
+  // on uneven ground a thing can shiver from one foot to the other without end: if it has got nowhere for a second, it lies
+  if (calm && l.lie > 3 && (l.ct = (l.ct || 0) + h) > 1) { const m = l.spot ||= new Float64Array(7), d = (p.x - m[0]) ** 2 + (p.y - m[1]) ** 2 + (p.z - m[2]) ** 2, t = Math.abs(q.x * m[3] + q.y * m[4] + q.z * m[5] + q.w * m[6]); l.ct = 0; m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; if (d < 0.03 && (t > 0.995 || l.lie > 8)) { l.rest = 1; v.set(0, 0, 0); w.set(0, 0, 0); } }
 }
 /** Time has been wound back and runs on again: what was still on its way down a cut goes on from there. */
 export function resume(l) { l.rest = l.lie = 0; l.w.set(0, 0, 0); const s = l.path; l.slide = null; if (!s) return; _a.copy(l.p).sub(s.from); const d = _a.dot(s.d); if (d < s.len + l.B) l.bed = s.bed; if (d < s.len && _a.addScaledVector(s.d, -d).lengthSq() < 0.04) { s.s = Math.max(0, d); s.v = Math.max(0.2, l.v.length()); s.wait = d > 0.02 ? 0 : 0.2; l.slide = s; } }
