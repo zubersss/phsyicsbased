@@ -1,4 +1,5 @@
 // Trees, bushes and boulders: where they grow, how they bend, burn, fall and grow back.
+import { placeRow, sendRows } from '../render/instances.js';
 import { drift, drifting } from '../physics/world.js';
 import * as THREE from 'three';
 import { V3, TAU, clamp, lin } from '../core/util.js';
@@ -115,7 +116,24 @@ export class Vegetation {
   farcut(kind) { return FARCUT[kind] * this.keen || 900; }
   cell(x, z) { return Math.floor((x + EDGE) / 12) + Math.floor((z + EDGE) / 12) * 300; }
   /** Trees and rocks within r of a point. */
-  near(x, z, r, fn) { const c = Math.ceil(r / 12); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) { const l = this.grid.get(this.cell(x + i * 12, z + j * 12)); if (l) for (const t of l) if (Math.hypot(t.x - x, t.z - z) < r) fn(t); } }
+  near(x, z, r, fn) {
+    if (!(r > 0)) return;
+    const c = Math.ceil(r / 12), rr = r * r;
+    // Trees are visited in grid order. Keep the original length comparison
+    // at the rim, where rounding of a squared distance can affect inclusion.
+    const inner = rr * (1 - 1e-12), outer = rr * (1 + 1e-12);
+    for (let j = -c; j <= c; j++) {
+      const row = Math.floor((z + j * 12 + EDGE) / 12) * 300;
+      for (let i = -c; i <= c; i++) {
+        const l = this.grid.get(Math.floor((x + i * 12 + EDGE) / 12) + row);
+        if (!l) continue;
+        for (const t of l) {
+          const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+          if (d2 < inner || d2 <= outer && Math.hypot(dx, dz) < r) fn(t);
+        }
+      }
+    }
+  }
   lift(o) { const l = this.grid.get(this.cell(o.x, o.z)), i = l ? l.indexOf(o) : -1; if (i >= 0) l.splice(i, 1); const b = o.block; if (b) { b.list.splice(b.list.indexOf(o), 1); o.block = null; } this.away.add(o); o.touched = true; this.far?.mark(o); }
   put(o) {
     const k = this.cell(o.x, o.z); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(o); this.away.delete(o); this.fit(o);
@@ -175,11 +193,12 @@ export class Vegetation {
     for (const S of [fallen, this.away]) for (const t of S) if (t.alive) { this.fit(t); cast(t); } this.send(L);
   }
   push(p, t) {
-    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = t.burn || 0;
+    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const o = p.n++ * 16;
+    placeRow(p, o, w, 0, Math.fround(t.burn || 0));
     if (!p.mv || !t.felled && !this.away.has(t)) return; const k = t.was, j = o / 2; if (k && drift(p.mv.array, j, w, 0, k, 0)) { p.hot = j + 8; p.at.push(j); } (t.was ||= new Float32Array(12)).set(w.subarray(0, 12)); // a tree on its way down says where it was a picture ago
   }
   send(L) {
-    for (const p of L) { const on = p.n > 0; for (const g of p.gs) g.instanceCount = p.n; for (const m of p.ms) m.visible(on); if (on) { p.buf.clearUpdateRanges(); p.buf.addUpdateRange(0, p.n * 16); p.buf.needsUpdate = true; } if (p.mv && (p.hot || p.old)) { p.mv.clearUpdateRanges(); p.mv.addUpdateRange(0, Math.max(p.hot, p.old || 0)); p.mv.needsUpdate = true; } p.old = p.hot; }
+    for (const p of L) { const on = p.n > 0; for (const g of p.gs) g.instanceCount = p.n; for (const m of p.ms) m.visible(on); if (on) sendRows(p); if (p.mv && (p.hot || p.old)) { p.mv.clearUpdateRanges(); p.mv.addUpdateRange(0, Math.max(p.hot, p.old || 0)); p.mv.needsUpdate = true; } p.old = p.hot; }
   }
   /** Fire creeps up trees; char recovers slowly once the flames are gone. */
   tick(dt, sim) {

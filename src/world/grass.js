@@ -156,7 +156,7 @@ export class Grass {
     const cap = Math.ceil((2 * d.far / d.size + 2) ** 2), A = { position: new THREE.Float32BufferAttribute(pos, 3), aB: new THREE.Float32BufferAttribute(b, 4), aV: new THREE.Float32BufferAttribute(v, 4), ...more }, probe = new THREE.BufferGeometry(); probe.setIndex(idx); const near = probe.index; let away = near; if (far) { probe.setIndex(far); away = probe.index; }
     const W = A.aV.array, sets = (far ? [near, away] : [near]).map(ix => PARTS.map(p => {
       const g = new THREE.InstancedBufferGeometry(); for (const k in A) g.setAttribute(k, A[k]); g.setIndex(ix); let e = ix.count; if (p < 1) { let lo = 0, hi = ix.count / 3; while (lo < hi) { const m = lo + hi >> 1; if (W[ix.array[m * 3] * 4 + 3] <= p) lo = m + 1; else hi = m; } e = lo * 3; } g.setDrawRange(0, e);
-      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false, order: d.order ?? 1 }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0 };
+      const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iTile', t); g.instanceCount = 0; const m = this.R.add(g, surf, { shadow: false, order: d.order ?? 1 }); m.visible(false); this.meshes.push(m); return { g, t, m, n: 0, changed: false, sent: 0 };
     }));
     this.rings.push({ lo: 1, from: 0, to: 1, half: 1e9, ...d, sets, seen: new Map() });
   }
@@ -171,9 +171,20 @@ export class Grass {
         if (x < ST.x0 + 2 || z < ST.z0 + 2 || x + s > ST.x0 + 798 || z + s > ST.z0 + 798) continue; const D = this.thick(r, c0x + i, c0z + j); if (D < 0.004) continue;
         const h = T.height(x + s / 2, z + s / 2), v = s * 0.8 + 1.5; box.min.set(x - 0.6, h - v, z - 0.6); box.max.set(x + s + 0.6, h + v, z + s + 0.6); if (!frustum.intersectsBox(box) || this.R.veil.hides(x + s / 2, h + v, z + s / 2, s * 0.71)) continue;
         const near = Math.sqrt(dd), u = Math.min(1, Math.max(0, (near - r.from) / (r.to - r.from))), need = r.need(D, 1 + (r.lo - 1) * u); let k = PARTS.length - 1; while (k > 0 && PARTS[k] < need) k--;
-        const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; p.t.array.set([x, z, s, hsh], p.n++ * 4);
+        const p = r.sets[r.sets.length > 1 && near > r.half ? 1 : 0][k], hsh = Math.abs(((c0x + i) * 73856093) ^ ((c0z + j) * 19349663)) % 5; const a = p.t.array, o = p.n++ * 4;
+        // Tile origins and sizes are exact integers or half-integers. The
+        // camera and wind may move without changing the packed tile list.
+        if (a[o] !== x || a[o + 1] !== z || a[o + 2] !== s || a[o + 3] !== hsh) {
+          a[o] = x; a[o + 1] = z; a[o + 2] = s; a[o + 3] = hsh; p.changed = true;
+        }
       }
-      for (const l of r.sets) for (const p of l) { p.g.instanceCount = p.n; p.m.visible(p.n > 0); if (p.n) { p.t.clearUpdateRanges(); p.t.addUpdateRange(0, p.n * 4); p.t.needsUpdate = true; } }
+      for (const l of r.sets) for (const p of l) {
+        p.g.instanceCount = p.n; p.m.visible(p.n > 0);
+        if (p.n && (p.changed || p.n > p.sent)) {
+          p.t.clearUpdateRanges(); p.t.addUpdateRange(0, p.n * 4); p.t.needsUpdate = true;
+          p.changed = false; p.sent = p.n;
+        }
+      }
     }
   }
 }
