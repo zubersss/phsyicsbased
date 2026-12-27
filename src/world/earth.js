@@ -11,12 +11,14 @@ import { ST } from './stage.js';
 /** How bare the ground is goes from 0 to 250 in the map; this stands for the bare stone in the face of a cut. */
 export const EN = 2048, EC = WORLD / EN, STONE = 255;
 const T = 64, TN = EN / T, SIZE = WORLD / TN, DEEP = -17, half = THREE.DataUtils.toHalfFloat, UP = V3(0, 1, 0);
+const BARE = Uint16Array.from({ length: 256 }, (_, i) => half(i === STONE ? 2 : i / 250));
 const OFF = [1, -1, EN, -EN, EN + 1, EN - 1, 1 - EN, -1 - EN], DIST = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(d => d * EC);
 export class Earth {
   constructor(sim) {
     this.sim = sim; this.d = new Float32Array(EN * EN); this.f = new Uint8Array(EN * EN); this.mark = new Uint8Array(EN * EN); this.used = new Uint8Array(TN * TN); this.live = new Int32Array(0); this.list = []; this.any = false; this.up = new Set(); this.col = new Map(); this.built = new Map(); this.jobs = []; this.kept = new Map(); this.scars = []; this.firm = []; this.acc = 0;
     const R = this.R = sim.R, U = R.u; this.rt = R.target(EN, EN, { format: THREE.RGFormat }); this.rt.texture.wrapS = this.rt.texture.wrapT = THREE.RepeatWrapping; R.gl.setRenderTarget(this.rt); R.gl.clear(true, false, false); R.gl.setRenderTarget(null); U.tDig.value = this.rt.texture;
-    this.buf = new Uint16Array(T * T * 2); 
+    this.buf = new Uint16Array(T * T * 2);
+    this.rect = new Uint8Array(TN * TN * 4);
     sim.terrain.earth = this; sim.phys.earth = this;
   }
   /** Height before anything touched it, at the middle of a fine cell. */
@@ -38,8 +40,8 @@ export class Earth {
   }
   /** Change a set of cells at once: put(cell, metres, bareness). Everything is undone when time runs back past it. */
   open(run, wake = 14) {
-    const rec = [], { d, f, mark, used, up, list } = this; run((i, dd, bare) => {
-      if (!dd && !(bare > 0)) return; rec.push(i, d[i], f[i]); d[i] = clamp(d[i] + dd, DEEP, 9); if (bare > 0) f[i] = Math.max(f[i], Math.min(250, bare * 250)); const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); used[t] = 1; up.add(t); if (dd && wake) { if (!mark[i]) list.push(i); mark[i] = wake; }
+    const rec = [], { d, f, mark, used, list } = this; run((i, dd, bare) => {
+      if (!dd && !(bare > 0)) return; rec.push(i, d[i], f[i]); d[i] = clamp(d[i] + dd, DEEP, 9); if (bare > 0) f[i] = Math.max(f[i], Math.min(250, bare * 250)); const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); used[t] = 1; this.changedCell(i, t); if (dd && wake) { if (!mark[i]) list.push(i); mark[i] = wake; }
     });
     if (!rec.length) return 0; this.any = true; this.R.u.uDug.value = 1; const r = Float32Array.from(rec), ox = ST.ox, oz = ST.oz; this.sim.phys.log(() => { for (let k = r.length - 3; k >= 0; k -= 3) this.past(r[k], ox, oz, (d, f, i) => { d[i] = r[k + 1]; f[i] = r[k + 2]; }); }); return rec.length / 3;
   }
@@ -54,10 +56,24 @@ export class Earth {
     for (let t = 0; t < TN * TN; t++) if (used[t]) { used[t] = 0; const k = { d: new Float32Array(T * T), f: new Uint8Array(T * T) }, x0 = (t % TN) * T, z0 = (t / TN | 0) * T; for (let z = 0; z < T; z++) { const i = (z0 + z) * EN + x0; k.d.set(d.subarray(i, i + T), z * T); k.f.set(f.subarray(i, i + T), z * T); d.fill(0, i, i + T); f.fill(0, i, i + T); } k.here = true; this.kept.set((t / TN | 0) + ST.oz + 1000 * (t % TN + ST.ox), k); }
   }
   moved() {
-    const { d, f, used } = this; this.up.clear(); for (const [key, k] of this.kept) { const x = Math.floor(key / 1000) - ST.ox, z = key % 1000 - ST.oz; if (x < 0 || z < 0 || x >= TN || z >= TN) { if (k.here) this.up.add((z & 31) * TN + (x & 31)); k.here = false; continue; } this.kept.delete(key); const t = z * TN + x; for (let r = 0; r < T; r++) { const i = (z * T + r) * EN + x * T; d.set(k.d.subarray(r * T, r * T + T), i); f.set(k.f.subarray(r * T, r * T + T), i); } used[t] = 1; if (!k.here) this.up.add(t); }
+    const { d, f, used } = this; this.up.clear(); this.rect.fill(0); for (const [key, k] of this.kept) { const x = Math.floor(key / 1000) - ST.ox, z = key % 1000 - ST.oz; if (x < 0 || z < 0 || x >= TN || z >= TN) { if (k.here) this.up.add((z & 31) * TN + (x & 31)); k.here = false; continue; } this.kept.delete(key); const t = z * TN + x; for (let r = 0; r < T; r++) { const i = (z * T + r) * EN + x * T; d.set(k.d.subarray(r * T, r * T + T), i); f.set(k.f.subarray(r * T, r * T + T), i); } used[t] = 1; if (!k.here) this.up.add(t); }
     this.list = this.list.map(([i, ox, oz]) => { const x = (i & (EN - 1)) + (ox - ST.ox) * T, z = (i >> 11) + (oz - ST.oz) * T; if (x < 1 || z < 1 || x > EN - 2 || z > EN - 2) return -1; this.mark[z * EN + x] = 14; return z * EN + x; }).filter(i => i >= 0); this.flush = true;
   }
-  touch(i) { const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); this.up.add(t); this.sim.flood?.dug(t); }
+  // Keep one half-open rectangle per queued tile. A zero end coordinate
+  // marks a full refresh from moved(), including tiles that just left view.
+  changedCell(i, t) {
+    const r = this.rect, k = t * 4, x = i & (T - 1), z = (i >> 11) & (T - 1);
+    if (!this.up.has(t)) {
+      this.up.add(t);
+      r[k] = x; r[k + 1] = z; r[k + 2] = x + 1; r[k + 3] = z + 1;
+    } else if (r[k + 2]) {
+      if (x < r[k]) r[k] = x;
+      if (z < r[k + 1]) r[k + 1] = z;
+      if (x >= r[k + 2]) r[k + 2] = x + 1;
+      if (z >= r[k + 3]) r[k + 3] = z + 1;
+    }
+  }
+  touch(i) { const t = ((i >> 11) >> 6) * TN + ((i & (EN - 1)) >> 6); this.changedCell(i, t); this.sim.flood?.dug(t); }
 
   /** The mark of a blade: deep in the middle, drawn out thin at both ends, with the earth thrown up on its lips. */
   groove(a, b, w, depth, t0 = 0, t1 = 1) {
@@ -98,7 +114,10 @@ export class Earth {
 
   // --- what gravity does with it --------------------------------------------------------------------
   /** Steepest slope this ground holds. */
-  hold(x, z) { const T = this.sim.terrain, a = T.land(x, z, 0), b = T.land(x, z, 1), c = T.land(x, z, 2); return 1.25 - a * 0.30 - b * 0.20 - c * 0.45; }
+  hold(x, z) {
+    const b = this.sim.terrain.biome(x, z, this.weights ||= []);
+    return 1.25 - b[0] * 0.30 - b[1] * 0.20 - b[2] * 0.45;
+  }
   /** What lay on this ground is gone: the earth it held may move. */
   loosen(g) { const i = this.firm.indexOf(g); if (i >= 0) this.firm.splice(i, 1); if (g.kept) { for (const c of g.kept) this.list.push(c); g.kept = null; } }
   slide(rew) {
@@ -134,8 +153,27 @@ export class Earth {
     // Straight to the texture: the renderer's own copy first asks the driver five questions, and on a phone every answer is a wait for the graphics chip.
     const g = this.R.gl, gl = g.getContext(), { d, f, buf } = this; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, g.properties.get(this.rt.texture).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const t of this.up) {
-      if (!n--) break; this.up.delete(t); const x0 = (t % TN) * T, z0 = (t / TN | 0) * T; let lo = 0; for (let z = 0, o = 0; z < T; z++) { let i = (z0 + z) * EN + x0; for (let x = 0; x < T; x++, i++, o += 2) { buf[o] = d[i] ? half(d[i]) : 0; buf[o + 1] = f[i] ? half(f[i] === STONE ? 2 : f[i] / 250) : 0; if (d[i] < lo) lo = d[i]; } }
-      const wx = t % TN + ST.ox, wz = (t / TN | 0) + ST.oz; gl.texSubImage2D(gl.TEXTURE_2D, 0, ((wx + 18) & 31) * T, ((wz + 18) & 31) * T, T, T, gl.RG, gl.HALF_FLOAT, buf); if (!this.used[t]) continue; this.sim.tmesh?.dug(wx, wz, lo); if (!this.col.has(t)) this.col.set(t, (this.built.get(t) ?? -9) + (this.sim.mobile ? 0.5 : 0.3));
+      if (!n--) break;
+      this.up.delete(t);
+      const x0 = (t % TN) * T, z0 = (t / TN | 0) * T, r = this.rect, k = t * 4;
+      const x = r[k], z = r[k + 1], w = (r[k + 2] || T) - x, h = (r[k + 3] || T) - z;
+      // Keep the complete tile's minimum for culling and the usual collider
+      // rebuild queue. Only the changed rectangle crosses the GPU boundary.
+      let lo = 0;
+      for (let row = 0; row < T; row++) {
+        const start = (z0 + row) * EN + x0;
+        for (let i = start; i < start + T; i++) if (d[i] < lo) lo = d[i];
+      }
+      for (let row = 0, o = 0; row < h; row++) {
+        let i = (z0 + z + row) * EN + x0 + x;
+        for (let col = 0; col < w; col++, i++) {
+          buf[o++] = d[i] ? half(d[i]) : 0;
+          buf[o++] = BARE[f[i]];
+        }
+      }
+      const wx = t % TN + ST.ox, wz = (t / TN | 0) + ST.oz;
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, ((wx + 18) & 31) * T + x, ((wz + 18) & 31) * T + z, w, h, gl.RG, gl.HALF_FLOAT, buf);
+      if (!this.used[t]) continue; this.sim.tmesh?.dug(wx, wz, lo); if (!this.col.has(t)) this.col.set(t, (this.built.get(t) ?? -9) + (this.sim.mobile ? 0.5 : 0.3));
     }
     // The solver gets the new shape a few times a second, at half the detail: things lie on it just as well, and four times fewer triangles have to be tried.
     let k = this.sim.mobile ? 2 : 4; for (const [t, at] of this.col) { if (!k) break; if (this.sim.time < at) continue; this.col.delete(t); this.built.set(t, this.sim.time); this.sim.phys.tile(t % TN + ST.ox, (t / TN | 0) + ST.oz, 32); k--; }

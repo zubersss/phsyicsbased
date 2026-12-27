@@ -73,17 +73,42 @@ export class Peaks {
     const S = this.S, T = S.terrain, { on } = q, sub = on.size < 900 && !S.mobile || on.size < 420 ? 2 : 1, x0 = q.x0 - 1, z0 = q.z0 - 1, w = q.x1 - q.x0 + 3, l = q.z1 - q.z0 + 3, H = new Float32Array(w * l), nx = new Float32Array(w * l), nz = new Float32Array(w * l), keys = [...on.keys()];
     for (let j = 0; j < l; j++) for (let i = 0; i < w; i++) { const u = x0 + i, v = z0 + j; H[j * w + i] = on.get(v * N + u) ?? this.h(u, v); const g = v * N + u, h = T.h, a = h[g - 1] - h[g + 1], b = h[g - N] - h[g + N], r = 1 / Math.hypot(a, b, 2 * CELL); nx[j * w + i] = a * r; nz[j * w + i] = b * r; }
     // the skin as it lies, cut where it dips under the floor; and the same net again, laid flat on the floor
-    const G = new this.Soup('clod'), rim = [], round = sub > 1 && Math.hypot(X(q.si) - eye.x, X(q.sj) - eye.z) < 90, M = sub * 2, lerp4 = (A, i, j, f, g) => { const o = j * w + i; return (A[o] * (1 - f) + A[o + 1] * f) * (1 - g) + (A[o + w] * (1 - f) + A[o + w + 1] * f) * g; }; void M;
+    // Each fully covered square contributes twelve vertices per subdivision.
+    // Leave space for the extra clipped triangles along the outline.
+    const capacity = 12 * sub * sub * (on.size + 2 * (w + l));
+    const G = new this.Soup('clod', capacity), rim = [], round = sub > 1 && Math.hypot(X(q.si) - eye.x, X(q.sj) - eye.z) < 90, lerp4 = (A, i, j, f, g) => { const o = j * w + i; return (A[o] * (1 - f) + A[o + 1] * f) * (1 - g) + (A[o + w] * (1 - f) + A[o + w + 1] * f) * g; };
     const { fl, nor: under } = q;
     const put = (p, low) => { const o = G.add(p[0], low ? p[6] : p[1], p[2]), a = G.a; if (low) { const m = under(p[0], p[2]); a[o + 3] = -m.x; a[o + 4] = -m.y; a[o + 5] = -m.z; } else { a[o + 3] = p[3]; a[o + 4] = p[4]; a[o + 5] = p[5]; } a[o + 6] = p[0]; a[o + 7] = low ? p[6] : p[1]; a[o + 8] = p[2]; a[o + 9] = low ? 9 : 0; };
     const mix = (p, r) => { const s = p[1] - p[6], t = r[1] - r[6], u = s / (s - t), m = p.map((v, i) => v + (r[i] - v) * u); m[1] = m[6]; return m; }, tri = (a, b, c) => {
-      const A = a[1] > a[6], B = b[1] > b[6], C = c[1] > c[6]; if (!A && !B && !C) return; const P = []; for (const [p, r, on, no] of [[a, b, A, B], [b, c, B, C], [c, a, C, A]]) { if (on) P.push(p); if (on !== no) { const m = on ? mix(p, r) : mix(r, p); P.push(m); m.e = 1; } }
+      const A = a[1] > a[6], B = b[1] > b[6], C = c[1] > c[6]; if (!A && !B && !C) return;
+      if (A && B && C) {
+        // Interior triangles need neither clipping nor a search for rim vertices.
+        put(a, 0); put(b, 0); put(c, 0); put(a, 1); put(c, 1); put(b, 1); return;
+      }
+      const P = []; for (const [p, r, on, no] of [[a, b, A, B], [b, c, B, C], [c, a, C, A]]) { if (on) P.push(p); if (on !== no) { const m = on ? mix(p, r) : mix(r, p); P.push(m); m.e = 1; } }
       for (let k = 1; k + 1 < P.length; k++) { put(P[0], 0); put(P[k], 0); put(P[k + 1], 0); put(P[0], 1); put(P[k + 1], 1); put(P[k], 1); } const e = P.filter(p => p.e); if (e.length === 2) rim.push([e[0][0], e[0][1], e[0][2]], [e[1][0], e[1][1], e[1][2]]);
     }; let had = 0;
-    for (let j = 0; j < l - 1; j++) { const R = [new Map(), new Map()]; void R; for (let i = 0; i < w - 1; i++) {
+    // The nine samples in a subdivided cell belong only to this generator.
+    // A rim stores copies, so the next cell can overwrite all nine.
+    const grid = Array.from({ length: 9 }, () => new Array(7));
+    for (let j = 0; j < l - 1; j++) { for (let i = 0; i < w - 1; i++) {
       const a = (z0 + j) * N + x0 + i; if (!on.has(a) && !on.has(a + 1) && !on.has(a + N) && !on.has(a + N + 1)) continue;
-      const at = (f, g) => { const x = X(x0 + i + f), z = X(z0 + j + g); let y = lerp4(H, i, j, f, g); if (round && (f % 1 || g % 1)) y += T.round(x, z); const a = lerp4(nx, i, j, f, g), b = lerp4(nz, i, j, f, g); return [x, y, z, a, Math.sqrt(Math.max(0.0001, 1 - a * a - b * b)), b, fl(x, z)]; };
-      for (let v = 0; v < sub; v++) for (let u = 0; u < sub; u++) { const f = u / sub, g = v / sub, e = 1 / sub, A = at(f, g), B = at(f + e, g), C = at(f, g + e), D = at(f + e, g + e); tri(A, C, B); tri(B, C, D); }
+      const at = (p, f, g) => {
+        const x = X(x0 + i + f), z = X(z0 + j + g);
+        let y = lerp4(H, i, j, f, g);
+        if (round && (f % 1 || g % 1)) y += T.round(x, z);
+        const a = lerp4(nx, i, j, f, g), b = lerp4(nz, i, j, f, g);
+        p[0] = x; p[1] = y; p[2] = z; p[3] = a; p[4] = Math.sqrt(Math.max(0.0001, 1 - a * a - b * b)); p[5] = b; p[6] = fl(x, z);
+      };
+      for (let v = 0; v < sub; v++) for (let u = 0; u < sub; u++) {
+        const f = u / sub, g = v / sub, e = 1 / sub, k = v * 3 + u;
+        const A = grid[k], B = grid[k + 1], C = grid[k + 3], D = grid[k + 4];
+        if (!u && !v) at(A, f, g);
+        if (!v) at(B, f + e, g);
+        if (!u) at(C, f, g + e);
+        at(D, f + e, g + e);
+        tri(A, C, B); tri(B, C, D);
+      }
     } if ((had += w) > (S.mobile ? 900 : 2600)) { had = 0; yield; } }
     if (G.n < 12) return null;
     // solid blocks for whatever stands or falls on it
@@ -99,12 +124,33 @@ export class Peaks {
   }
   /** Take the stored land down to the floor of the cut. What the stored points, a metre and a half apart, cannot say, the finer map of dug ground adds. Returns what puts it back. */
   lower(q, fl) {
-    const S = this.S, T = S.terrain, E = S.earth, { on } = q, K = [], H = [], was = [], ox = ST.ox, oz = ST.oz, fine = [], ix0 = (q.x0 - 1 - ST.ox * 16) * 4, iz0 = (q.z0 - 1 - ST.oz * 16) * 4, W = (q.x1 - q.x0 + 2) * 4, L = (q.z1 - q.z0 + 2) * 4, old = new Float32Array(W * L).fill(NaN);
+    const S = this.S, T = S.terrain, E = S.earth, { on } = q, K = [], H = [], was = [], ox = ST.ox, oz = ST.oz, ix0 = (q.x0 - 1 - ST.ox * 16) * 4, iz0 = (q.z0 - 1 - ST.oz * 16) * 4, W = (q.x1 - q.x0 + 2) * 4, L = (q.z1 - q.z0 + 2) * 4, old = new Float32Array(W * L).fill(NaN);
     const cell = (i, j) => { const k = ((j >> 2) + ST.oz * 16) * N + (i >> 2) + ST.ox * 16; return on.has(k) || on.has(k + 1) || on.has(k + N) || on.has(k + N + 1); };
-    for (let j = 0; j < L; j++) for (let i = 0; i < W; i++) { const u = ix0 + i, v = iz0 + j; if (u < 0 || v < 0 || u >= EN || v >= EN || !cell(u, v)) continue; const c = v * EN + u; old[j * W + i] = E.base(c) + E.d[c]; }
+    // Four by four fine cells share the same four stored corners. Count
+    // touched cells as we go, to write the rewind record directly at size.
+    const active = new Uint8Array(W / 4);
+    let count = 0;
+    for (let j = 0; j < L; j++) {
+      const v = iz0 + j;
+      if (!(j & 3)) for (let i = 0; i < W; i += 4) active[i >> 2] = cell(ix0 + i, v);
+      if (v < 0 || v >= EN) continue;
+      for (let i = 0; i < W; i++) {
+        const u = ix0 + i; if (u < 0 || u >= EN || !active[i >> 2]) continue;
+        const c = v * EN + u, y = E.base(c) + E.d[c];
+        old[j * W + i] = y;
+        if (y === y) count++;
+      }
+    }
+    const mine = new Float32Array(count * 3); let pos = 0;
     for (const [k] of on) { K.push(k); was.push(T.h[k]); H.push(fl(X(k % N), X(k / N | 0))); } T.reshape(K, H, S.R, S.tmesh);
-    for (let j = 0; j < L; j++) for (let i = 0; i < W; i++) { const y = old[j * W + i]; if (y !== y) continue; const c = (iz0 + j) * EN + ix0 + i, f = fl((ix0 + i + 0.5) * EC + ST.x0, (iz0 + j + 0.5) * EC + ST.z0), t = Math.min(y, f); fine.push(c, E.d[c], E.f[c]); E.d[c] = t - E.base(c); E.f[c] = y - f > 0.12 ? Math.max(E.f[c], y - f > 0.7 ? STONE : 170) : E.f[c]; E.mark[c] = 0; }
-    const mine = Float32Array.from(fine), touch = () => { E.any = true; S.R.u.uDug.value = 1; }; touch(); for (let k = 0; k < mine.length; k += 3) { const i = mine[k], t = ((i >> 11) >> 6) * (EN / 64) + ((i & (EN - 1)) >> 6); E.used[t] = 1; E.up.add(t); } E.upload(1e9);
+    for (let j = 0; j < L; j++) for (let i = 0; i < W; i++) { const y = old[j * W + i]; if (y !== y) continue; const c = (iz0 + j) * EN + ix0 + i, f = fl((ix0 + i + 0.5) * EC + ST.x0, (iz0 + j + 0.5) * EC + ST.z0), t = Math.min(y, f); mine[pos++] = c; mine[pos++] = E.d[c]; mine[pos++] = E.f[c]; E.d[c] = t - E.base(c); E.f[c] = y - f > 0.12 ? Math.max(E.f[c], y - f > 0.7 ? STONE : 170) : E.f[c]; E.mark[c] = 0; }
+    const touch = () => { E.any = true; S.R.u.uDug.value = 1; };
+    touch();
+    for (let k = 0; k < mine.length; k += 3) {
+      const i = mine[k], t = ((i >> 11) >> 6) * (EN / 64) + ((i & (EN - 1)) >> 6);
+      E.used[t] = 1; E.changedCell(i, t);
+    }
+    E.upload(1e9);
     return () => { T.reshape(K, was, S.R, S.tmesh); for (let k = mine.length - 3; k >= 0; k -= 3) E.past(mine[k], ox, oz, (d, f, i) => { d[i] = mine[k + 1]; f[i] = mine[k + 2]; }); touch(); };
   }
 
@@ -249,6 +295,26 @@ export function hull(v) {
   // four points that span the most room
   let a = 0, b = 0, c = 0, d = 0, m = -1; for (let i = 0; i < n; i++) if (X(i) < X(a)) a = i; for (let i = 0; i < n; i++) { const e = (X(i) - X(a)) ** 2 + (Y(i) - Y(a)) ** 2 + (Z(i) - Z(a)) ** 2; if (e > m) { m = e; b = i; } } m = -1; for (let i = 0; i < n; i++) { const ux = X(b) - X(a), uy = Y(b) - Y(a), uz = Z(b) - Z(a), wx = X(i) - X(a), wy = Y(i) - Y(a), wz = Z(i) - Z(a), e = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx); if (e > m) { m = e; c = i; } } const f0 = face(a, b, c); m = -1; for (let i = 0; i < n; i++) { const e = Math.abs(over(f0, i)); if (e > m) { m = e; d = i; } } if (m < 1e-3) return [];
   if (over(f0, d) > 0) [b, c] = [c, b]; let L = [face(a, b, c), face(a, d, b), face(b, d, c), face(c, d, a)];
-  for (let i = 0; i < n; i++) { if (i === a || i === b || i === c || i === d) continue; const seen = L.filter(f => over(f, i) > 1e-4); if (!seen.length) continue; const rim = new Map(); for (const f of seen) for (const [p, q] of [[f.a, f.b], [f.b, f.c], [f.c, f.a]]) { if (rim.has(q * n + p)) rim.delete(q * n + p); else rim.set(p * n + q, [p, q]); } L = L.filter(f => !seen.includes(f)); for (const [p, q] of rim.values()) L.push(face(p, q, i)); }
+  // Directed edges are unique integer pairs. Preserve insertion order as
+  // opposite edges cancel, and compact the surviving faces in their old order.
+  const rim = new Set(), edge = (p, q) => {
+    if (!rim.delete(q * n + p)) rim.add(p * n + q);
+  };
+  for (let i = 0; i < n; i++) {
+    if (i === a || i === b || i === c || i === d) continue;
+    let kept = 0;
+    for (let j = 0; j < L.length; j++) {
+      const f = L[j];
+      if (over(f, i) > 1e-4) { edge(f.a, f.b); edge(f.b, f.c); edge(f.c, f.a); }
+      else L[kept++] = f;
+    }
+    if (kept === L.length) continue;
+    L.length = kept;
+    for (const key of rim) {
+      const p = Math.floor(key / n);
+      L.push(face(p, key - p * n, i));
+    }
+    rim.clear();
+  }
   for (const f of L) T.push(f.a, f.b, f.c); return T;
 }

@@ -8,6 +8,9 @@ export * from './shape.js';
 
 const M = N - 1, tex = (a, n, format, type, f, o = {}) => { const t = new THREE.DataTexture(a, n, n, format, type); t.minFilter = t.magFilter = f; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; Object.assign(t, o); t.needsUpdate = true; return t; };
 export const BN = 497;
+function sampleLand(L, o, fx, fz) {
+  return lerp(lerp(L[o], L[o + 1], fx), lerp(L[o + BN], L[o + BN + 1], fx), fz) / 255;
+}
 export class Terrain {
   /** Fetch and read the land. */
   async load(progress) {
@@ -65,11 +68,24 @@ export class Terrain {
   bank(x, z) { return this.riv[this.idx(x, z)] / 4; }
   /** One of the four countries' shares of a place; 4 asks how much of it is open golden plain. */
   land(x, z, k) {
-    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands, i = iz * BN + ix, one = q => { const o = q * m + i; return (lerp(lerp(L[o], L[o + 1], fx), lerp(L[o + BN], L[o + BN + 1], fx), fz)) / 255; };
-    return k === 4 ? one(3) : k === 3 ? Math.max(0, 1 - one(0) - one(1) - one(2)) : one(k);
+    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0;
+    const i = iz * BN + ix, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands;
+    if (k === 3) return Math.max(0, 1 - sampleLand(L, i, fx, fz) - sampleLand(L, i + m, fx, fz) - sampleLand(L, i + 2 * m, fx, fz));
+    return sampleLand(L, i + (k === 4 ? 3 : k) * m, fx, fz);
   }
-  biome(x, z) { const a = this.land(x, z, 0), b = this.land(x, z, 1), c = this.land(x, z, 2); return [a, b, c, Math.max(0, 1 - a - b - c)]; }
-  biomeId(x, z) { if (Math.hypot(x - SPRINGS.x, z - SPRINGS.z) < SPRINGS.r + 14) return 3; const b = this.biome(x, z); return b.indexOf(Math.max(...b)); }
+  // Reuse the same four corners and interpolation weights for all three layers.
+  biome(x, z, out = []) {
+    const gx = clamp((x + EDGE) / (CELL * 4), 0, BN - 1.001), gz = clamp((z + EDGE) / (CELL * 4), 0, BN - 1.001), ix = gx | 0, iz = gz | 0;
+    const i = iz * BN + ix, fx = gx - ix, fz = gz - iz, m = BN * BN, L = this.lands;
+    out[0] = sampleLand(L, i, fx, fz); out[1] = sampleLand(L, i + m, fx, fz); out[2] = sampleLand(L, i + 2 * m, fx, fz);
+    out[3] = Math.max(0, 1 - out[0] - out[1] - out[2]); return out;
+  }
+  biomeId(x, z) {
+    const r = SPRINGS.r + 14, dx = x - SPRINGS.x, dz = z - SPRINGS.z;
+    if (Math.abs(dx) < r && Math.abs(dz) < r && Math.hypot(dx, dz) < r) return 3;
+    const b = this.biome(x, z, this.weights ||= []);
+    return b.indexOf(Math.max(b[0], b[1], b[2], b[3]));
+  }
   /** How far a place belongs to one of the smaller landscapes inside each country, 0 to 1. */
   zone(x, z) {
     const s = coast(x, z), d = Math.hypot(x - SPRINGS.x, z - SPRINGS.z), f = Math.hypot(x - CASCADE.x - 24, z - CASCADE.z - 26);
@@ -92,6 +108,15 @@ export class Terrain {
 /** Up to how many metres away the land is drawn finer than it is stored. */
 const R0D = q => (q.paint > 1 ? 60 : q.paint ? 34 : 0);
 const BASE = 50, TW = LAND / BASE, R0 = 32, RW = 128, FROM = EDGE + R0 * BASE, MOST = 420;
+// Each pass rewrites the visible tile list, potentially several times
+// before the next draw. The unused end of the allocation is never read.
+function sendTiles(g, count) {
+  g.instanceCount = count;
+  if (!count) return;
+  const a = g.attributes.aTile;
+  a.clearUpdateRanges(); a.addUpdateRange(0, count * a.itemSize); a.needsUpdate = true;
+}
+
 export class TerrainMesh {
   constructor(R, terrain) {
     this.R = R; this.T = terrain; const h = terrain.h, C = BASE / CELL, lo = this.lo = new Float32Array(TW * TW), hi = this.hi = new Float32Array(TW * TW); this.open = new Map(); this.b = new THREE.Box3();
@@ -174,11 +199,11 @@ export class TerrainMesh {
     };
     // nearest first, so that hills hide what is behind them before it is worked out
     const w = RW >> 3, S = BASE << 3; if (!this.roots) { this.roots = []; for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) this.roots.push([x, z, 0]); } for (const r of this.roots) r[2] = Math.hypot(r[0] * S - FROM + S / 2 - cam.x, r[1] * S - FROM + S / 2 - cam.z); this.roots.sort((a, b) => a[2] - b[2]); for (const r of this.roots) visit(3, r[0], r[1]);
-    this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
+    this.lods.forEach((g, l) => sendTiles(g, n[l]));
   }
   updateShadow(c, R) {
     const fine = this.sh[c + 3], a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile, q = R.lift ? R.cascades[c].at : R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = R.lift ? 9 : c ? 6 : 3; let n = 0, m = 0;
     for (let z = Math.max(0, z0 - D); z <= Math.min(TW - 1, z0 + D); z++) for (let x = Math.max(0, x0 - D); x <= Math.min(TW - 1, x0 + D); x++) { const k = z * TW + x, t = this.open.get(k), X = x * BASE - EDGE, Z = z * BASE - EDGE, B = this.b; B.min.set(X, this.lo[k] + (t ? t[0] : 0), Z); B.max.set(X + BASE, this.hi[k] + (t ? t[1] : 0), Z + BASE); if (!R.castsBox(B)) continue; if (t && fine) b.array.set([X, Z, 1, BASE], m++ * 4); else a.array.set([X, Z, t ? 1 : 0, BASE], n++ * 4); }
-    this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
+    sendTiles(this.sh[c], n); if (fine) sendTiles(fine, m);
   }
 }

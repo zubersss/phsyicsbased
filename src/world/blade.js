@@ -22,7 +22,7 @@ const KIND = { prop: [['aCol', 3], ['aMt', 1], ['aUv', 2]], rock: [], clod: [['a
 // === CUTTING TRIANGLES ==============================================================================
 /** A heap of triangles that can grow: place, normal, and whatever else the surface needs. */
 class Soup {
-  constructor(kind) { this.kind = kind; this.w = 6 + KIND[kind].reduce((n, e) => n + e[1], 0); this.n = 0; this.a = new Float32Array(this.w * 3072); this.lo = V3(1e9, 1e9, 1e9); this.hi = V3(-1e9, -1e9, -1e9); }
+  constructor(kind, capacity = 3072) { this.kind = kind; this.w = 6 + KIND[kind].reduce((n, e) => n + e[1], 0); this.n = 0; this.a = new Float32Array(this.w * capacity); this.lo = V3(1e9, 1e9, 1e9); this.hi = V3(-1e9, -1e9, -1e9); }
   /** Room for one more corner; returns where it goes. */
   add(x, y, z) { const o = this.n * this.w; if (o + this.w > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; } this.n++; this.a[o] = x; this.a[o + 1] = y; this.a[o + 2] = z; const l = this.lo, h = this.hi; if (x < l.x) l.x = x; if (y < l.y) l.y = y; if (z < l.z) l.z = z; if (x > h.x) h.x = x; if (y > h.y) h.y = y; if (z > h.z) h.z = z; return o; }
   /** As a geometry round c. */
@@ -35,17 +35,68 @@ class Soup {
 const FACE = { 0: ['#d6c29a', 0.6, 0], 1: ['#dcae74', 0.75, 1], 2: ['#c29262', 0.8, 1], 3: ['#ffe6c0', 0.5, 3], 4: [null, 0, 4], 5: ['#cfeaf2', 0.9, 0], 6: ['#c9c2b8', 0.55, 0], 7: [null, 0, 7], 8: ['#e2c878', 0.7, 8], 9: [null, 0, 9] };
 for (const k in FACE) FACE[k][0] &&= lin(FACE[k][0]).toArray();
 
+// One part is entirely synchronous. Only its output survives a generator
+// yield, so successive parts can share these temporary transformed vertices.
+// Very large cuts use a one-off allocation instead of retaining their peak.
+let scratch = new Float32Array(0);
+function transformed(size) {
+  if (size <= scratch.length) return scratch;
+  if (size > 262144) return new Float32Array(size);
+  return scratch = new Float32Array(Math.min(262144, Math.max(size, scratch.length * 2)));
+}
+const capacityFor = g => Math.min(3072, Math.max(96, g.index ? g.index.count : g.attributes.position.count));
+
+// A numeric bucket avoids converting six doubles per segment to text.
+// Always compare the original coordinates before joining two segments.
+const bucket = p => Math.imul(p[0] * 65536, 73856093) ^ Math.imul(p[1] * 65536, 19349663) ^ Math.imul(p[2] * 65536, 83492791);
+const same = (a, b) => a === b || Object.is(a, b);
+function continuation(at, p) {
+  const list = at.get(bucket(p)); if (!list) return;
+  let first;
+  for (const s of list) {
+    const a = s[0];
+    if (!same(a[0], p[0]) || !same(a[1], p[1]) || !same(a[2], p[2])) continue;
+    if (!s.done) return s;
+    first ||= s;
+  }
+  return first;
+}
+
 /** Sort the triangles of one thing into what is above the plane n·p = d and what is below it, and close both with
  *  a clean face. `src` is { geom, m, off, hollow, back }: its shape, where it stands, whether its lights are out. The
  *  outline of the cut is added to `rim` as pairs of points. */
 function part(src, n, d, up, low, rim) {
   const { geom, m } = src, G = geom.attributes, P = G.position, N = G.normal, I = geom.index, e = m.elements, V = P.count, cnt = I ? I.count : V, kind = up.kind, X = KIND[kind].map(([name, s]) => [G[name], s]), ew = up.w - 6, nm = new THREE.Matrix3().getNormalMatrix(m).elements;
-  const W = new Float32Array(V * 3), Q = new Float32Array(V * 3), D = new Float32Array(V);
+  // Cut hills already store their only extra attribute in the required
+  // Float32 order. Read that array in place instead of repacking it.
+  const direct = kind === 'clod' && G.aO.isBufferAttribute && !G.aO.normalized && G.aO.itemSize === 4 && G.aO.array instanceof Float32Array;
+  const tmp = transformed(V * (direct ? 7 : 7 + ew)), W = tmp.subarray(0, V * 3), Q = tmp.subarray(V * 3, V * 6), D = tmp.subarray(V * 6, V * 7);
   for (let i = 0; i < V; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = N.getX(i), b = N.getY(i), c = N.getZ(i), X0 = e[0] * x + e[4] * y + e[8] * z + e[12], Y0 = e[1] * x + e[5] * y + e[9] * z + e[13], Z0 = e[2] * x + e[6] * y + e[10] * z + e[14], j = i * 3; W[j] = X0; W[j + 1] = Y0; W[j + 2] = Z0;
     let p = nm[0] * a + nm[3] * b + nm[6] * c, q = nm[1] * a + nm[4] * b + nm[7] * c, r = nm[2] * a + nm[5] * b + nm[8] * c; const l = 1 / (Math.hypot(p, q, r) || 1); Q[j] = p * l; Q[j + 1] = q * l; Q[j + 2] = r * l; const s = W[j] * n.x + W[j + 1] * n.y + W[j + 2] * n.z - d; D[i] = Math.abs(s) < 2e-5 ? 2e-5 : s; // no corner lies on the plane itself
   }
-  const ex = new Float32Array(V * ew); { let k = 0; for (const [A, s] of X) { for (let i = 0; i < V; i++) for (let c = 0; c < s; c++) ex[i * ew + k + c] = A.getComponent(i, c); k += s; } } if (src.off && kind === 'prop') for (let i = 0; i < V; i++) if (ex[i * ew + 3] === M.GLOW) ex[i * ew + 3] = 0;
+  const ex = direct ? G.aO.array : tmp.subarray(V * 7, V * (7 + ew));
+  if (!direct) {
+    let k = 0;
+    for (const [A, s] of X) {
+      for (let i = 0; i < V; i++) for (let c = 0; c < s; c++) ex[i * ew + k + c] = A.getComponent(i, c);
+      k += s;
+    }
+  }
+  if (src.off && kind === 'prop') for (let i = 0; i < V; i++) if (ex[i * ew + 3] === M.GLOW) ex[i * ew + 3] = 0;
+  // Large unindexed recuts would repeatedly double and copy both output
+  // buffers. Count the triangles per side and allow one cap per crossing.
+  if (!I && V > 6144 && !up.n && !low.n) {
+    let above = 0, below = 0;
+    for (let i = 0; i < V; i += 3) {
+      const count = (D[i] > 0) + (D[i + 1] > 0) + (D[i + 2] > 0);
+      if (count === 3) above++;
+      else if (!count) below++;
+      else { above += count + 1; below += 4 - count; }
+    }
+    if (above * 3 * up.w > up.a.length) up.a = new Float32Array(above * 3 * up.w);
+    if (below * 3 * low.w > low.a.length) low.a = new Float32Array(below * 3 * low.w);
+  }
   const put = (S, i) => { const j = i * 3, o = S.add(W[j], W[j + 1], W[j + 2]), a = S.a; a[o + 3] = Q[j]; a[o + 4] = Q[j + 1]; a[o + 5] = Q[j + 2]; for (let k = 0; k < ew; k++) a[o + 6 + k] = ex[i * ew + k]; };
   // Where an edge meets the plane. It is always worked out from the same end, so that both triangles beside it find the very same point.
   const cut = (i, j) => { let a = i * 3, b = j * 3; if (W[a] > W[b] || W[a] === W[b] && (W[a + 1] > W[b + 1] || W[a + 1] === W[b + 1] && W[a + 2] > W[b + 2])) { const t = i; i = j; j = t; a = i * 3; b = j * 3; } const u = D[i] / (D[i] - D[j]); return [W[a] + (W[b] - W[a]) * u, W[a + 1] + (W[b + 1] - W[a + 1]) * u, W[a + 2] + (W[b + 2] - W[a + 2]) * u, i, j, u]; };
@@ -55,25 +106,34 @@ function part(src, n, d, up, low, rim) {
     if (A !== B && B === E) { /* a is alone */ } else if (B !== A && A === E) { const q = a; a = b; b = c; c = q; } else { const q = c; c = b; b = a; a = q; }
     const on = D[a] > 0, S = on ? up : low, T = on ? low : up, x = cut(a, b), y = cut(a, c); put(S, a); put2(S, x); put2(S, y); put2(T, x); put(T, b); put(T, c); put2(T, x); put(T, c); put2(T, y); segs.push(on ? [x, y, a] : [y, x, a]);
   }
-  if (!segs.length) return 0; const at = new Map(), key = p => p[0] + '|' + p[1] + '|' + p[2]; for (const s of segs) { const k = key(s[0]), l = at.get(k); l ? l.push(s) : at.set(k, [s]); if (rim) rim.push(s[0], s[1]); }
+  if (!segs.length) return 0; const at = new Map(); for (const s of segs) { const k = bucket(s[0]), l = at.get(k); l ? l.push(s) : at.set(k, [s]); if (rim) rim.push(s[0], s[1]); }
   // the outline, followed round until it closes; flags and awnings have no inside and stay open
   const ux = V3(n.z, 0, -n.x); if (ux.lengthSq() < 1e-5) ux.set(1, 0, 0); ux.normalize(); const uy = V3().crossVectors(n, ux), loops = [];
-  for (const s of segs) { if (s.done) continue; const ring = []; let q = s, shut = false; while (q && !q.done) { q.done = true; ring.push(q[0]); const l = at.get(key(q[1])); q = l && (l.length > 1 ? l.find(o => !o.done) || l[0] : l[0]); if (q === s || !q && Math.hypot(ring[0][0] - s[1][0], ring[0][1] - s[1][1], ring[0][2] - s[1][2]) < 0.02) shut = true; } if (!shut || ring.length < 3) continue;
+  for (const s of segs) { if (s.done) continue; const ring = []; let q = s, shut = false; while (q && !q.done) { q.done = true; ring.push(q[0]); q = continuation(at, q[1]); if (q === s || !q && Math.hypot(ring[0][0] - s[1][0], ring[0][1] - s[1][1], ring[0][2] - s[1][2]) < 0.02) shut = true; } if (!shut || ring.length < 3) continue;
     const pt = ring.map(p => new THREE.Vector2(p[0] * ux.x + p[1] * ux.y + p[2] * ux.z, p[0] * uy.x + p[1] * uy.y + p[2] * uy.z)), keep = []; for (let i = 0; i < pt.length; i++) { const a = pt[(i + pt.length - 1) % pt.length], b = pt[i], c = pt[(i + 1) % pt.length]; if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1e-7) keep.push(i); } if (keep.length < 3) continue; const p2 = keep.map(i => pt[i]), area = THREE.ShapeUtils.area(p2); if (Math.abs(area) < 1e-5) continue; loops.push({ p2, p3: keep.map(i => ring[i]), area, i: s[2], holes: [] }); }
   const within = (p, l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if (l[i].y > p.y !== l[j].y > p.y && p.x < (l[j].x - l[i].x) * (p.y - l[i].y) / (l[j].y - l[i].y) + l[i].x) c = !c; return c; }, outer = loops.filter(l => l.area > 0).sort((a, b) => a.area - b.area); for (const h of loops) if (h.area < 0) outer.find(l => l.area > -h.area && within(h.p2[0], l.p2))?.holes.push(h);
   for (const l of outer) {
     // faces that overlap, a beam in a wall, are laid a hair apart, the smaller one on top
     const lift = 0.0004 + 0.0022 / (1 + l.area * 4), v = ex.subarray(l.i * ew, l.i * ew + ew), all = [...l.p3, ...l.holes.flatMap(h => h.p3)], flat = [...l.p2, ...l.holes.flatMap(h => h.p2)]; let col, mt = 0; if (kind === 'prop') { const f = FACE[Math.round(v[3])] || FACE[0]; mt = f[2]; col = [0, 1, 2].map(k => (f[0] ? lerp(v[k], f[0][k], f[1]) : v[k])); }
     const corner = (S, x, y, z, s, p, k = 1) => { const o = S.add(x, y, z), a = S.a; a[o + 3] = n.x * s; a[o + 4] = n.y * s; a[o + 5] = n.z * s; if (kind === 'prop') { a[o + 6] = col[0] * k; a[o + 7] = col[1] * k; a[o + 8] = col[2] * k; a[o + 9] = mt; a[o + 10] = p.x; a[o + 11] = p.y; } else if (kind === 'clod') { _v.set(x, y, z); if (src.back) _v.applyMatrix4(src.back); a[o + 6] = _v.x; a[o + 7] = _v.y; a[o + 8] = _v.z; a[o + 9] = src.b?.giant ? 9 : 1.4; } return o; };
-    const mid = l.p2.reduce((q, p) => q.add(p), new THREE.Vector2()).multiplyScalar(1 / l.p2.length), wide = src.hollow && l.area > 5 && !l.holes.length ? Math.sqrt(l.area / Math.PI) : 0;
+    const wide = src.hollow && l.area > 5 && !l.holes.length ? Math.sqrt(l.area / Math.PI) : 0;
     if (wide) { // a tower has rooms in it, not solid stone: a ring of wall, and inside it a floor below or a ceiling above
+      const mid = l.p2.reduce((q, p) => q.add(p), new THREE.Vector2()).multiplyScalar(1 / l.p2.length);
       const k = 1 - 0.34 / wide, inn = l.p3.map((p, i) => { const q = l.p2[i], x = mid.x + (q.x - mid.x) * k - q.x, y = mid.y + (q.y - mid.y) * k - q.y; return [p[0] + ux.x * x + uy.x * y, p[1] + ux.y * x + uy.y * y, p[2] + ux.z * x + uy.z * y]; }), n3 = l.p3.length, c3 = inn.reduce((q, p) => q.add(_w.set(...p)), V3()).multiplyScalar(1 / n3);
       for (const [S, s, H] of [[low, 1, -clamp(c3.y - src.foot - 0.25, 0.1, 2.3)], [up, -1, clamp(src.head - c3.y - 0.6, 0.1, 1.9)]]) for (let i = 0; i < n3; i++) {
         const j = (i + 1) % n3, a = l.p3[i], b = l.p3[j], c = inn[j], e2 = inn[i], q = l.p2, z0 = new THREE.Vector2(), tri = (p, r, t, sh = 1, nn = null, mm = null) => { for (const g of s > 0 ? [p, r, t] : [p, t, r]) { const o = corner(S, g[0], g[1], g[2], s, z0, sh), A = S.a; if (nn) { A[o + 3] = nn.x; A[o + 4] = nn.y; A[o + 5] = nn.z; } if (mm !== null) A[o + 9] = mm; A[o + 10] = g[0] + g[2]; A[o + 11] = g[1] + (g[0] - g[2]) * 0.5; } }; void q;
         tri(a, b, c); tri(a, c, e2); const f = [c[0], c[1] + H, c[2]], g = [e2[0], e2[1] + H, e2[2]], inw = V3(c3.x - (c[0] + e2[0]) / 2, 0, c3.z - (c[2] + e2[2]) / 2).normalize(); tri(e2, c, f, 0.62, inw); tri(e2, f, g, 0.62, inw); tri(g, f, [c3.x, c3.y + H, c3.z], 0.5, V3(0, s, 0), M.WOOD);
       } continue;
     }
-    let faces; try { faces = THREE.ShapeUtils.triangulateShape(l.p2, l.holes.map(h => h.p2)); } catch { continue; } for (const f of faces) { const [a, b, c] = THREE.ShapeUtils.area(f.map(i => flat[i])) > 0 ? f : [f[0], f[2], f[1]]; for (const [S, s, L] of [[low, 1, [a, b, c]], [up, -1, [a, c, b]]]) for (const i of L) { const p = all[i], o = lift * s; corner(S, p[0] + n.x * o, p[1] + n.y * o, p[2] + n.z * o, s, flat[i]); } }
+    let faces; try { faces = THREE.ShapeUtils.triangulateShape(l.p2, l.holes.map(h => h.p2)); } catch { continue; }
+    const cap = (S, s, i) => { const p = all[i], o = lift * s; corner(S, p[0] + n.x * o, p[1] + n.y * o, p[2] + n.z * o, s, flat[i]); };
+    const triangle = [];
+    for (const f of faces) {
+      triangle[0] = flat[f[0]]; triangle[1] = flat[f[1]]; triangle[2] = flat[f[2]];
+      const ccw = THREE.ShapeUtils.area(triangle) > 0, a = f[0], b = f[ccw ? 1 : 2], c = f[ccw ? 2 : 1];
+      cap(low, 1, a); cap(low, 1, b); cap(low, 1, c);
+      cap(up, -1, a); cap(up, -1, c); cap(up, -1, b);
+    }
   }
   return 1;
 }
@@ -103,10 +163,22 @@ function thin(pts) {
   if (pts.length <= FEW + 6) return pts; const on = new Set(); for (const [x, y, z] of WAYS) { let m = -1e9, k = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], d = p.x * x + p.y * y + p.z * z; if (d > m) { m = d; k = i; } } on.add(k); } const L = [...on].map(i => pts[i]); if (L.length <= FEW) return L;
   const D = L.map(() => 1e9), o = []; let at = 0, far = 1; while (o.length < FEW && far > 0) { const p = L[at]; o.push(p); far = 0; for (let i = 0; i < L.length; i++) { D[i] = Math.min(D[i], L[i].distanceToSquared(p)); if (D[i] > far) { far = D[i]; at = i; } } } return o;
 }
-const room = pts => { const v = pts.flatMap(p => [p.x, p.y, p.z]), t = hull(v); let V = 0; for (let i = 0; i < t.length; i += 3) V += pts[t[i]].clone().sub(pts[0]).dot(_v.subVectors(pts[t[i + 1]], pts[0]).cross(_w.subVectors(pts[t[i + 2]], pts[0]))) / 6; return Math.abs(V); };
+function room(pts) {
+  const v = new Array(pts.length * 3);
+  for (let i = 0; i < pts.length; i++) { const p = pts[i]; v[i * 3] = p.x; v[i * 3 + 1] = p.y; v[i * 3 + 2] = p.z; }
+  const t = hull(v), delta = V3(); let V = 0;
+  for (let i = 0; i < t.length; i += 3) V += delta.copy(pts[t[i]]).sub(pts[0]).dot(_v.subVectors(pts[t[i + 1]], pts[0]).cross(_w.subVectors(pts[t[i + 2]], pts[0]))) / 6;
+  return Math.abs(V);
+}
 /** Stone and earth in several solids is one solid if that is hardly bigger, and so is anything small: each pair of solids that meet costs as much as two whole bodies. */
 function plain(L, massive, size) {
-  if (L.length < 2 || !massive && size > 1.6) return L; const all = thin(L.flatMap(s => thin(s.pts))); if (all.length < 4) return L; const V = room(all), sum = L.reduce((q, s) => q + (s.pts.length > 3 ? room(thin(s.pts)) : 0), 0); if (size > 1.6 && V > sum * 1.35) return L; const m = L.reduce((q, s) => q + s.density, 0) / L.length; return [{ pts: all, density: V > 1e-6 ? m * Math.min(1, sum / V) : m }];
+  if (L.length < 2 || !massive && size > 1.6) return L;
+  const parts = L.map(s => thin(s.pts)), all = thin(parts.flat());
+  if (all.length < 4) return L;
+  const V = room(all), sum = L.reduce((q, s, i) => q + (s.pts.length > 3 ? room(parts[i]) : 0), 0);
+  if (size > 1.6 && V > sum * 1.35) return L;
+  const m = L.reduce((q, s) => q + s.density, 0) / L.length;
+  return [{ pts: all, density: V > 1e-6 ? m * Math.min(1, sum / V) : m }];
 }
 const shell = (pts, c) => { pts = thin(pts); const a = new Float32Array(pts.length * 3); pts.forEach((p, i) => { a[i * 3] = p.x - c.x; a[i * 3 + 1] = p.y - c.y; a[i * 3 + 2] = p.z - c.z; }); if (a.length < 12) return null; const d = C.convexHull(a), r = d?.shape.intoRaw(); /* a sliver thinner than the solver can hold has no hull */ if (!r) return null; r.free(); return d; };
 
@@ -167,12 +239,12 @@ export class Blade {
   /** The same, a piece at a time, for a whole house: nothing of it shows before all of it is done. */
   *dividing(list, n, d, wait) {
     const S = this.sim, { phys, terrain: T } = S; if (phys.list.length > (S.mobile ? 2200 : 3500)) return 0; if (n.y < 0) { n = n.clone().negate(); d = -d; } const above = [], across = []; for (const b of list) { const s = this.side(b, n, d); if (!s) across.push(b); else if (s > 0) above.push(b); } if (!across.length) return 0;
-    const fixed = list[0].fixed, kind = this.source(across[0]).kind, up = new Soup(kind), low = new Soup(kind), rim = [], sU = [], sL = [], extra = []; let hit = 0; const f0 = Math.min(...list.map(b => b.p.y));
+    const fixed = list[0].fixed, kind = this.source(across[0]).kind, cap = across.length > 1 ? 3072 : capacityFor(across[0].geom), up = new Soup(kind, cap), low = new Soup(kind, cap), rim = [], sU = [], sL = [], extra = []; let hit = 0; const f0 = Math.min(...list.map(b => b.p.y));
     const solids = (b, both) => { for (const c of b.cols) { const den = c.density(), pts = corners(c, b.p, b.q), [a, z] = both ? split(pts, n, d) : [pts, []]; if (a.length > 3) sU.push({ pts: a, density: den }); if (z.length > 3) sL.push({ pts: z, density: den }); } };
     for (const b of across) { const q = this.source(b); if (!b.geom.boundingBox) b.geom.computeBoundingBox(); q.foot = b.p.y + b.geom.boundingBox.min.y; q.head = b.p.y + b.geom.boundingBox.max.y; hit += part(q, n, d, up, low, rim); solids(b, true); if (b.fixed) yield; } if (!hit || !up.n || !low.n) return 0;
     // does the upper part stand on ground of its own? Then it stays where it is, cut or not.
     let rooted = false; const giant = list.length === 1 && list[0].giant, lean = Math.hypot(n.x, n.z); if (fixed && !giant) { if (n.y < STEEP) rooted = true; else { const h = V3(n.x, 0, n.z).normalize(); let f = 1e9, g = -1e9, c = 0, k = 0; const see = (x, y, z) => { const s = x * h.x + z * h.z; c += s; k++; if (y < Math.max(f0, T.height(x, z)) + 0.35) { f = Math.min(f, s); g = Math.max(g, s); } }; for (let i = 0; i < up.n; i += 7) see(up.a[i * up.w], up.a[i * up.w + 1], up.a[i * up.w + 2]); for (const b of above) see(b.p.x, b.p.y, b.p.z); rooted = g > f && c / k > f + (g - f) * 0.05 && c / k < g; } }
-    const took = rooted ? across : across.concat(above); for (const x of list[0].house?.parts || list[0].parts || []) { const s = x.cut ? -1 : this.side(x, n, d); if (!s || s > 0 && !rooted) extra.push(x); } if (!rooted) { const none = new Soup(kind); for (const b of above) { part(this.source(b), n, -1e6, up, none, null); solids(b, false); if (b.fixed) yield; } } for (const x of extra) part(x, n, d, up, low, rim);
+    const took = rooted ? across : across.concat(above); for (const x of list[0].house?.parts || list[0].parts || []) { const s = x.cut ? -1 : this.side(x, n, d); if (!s || s > 0 && !rooted) extra.push(x); } if (!rooted && above.length) { const none = new Soup(kind, 3); for (const b of above) { part(this.source(b), n, -1e6, up, none, null); solids(b, false); if (b.fixed) yield; } } for (const x of extra) part(x, n, d, up, low, rim);
     if (fixed) { yield; if (list.some(b => b.gone || !b.enabled || !b.fixed)) return -1; }
     const src = list[0], hs = src.house, o = { house: hs, of: src.of, hollow: src.hollow, flammable: src.flammable, metal: src.metal, stone: src.stone, burn: Math.max(...took.map(b => b.burn)), tint: src.tint, home: kind === 'clod' ? src.home : undefined }, v = src.v.clone(), made = [this.raise(low, sL, { ...o, fixed, strength: Math.min(...took.map(b => b.strength || 60), 400) }), this.raise(up, sU, { ...o, fixed: rooted, strength: Math.min(...took.map(b => b.strength || 60), 400) })];
     if (kind === 'clod') for (const m of made) m.home = m.m.clone().premultiply(src.home.clone().multiply(src.m.clone().invert())); const heavy = giant && this.peaks.halve(src, made, n, d); const cut = this.keep({ made, took, back: heavy || undefined, p: made[1].p.clone(), root: took.map(b => b.cutBy).find(Boolean)?.root, extra, stays: took.some(b => b.keep || b.wall || b.cutBy?.root.stays), house: hs, of: hs || src.of, split: rooted });
@@ -214,7 +286,7 @@ export class Blade {
     const [up, low] = made, r = Math.max(0.1, (x.R || 0.2)) * 1.05, u = V3().crossVectors(N, Math.abs(N.y) > 0.9 ? V3(1, 0, 0) : UP).normalize(), w = V3().crossVectors(N, u), at = i => { const a = i / 9 * Math.PI * 2; return o.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r).toArray(); }; if (N.y > 0.12) for (let i = 0; i < 9; i++) this.seam.add(at(i), at(i + 1), 0, 1.5); if (up?.body && !up.body.fixed) { up.body.clean = S.clock.t + 6; this.slip(up.body, N, wait); } if (low?.body && !low.body.fixed && low.body.v.lengthSq() < 0.05) low.body.rb.sleep(); if (up?.leafy) S.fx.burst(PT.LEAF, up.p, 4, { r: 1.4, speed: 0.5, life: 7, size: 0.14, hue: (x.t || x).hue }); return 1;
   }
   rock(k, n, d, wait) {
-    const S = this.sim, D = S.destroy; if (!k.alive) return 0; if (n.y < 0) { n = n.clone().negate(); d = -d; } const g = D.rockGeom(k), m = new THREE.Matrix4().compose(V3(k.x, k.y, k.z), k.q, ONE), up = new Soup('rock'), low = new Soup('rock'), rim = []; part({ geom: g, m }, n, d, up, low, rim); g.dispose(); if (up.n < 9 || low.n < 9) return 0;
+    const S = this.sim, D = S.destroy; if (!k.alive) return 0; if (n.y < 0) { n = n.clone().negate(); d = -d; } const g = D.rockGeom(k), m = new THREE.Matrix4().compose(V3(k.x, k.y, k.z), k.q, ONE), cap = capacityFor(g), up = new Soup('rock', cap), low = new Soup('rock', cap), rim = []; part({ geom: g, m }, n, d, up, low, rim); g.dispose(); if (up.n < 9 || low.n < 9) return 0;
     const a = S.veg.rockTypes[k.ty].hull, pts = []; for (let i = 0; i < a.length; i += 3) pts.push(V3(a[i] * k.S.x, a[i + 1] * k.S.y, a[i + 2] * k.S.z).applyQuaternion(k.q).add(_w.set(k.x, k.y, k.z))); const [U, L] = split(pts, n, d), o = { stone: true, tint: k.basalt ? 1.001 + k.seed * 0.99 : k.seed, surf: 'rock', strength: 260 }, gy = S.terrain.height(k.x, k.z); let foot = 0, sx = 0, fx = 1e9, c = 0; const h = V3(n.x, 0, n.z).normalize(); for (const p of U) { const s = p.x * h.x + p.z * h.z; sx += s; c++; if (p.y < S.terrain.height(p.x, p.z) + 0.05) { foot++; fx = Math.min(fx, s); } } void gy; const stand = n.y < STEEP || foot > 1 && sx / c > fx;
     k.alive = false; D.unseat(k); const made = [this.raise(low, [{ pts: L, density: 2200 }], { ...o, fixed: true }), this.raise(up, [{ pts: U, density: 2200 }], { ...o, fixed: stand })]; const cut = this.keep({ made, took: [], p: made[0].p.clone(), back: () => { k.alive = true; D.seat(k); } }); for (const b of made) b.cutBy = cut; this.seam.rim(rim, 0, 1.6); if (!stand) this.slip(made[1], n, wait); D.regrow.push({ rock: k, at: S.clock.t + 400, cut }); return 1;
   }
@@ -229,7 +301,17 @@ export class Blade {
     const land = rays.filter(r => r.p), sky = rays.filter(r => !r.t && r.r.y > 0.03), reach = clamp(Math.max(0, ...land.map(r => r.t)) * 1.15 + 6, sky.length ? 260 : 40, 300), inside = (p, r) => { _v.subVectors(p, o); const t = _v.dot(mid); return t + r * 0.6 > near && t < reach + r && _v.dot(ea) > -r && _v.dot(eb) > -r ? Math.max(0.1, t) : 0; };
     // --- what it meets, nearest first
     const L = [], seen = new Set(), put = (k, x, t) => { if (t && !seen.has(x)) { seen.add(x); L.push({ k, x, t }); } }, c = V3();
-    for (const q of S.phys.list) { if (!q.enabled || q.gone || !q.geom || q.held || q.fixed && q.sliceable === false) continue; const g = q.geom; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere.radius * Math.max(q.scale.x, q.scale.y, q.scale.z); c.copy(g.boundingSphere.center).applyMatrix4(q.m); if (r < 0.1 || Math.abs(c.dot(n) - d) > r) continue; const t = inside(c, r * 0.8); if (!t || this.side(q, n, d)) continue; if (q.fixed && (q.house || q.rests || q.on)) { const all = this.joined(q), root = q.house || all.find(z => seen.has(z)) || q; if (seen.has(root)) continue; for (const z of all) seen.add(z); put('house', q, 0); seen.add(root); L.push({ k: 'house', x: q, t }); } else put('body', q, t); }
+    for (const q of S.phys.list) { if (!q.enabled || q.gone || !q.geom || q.held || q.fixed && q.sliceable === false) continue; const g = q.geom; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere.radius * Math.max(q.scale.x, q.scale.y, q.scale.z); c.copy(g.boundingSphere.center).applyMatrix4(q.m); if (r < 0.1 || Math.abs(c.dot(n) - d) > r) continue; const t = inside(c, r * 0.8); if (!t || this.side(q, n, d)) continue;
+      if (q.fixed && (q.house || q.rests || q.on)) {
+        // A wide stroke intersects many members of the same house. Once it
+        // is queued, scanning all its pieces again cannot add another hit.
+        if (seen.has(q.house || q)) continue;
+        const all = this.joined(q);
+        if (!q.house && all.some(z => seen.has(z))) continue;
+        for (const z of all) seen.add(z);
+        seen.add(q.house || q); L.push({ k: 'house', x: q, t });
+      } else put('body', q, t);
+    }
     for (const x of S.destroy.timber.list) if (Math.abs(x.p.dot(n) - d) < x.L * 0.6 + x.R) put('wood', x, inside(x.p, x.L * 0.35)); for (const t of S.destroy.felled) if (t.alive && !t.gone) { const p = t.body?.p || t.loose?.p; if (p && Math.abs(p.dot(n) - d) < t.H * 0.5) put('wood', t, inside(p, t.H * 0.35)); }
     const far = Math.min(reach, S.mobile ? 190 : 260); S.veg.near(o.x + mid.x * far / 2, o.z + mid.z * far / 2, far / 2 + 25, t => {
       if (!t.alive || t.felled) return; if (t.type === 'rock') { c.set(t.x, t.y, t.z); if (Math.abs(c.dot(n) - d) < t.s * 0.75) put('rock', t, inside(c, t.s * 0.6)); return; }
@@ -291,8 +373,22 @@ export class Blade {
     const inn = (x, z, m = 0) => { const dx = x - a.x, dz = z - a.z, u = dx * cx + dz * cz; if (u < m || u > W - m) return false; const g = Math.min(nu - 1, u / W * nu | 0), f = u / W * nu - g, s = dx * kx + dz * kz; return s > lerp(s0[g], s0[g + 1], f) + m * 0.2 && s < lerp(s1[g], s1[g + 1], f) - m; };
     // the piece: the turf on top as it lies, the cut below, and clean walls where the line ended
     const G = new Soup('clod'), nor = V3(), grid = []; let bed = 0; for (let i = 0; i <= nu; i++) { const row = []; for (let j = 0; j <= nv; j++) { const [x, z] = at(W * i / nu, lerp(s0[i], s1[i], j / nv)), y = T.height(x, z), p = py(x, z), base = E.at(x, z); row.push({ x, z, y: Math.max(y, p + 0.004), p, dug: Math.max(0, -base) }); bed = Math.max(bed, y - p); } grid.push(row); }
-    const v = (g, y, nx, ny, nz, dep) => { const o = G.add(g.x, y, g.z), A = G.a; A[o + 3] = nx; A[o + 4] = ny; A[o + 5] = nz; A[o + 6] = g.x; A[o + 7] = y; A[o + 8] = g.z; A[o + 9] = dep; }, wall = (g, h, nx, nz) => { if (g.y - g.p < 0.01 && h.y - h.p < 0.01) return; v(g, g.y, nx, 0, nz, 0.15); v(h, h.y, nx, 0, nz, 0.15); v(h, h.p, nx, 0, nz, h.y - h.p + 0.15); v(g, g.y, nx, 0, nz, 0.15); v(h, h.p, nx, 0, nz, h.y - h.p + 0.15); v(g, g.p, nx, 0, nz, g.y - g.p + 0.15); }; const flip = cx * kz - cz * kx < 0; const quad = (p, q, r, s, fn) => { for (const g of flip ? [p, r, q, p, s, r] : [p, q, r, p, r, s]) fn(g); };
-    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const p = grid[i][j], q = grid[i + 1][j], r = grid[i + 1][j + 1], s = grid[i][j + 1]; if (Math.max(p.y - p.p, q.y - q.p, r.y - r.p, s.y - s.p) < 0.01) continue; quad(p, s, r, q, g => { T.normal(g.x, g.z, nor); v(g, g.y, nor.x, nor.y, nor.z, g.dug); }); quad(p, q, r, s, g => v(g, g.p, -n.x, -n.y, -n.z, g.y - g.p + 0.2)); }
+    const v = (g, y, nx, ny, nz, dep) => { const o = G.add(g.x, y, g.z), A = G.a; A[o + 3] = nx; A[o + 4] = ny; A[o + 5] = nz; A[o + 6] = g.x; A[o + 7] = y; A[o + 8] = g.z; A[o + 9] = dep; }, wall = (g, h, nx, nz) => { if (g.y - g.p < 0.01 && h.y - h.p < 0.01) return; v(g, g.y, nx, 0, nz, 0.15); v(h, h.y, nx, 0, nz, 0.15); v(h, h.p, nx, 0, nz, h.y - h.p + 0.15); v(g, g.y, nx, 0, nz, 0.15); v(h, h.p, nx, 0, nz, h.y - h.p + 0.15); v(g, g.p, nx, 0, nz, g.y - g.p + 0.15); }; const flip = cx * kz - cz * kx < 0;
+    const quad = (p, q, r, s, fn) => {
+      fn(p); fn(flip ? r : q); fn(flip ? q : r);
+      fn(p); fn(flip ? s : r); fn(flip ? r : s);
+    };
+    const top = g => {
+      // Adjacent triangles share this grid sample and its terrain normal.
+      if (g.nx === undefined) { T.normal(g.x, g.z, nor); g.nx = nor.x; g.ny = nor.y; g.nz = nor.z; }
+      v(g, g.y, g.nx, g.ny, g.nz, g.dug);
+    };
+    const bottom = g => v(g, g.p, -n.x, -n.y, -n.z, g.y - g.p + 0.2);
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const p = grid[i][j], q = grid[i + 1][j], r = grid[i + 1][j + 1], s = grid[i][j + 1];
+      if (Math.max(p.y - p.p, q.y - q.p, r.y - r.p, s.y - s.p) < 0.01) continue;
+      quad(p, s, r, q, top); quad(p, q, r, s, bottom);
+    }
     for (let i = 0; i < nu; i++) flip ? wall(grid[i][nv], grid[i + 1][nv], kx, kz) : wall(grid[i + 1][nv], grid[i][nv], kx, kz); for (let j = 0; j < nv; j++) { flip ? wall(grid[0][j], grid[0][j + 1], -cx, -cz) : wall(grid[0][j + 1], grid[0][j], -cx, -cz); flip ? wall(grid[nu][j + 1], grid[nu][j], cx, cz) : wall(grid[nu][j], grid[nu][j + 1], cx, cz); }
     this.turf(G, grid, nu, nv, W, B, eye);
     const solids = [], mu = Math.max(1, Math.round(W / 6)), mv = Math.max(1, Math.round(B / 8)); for (let i = 0; i < mu; i++) for (let j = 0; j < mv; j++) { const pts = []; let thick = 0; for (let g = 0; g < 3; g++) for (let h = 0; h < 3; h++) { const e = Math.min(1.5, W * 0.2), u = clamp(W * (i + g / 2) / mu, e, W - e), I = clamp(u / W * nu, 0, nu - 1e-3), i0 = I | 0, A = lerp(s0[i0], s0[i0 + 1], I - i0), Z = lerp(s1[i0], s1[i0 + 1], I - i0), s = clamp(lerp(A, Z, (j + h / 2) / mv), A + 0.05, Math.max(A + 0.1, Z - 1.6)), [x, z] = at(u, s), y = T.height(x, z), p = py(x, z) + 0.03; thick = Math.max(thick, y - p); pts.push(V3(x, p, z), V3(x, Math.max(p + 0.05, y - 0.03), z)); } if (thick > 0.25) solids.push({ pts, density: 1500 }); } if (!solids.length) return null; yield;
@@ -322,7 +418,26 @@ export class Blade {
     });
   }
   /** Blades of grass for a piece of ground that is no longer where the grass is sown. */
-  turf(G, grid, nu, nv, W, B, eye) { const S = this.sim, T = S.terrain; if (Math.hypot(grid[nu >> 1][0].x - eye.x, grid[nu >> 1][0].z - eye.z) > 110) return; const many = Math.min(S.mobile ? 3200 : 9000, W * B * 6); for (let k = 0; k < many; k++) { const i = rand() * nu, j = rand() * nv, g = grid[i | 0][j | 0], q = grid[(i | 0) + 1][(j | 0) + 1], f = rand(), x = lerp(g.x, q.x, f) + (rand() - 0.5) * 0.8, z = lerp(g.z, q.z, f) + (rand() - 0.5) * 0.8; if (g.y - g.p < 0.3) continue; const bi = T.biome(x, z); if (bi[3] > 0.5 || T.slope(x, z) < 0.72) continue; const y = T.height(x, z), a = rand() * 6.28, w = 0.016 + rand() * 0.016, h = 0.2 + rand() * 0.28, lx = (rand() - 0.5) * 0.3, lz = (rand() - 0.5) * 0.3; for (const [px, py, pz] of [[x - Math.cos(a) * w, y - 0.02, z - Math.sin(a) * w], [x + Math.cos(a) * w, y - 0.02, z + Math.sin(a) * w], [x + lx, y + h, z + lz], [x + Math.cos(a) * w, y - 0.02, z + Math.sin(a) * w], [x - Math.cos(a) * w, y - 0.02, z - Math.sin(a) * w], [x + lx, y + h, z + lz]]) { const o = G.add(px, py, pz), A = G.a; A[o + 3] = 0.1; A[o + 4] = 0.98; A[o + 5] = 0.1; A[o + 6] = x; A[o + 7] = y; A[o + 8] = z; A[o + 9] = 0; } } }
+  turf(G, grid, nu, nv, W, B, eye) {
+    const S = this.sim, T = S.terrain;
+    if (Math.hypot(grid[nu >> 1][0].x - eye.x, grid[nu >> 1][0].z - eye.z) > 110) return;
+    const many = Math.min(S.mobile ? 3200 : 9000, W * B * 6);
+    const put = (px, py, pz, x, y, z) => {
+      const o = G.add(px, py, pz), A = G.a;
+      A[o + 3] = 0.1; A[o + 4] = 0.98; A[o + 5] = 0.1;
+      A[o + 6] = x; A[o + 7] = y; A[o + 8] = z; A[o + 9] = 0;
+    };
+    for (let k = 0; k < many; k++) {
+      const i = rand() * nu, j = rand() * nv, g = grid[i | 0][j | 0], q = grid[(i | 0) + 1][(j | 0) + 1], f = rand(), x = lerp(g.x, q.x, f) + (rand() - 0.5) * 0.8, z = lerp(g.z, q.z, f) + (rand() - 0.5) * 0.8;
+      if (g.y - g.p < 0.3) continue;
+      const bi = T.biome(x, z); if (bi[3] > 0.5 || T.slope(x, z) < 0.72) continue;
+      const y = T.height(x, z), a = rand() * 6.28, w = 0.016 + rand() * 0.016, h = 0.2 + rand() * 0.28, lx = (rand() - 0.5) * 0.3, lz = (rand() - 0.5) * 0.3;
+      // Both sides use the same three corners, with opposite winding.
+      const dx = Math.cos(a) * w, dz = Math.sin(a) * w;
+      put(x - dx, y - 0.02, z - dz, x, y, z); put(x + dx, y - 0.02, z + dz, x, y, z); put(x + lx, y + h, z + lz, x, y, z);
+      put(x + dx, y - 0.02, z + dz, x, y, z); put(x - dx, y - 0.02, z - dz, x, y, z); put(x + lx, y + h, z + lz, x, y, z);
+    }
+  }
   /** A tree that stands on the piece goes where the piece goes, until it is thrown off. */
   ride(t, H) { const D = this.sim.destroy, save = t.m.clone(); D.unseat(t); t.felled = true; this.sim.veg.fallen.add(t); return { t, save, m: H.clone().multiply(t.m), on: true }; }
   stand(r) { const t = r.t, D = this.sim.destroy; if (t.body && !t.body.gone) this.sim.phys.remove(t.body); r.on = false; t.body = null; t.felled = false; t.gone = false; t.alive = true; t.m.copy(r.save); D.felled.delete(t); if (!t.col) D.stand(t); }

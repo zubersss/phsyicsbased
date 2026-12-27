@@ -21,7 +21,27 @@ export class Timber {
     return (sp.axis = { top, rings: out });
   }
   /** The solid part of a trunk, in the tree's own metres. */
-  core(t) { const A = this.axis(this.sim.veg.species[t.sp]), s = t.s, pos = [], S = 8, ring = (k, j) => { const r = A.rings[k], a = j / S * TAU; return [(r.x + Math.cos(a) * r.r) * s, (k ? r.y : -0.15) * s, (r.z + Math.sin(a) * r.r) * s]; }; for (let k = 0; k < 7; k++) for (let j = 0; j < S; j++) { const a = ring(k, j), b = ring(k, j + 1), c = ring(k + 1, j), d = ring(k + 1, j + 1); pos.push(...a, ...c, ...b, ...b, ...c, ...d); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g; }
+  core(t) {
+    const A = this.axis(this.sim.veg.species[t.sp]);
+    // Trees of this species share the same rings. Store an unscaled
+    // triangle list in doubles and round only after applying this tree's
+    // scale. Each cut still owns its own mutable position buffer.
+    if (!A.trunk) {
+      const pos = [], S = 8;
+      const ring = (k, j) => {
+        const r = A.rings[k], a = j / S * TAU;
+        return [r.x + Math.cos(a) * r.r, k ? r.y : -0.15, r.z + Math.sin(a) * r.r];
+      };
+      for (let k = 0; k < 7; k++) for (let j = 0; j < S; j++) {
+        const a = ring(k, j), b = ring(k, j + 1), c = ring(k + 1, j), d = ring(k + 1, j + 1);
+        pos.push(...a, ...c, ...b, ...b, ...c, ...d);
+      }
+      A.trunk = Float64Array.from(pos);
+    }
+    const src = A.trunk, attr = new THREE.Float32BufferAttribute(src.length, 3);
+    for (let i = 0; i < src.length; i++) attr.array[i] = src[i] * t.s;
+    return new THREE.BufferGeometry().setAttribute('position', attr);
+  }
 
   // --- pieces
   /** Describe anything wooden (standing tree, felled tree, piece) as a piece that can be split. */
