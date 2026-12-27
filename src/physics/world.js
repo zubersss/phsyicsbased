@@ -41,11 +41,11 @@ export const drifting = (g, cap) => { const b = new THREE.InstancedInterleavedBu
 /** Instanced drawing for one prop shape. What it holds is copied, piece by piece, into the picture and into each shadow
  *  map only if it would show there: a village has thousands of parts and most are behind you or too far off to matter. */
 export class PropBatch {
-  constructor(R, geom, surf, cap, { shadow = true, main = true } = {}) {
+  constructor(R, geom, surf, cap, { shadow = true, main = true, cascades = [0, 1, 2], shades = null, crown = false } = {}) { // shades: what throws the shadow in each map, where that is not the thing itself; crown: its shadow is left to the two wider maps, as it is for standing trees
     this.R = R; this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.data = new Float32Array(cap * 16); this.geom = geom; this.max = 0; this.n = 0; this.now = false;
     geom.boundingSphere || geom.computeBoundingSphere(); this.mid = geom.boundingSphere.center; this.rad = geom.boundingSphere.radius;
-    const lot = opts => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
-    this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.mv = drifting(this.view.g, cap); } this.hot = 0; this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view?.g; R.casters.add(this);
+    const lot = (opts, geom = this.geom) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
+    this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.mv = drifting(this.view.g, cap); } this.hot = 0; this.crown = crown; this.ball = null; this.sh = shadow ? [0, 1, 2].map(c => (cascades.includes(c) ? lot({ main: false, cascades: [c] }, shades?.[c] || geom) : null)) : []; this.g = this.view?.g; R.casters.add(this);
     this.mesh = { remove: () => { for (const l of [this.view, ...this.sh].filter(Boolean)) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
   drop() { this.mesh.remove(); this.g?.dispose(); }
@@ -55,15 +55,15 @@ export class PropBatch {
   hide(s) { this.data.fill(0, s * 16, s * 16 + 12); }
   /** Immediate mode: begin(), then push() each instance every frame. */
   begin() { this.n = 0; this.now = true; }
-  push(m, t0, t1, t2, t3, was = null) { if (this.n >= this.cap) return; const s = this.n++, o = s * 16; this.set(s, m, t0, t1, t2, t3); if (was) this.was.set(was, o); else for (let i = o; i < o + 12; i++) this.was[i] = this.data[i]; }
+  push(m, t0, t1, t2, t3, was = null, c = null, r = 0) { if (this.n >= this.cap) return; const s = this.n++, o = s * 16; this.set(s, m, t0, t1, t2, t3); if (c) { const B = this.ball ||= new Float32Array(this.cap * 4); B[s * 4] = c.x; B[s * 4 + 1] = c.y; B[s * 4 + 2] = c.z; B[s * 4 + 3] = r; } else if (this.ball) this.ball[s * 4 + 3] = 0; if (was) this.was.set(was, o); else for (let i = o; i < o + 12; i++) this.was[i] = this.data[i]; }
   end() { }
   see(R) { if (this.view) this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
   sort(l, R, shade) {
-    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid, D = shade ? null : this.mv.array, old = this.was; let n = 0, hot = 0;
+    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid, D = shade ? null : this.mv.array, old = this.was, Q = this.now ? this.ball : null; let n = 0, hot = 0;
     for (let o = 0; o < e; o += 16) {
       const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
-      const r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (!(shade ? R.casts(x, y, z, r) : R.sees(x, y, z, r))) continue;
+      let r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (Q) { const j = o / 4; if (Q[j + 3]) { x = Q[j]; y = Q[j + 1]; z = Q[j + 2]; r = Q[j + 3]; } } if (!(shade ? R.casts(x, y, z, r, this.crown) : R.sees(x, y, z, r))) continue; // a part of a thing is where that part is, not where the whole would be
       for (let i = 0; i < 16; i++) b[n + i] = a[o + i]; n += 16; if (D && drift(D, n / 2 - 8, a, o, old, o)) hot = n / 2;
     }
     if (D) { const k = Math.max(hot, this.hot); if (k) { this.mv.clearUpdateRanges(); this.mv.addUpdateRange(0, k); this.mv.needsUpdate = true; } this.hot = hot; if (!this.now) old.set(e < a.length ? a.subarray(0, e) : a); }
