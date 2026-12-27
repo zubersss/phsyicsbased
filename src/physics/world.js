@@ -6,10 +6,13 @@ import { V3, clamp, rand } from '../core/util.js';
 import { N, EDGE, TILE, SPAN } from '../world/terrain.js';
 import { ST, LINE } from '../world/stage.js';
 import { Tape } from './tape.js';
+import { fall, horns, light, resume, rod } from './light.js';
 
 export { RAPIER };
 const _a = V3(), _b = V3(), _w = V3(), _acc = V3(), _f = V3(), _q = new THREE.Quaternion(), ONE = V3(1, 1, 1);
 export const HZ = 15;
+/** Longer than this, a piece never goes into the solver: it would have to be tried against every scrap of ground under it. */
+const BULK = 10;
 
 /** The hull of a thing with no more corners than a hand could feel: the furthest point each of 26 ways. */
 const WAYS = []; for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) if (x || y || z) WAYS.push([x, y, z]);
@@ -43,6 +46,7 @@ export class PropBatch {
     this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.mv = drifting(this.view.g, cap); } this.hot = 0; this.sh = shadow ? [0, 1, 2].map(c => lot({ main: false, cascades: [c] })) : []; this.g = this.view?.g; R.casters.add(this);
     this.mesh = { remove: () => { for (const l of [this.view, ...this.sh].filter(Boolean)) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
+  drop() { this.mesh.remove(); this.g?.dispose(); }
   slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); return s; }
   release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.free.push(s); }
   set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.data, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; }
@@ -79,21 +83,39 @@ export class Body {
   }
   read() { const t = this.rb.translation(); if (this.lost(t)) return; const r = this.rb.rotation(), v = this.rb.linvel(), k = this.ok ||= [0, 0, 0]; k[0] = t.x; k[1] = t.y; k[2] = t.z; this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
   draw() { this.m.compose(this.p, this.q, this.scale); if (this.G) this.m.premultiply(this.G); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
-  setVel(v) { if (this.gone || !(v.lengthSq() < 1e9)) return; this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  impulse(v) { if (this.gone || !(v.lengthSq() < 1e18)) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  spin(k) { if (this.gone) return; this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
+  setVel(v) { if (this.gone || !(v.lengthSq() < 1e9)) return; if (this.lite) { this.v.copy(v); this.lite.slide = null; this.lite.rest = 0; return; } this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  impulse(v) { if (this.gone || !(v.lengthSq() < 1e18)) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } if (this.lite) { this.v.addScaledVector(v, 1 / this.mass); if (v.length() > this.mass * 0.6) this.lite.slide = null; this.lite.rest = 0; return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  spin(k) { if (this.gone) return; if (this.lite) { this.lite.w.set((rand() - 0.5) * k, (rand() - 0.5) * k, (rand() - 0.5) * k); return; } this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
   teleport(p, q, v) { if (this.gone) return; this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
-  release() { if (!this.fixed || this.gone) return; this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
-  refix() { if (this.gone) return; this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
+  release() { if (!this.fixed || this.gone) return; if (this.dozing) return this.rouse(); this.fixed = false; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.ph.log(() => this.refix()); this.loose = this.ph.clock.t; this.onRelease?.(this); }
+  refix() { if (this.gone) return; if (this.lite) this.weigh(); this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.rb.setTranslation(this.anchor.p, false); this.rb.setRotation(this.anchor.q, false); this.fixed = true; this.loose = 0; this.read(); this.draw(); }
   /** The solver stops dead if something that was hinged this very moment is taken out of the world with the hinge still on it, so the hinge goes first. */
-  setEnabled(v) { if (this.gone) return; if (!v) this.unhinge?.(); this.enabled = v; this.rb.setEnabled(v); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  setEnabled(v, quiet) { if (this.gone) return; if (!v) { this.unhinge?.(); if (this.enabled && !quiet) this.ph.stir(this); } this.enabled = v; this.rb.setEnabled(v && !this.lite); if (this.lite) v ? this.ph.lites.add(this) : this.ph.lites.delete(this); this.ph.shelve(this, !v); if (!v) this.batch ? this.batch.hide(this.slot) : this.sync?.(this, true); else this.draw(); }
+  /** Fixed for good, as walls and stumps are, and not just lying where it came to rest. */
+  get nailed() { return this.fixed && !this.dozing; }
+  /** Pieces of what was cut or felled may do without the solver; everything else is its business. */
+  get plain() { return !!(this.cutBy || this.wood || this.tree || this.stone || this.kind === 'block') && !this.giant && (this.kind !== 'hill' || this.freed) && !this.gone; }
+  /** Out of the solver: from now on it falls as a light body (light.js). `path` is the cut it goes down first. */
+  lighten(path = null) {
+    if (this.lite || !this.plain || this.held || !this.enabled || this.nailed || !path && this.think && !this.freed) return null; if (this.dozing) this.rouse(); this.unhinge?.(); const t = this.tree, x = this.wood, g = this.geom || this.batch?.geom; if (!this.horn) { if (!t && !x && !g) return null; this.horn = x ? this.ph.rods(x) : t ? rod(this.L * 0.48, this.R, t.kind === 'snag' ? null : [0, this.L * 0.26, 0, Math.min(2.2, t.H * 0.17)]) : horns(g, this.scale); }
+    const w = this.rb.angvel(), l = this.lite = light({ p: this.p, q: this.q, v: this.v, w: V3(w.x, w.y, w.z).multiplyScalar(1 / this.ts), air: Math.min(0.4, 0.6 * this.area * this.drag / this.mass), float: this.float * this.vol * 1000 / this.mass }, this.horn, path || this.path); if (!path) { l.bed = null; if (l.path) resume(l); } this.path = l.path; this.rb.setEnabled(false); this.ph.lites.add(this); return l;
+  }
+  /** Back into the solver, just as it is now. */
+  weigh() { const l = this.lite; if (!l) return; this.lite = null; this.ph.lites.delete(this); this.rb.setTranslation(this.p, false); this.rb.setRotation(this.q, false); this.rb.setEnabled(this.enabled); if (!this.enabled) return; this.rb.setLinvel({ x: this.v.x * this.ts, y: this.v.y * this.ts, z: this.v.z * this.ts }, true); this.rb.setAngvel({ x: l.w.x * this.ts, y: l.w.y * this.ts, z: l.w.z * this.ts }, true); this.slow = this.lay = 0; }
+  /** At rest for good: as firm as the ground it lies on, and as cheap, until something touches it. */
+  doze() {
+    if (this.fixed || this.gone || !this.enabled || this.held || !this.plain || this.burning) return; this.think = null; const l = this.lite; if (l) { this.lite = null; this.ph.lites.delete(this); this.rb.setTranslation(this.p, false); this.rb.setRotation(this.q, false); this.rb.setEnabled(true); } this.rb.setBodyType(RAPIER.RigidBodyType.Fixed, false); this.v.set(0, 0, 0); this.ts = 1; this.fixed = this.dozing = true; this.stiff = this.strength; this.strength = 3; this.shake = 0; this.nap = ++this.ph.seq; this.anchor = { p: this.p.clone(), q: this.q.clone() };
+    this.ph.log(() => this.up());
+  }
+  up() { if (!this.dozing || this.gone) return; this.fixed = this.dozing = false; this.strength = this.stiff; this.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.slow = this.lay = 0; if (this.jam) this.jam.fill(0); }
+  rouse() { const a = this.anchor; this.up(); this.ph.stir(this); this.ph.log(() => { if (this.gone) return; this.anchor = a; this.refix(); this.dozing = true; this.stiff = this.strength; this.strength = 3; }); }
   heat(a) { if (!this.flammable || this.burning || this.burn > 0.5) return; this.warm = (this.warm || 0) + a; if (this.warm > 0.6 && !this.inWater) this.burning = true; }
 }
 
 export class Physics {
   async init(terrain, clock, fields) {
-    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.shelf = []; this.events = []; this.byCol = new Map(); this.rew = false; this.acc = 0; this.hAcc = 0;
+    await RAPIER.init(); this.clock = clock; this.fields = fields; this.T = terrain; this.list = []; this.shelf = []; this.events = []; this.byCol = new Map(); this.lites = new Set(); this.stirs = []; this.seq = 0; this.awake = 0; this.quota = 14; this.rew = false; this.acc = 0; this.hAcc = 0;
     const w = this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.timestep = 1 / 60; this.eq = new RAPIER.EventQueue(true);
     this.grounds = new Map(); this.shapes = new Map(); this.land = new Set(); this.want = [];
     return this;
@@ -107,41 +129,67 @@ export class Physics {
   lay(n) { while (n-- > 0 && this.want.length) { const [, x, z] = this.want.pop(); if (this.grounds.has(z * LINE + x)) continue; this.tile(x, z, 16); this.fresh = true; } }
   under(x, z) { return this.grounds.has(((z + EDGE) / TILE | 0) * LINE + ((x + EDGE) / TILE | 0)); }
   /** Loose things where no ground is laid wait as they are until the wearer comes back. */
-  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.unhinge?.(); b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
+  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held || b.lite) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.unhinge?.(); b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
   /** One 25 m square of ground, as fine as it needs to be. A change too small to feel is not worth rebuilding it for, and
    *  only what the ground moved under is woken: rubble that is shaken awake all the time never settles. */
   tile(tx, tz, n) {
     const T = this.T, k = tz * LINE + tx, S = TILE, x0 = -EDGE + tx * S, z0 = -EDGE + tz * S, m = n + 1, h = new Float32Array(m * m), old = this.grounds.get(k); if (n === 16) for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.h[(tz * 16 + z) * N + tx * 16 + x]; else for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) h[x * m + z] = T.sampleRaw(x0 + x * S / n, z0 + z * S / n);
     const was = this.shapes.get(k), dh = old && new Float32Array(m * m); if (old) { let most = 0; const s = was.n / n, w = was.n + 1; for (let x = 0; x < m; x++) for (let z = 0; z < m; z++) { const gx = x * s, gz = z * s, ix = Math.min(was.n - 1, gx | 0), iz = Math.min(was.n - 1, gz | 0), fx = gx - ix, fz = gz - iz, a = was.h, i = ix * w + iz, d = Math.abs(h[x * m + z] - ((a[i] * (1 - fz) + a[i + 1] * fz) * (1 - fx) + (a[i + w] * (1 - fz) + a[i + w + 1] * fz) * fx)); dh[x * m + z] = d; if (d > most) most = d; } if (most < 0.05) return; }
     this.shapes.set(k, { n, h }); const c = this.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, h, { x: S, y: 1, z: S }).setTranslation(x0 + S / 2, 0, z0 + S / 2).setFriction(0.95).setCollisionGroups(STILL)); this.grounds.set(k, c); this.land.add(c.handle);
-    if (old) { this.land.delete(old.handle); this.world.removeCollider(old, false); const g = v => clamp(Math.round(v / S * n), 0, n); for (const o of this.list) { if (o.fixed || !o.enabled || !o.rb.isSleeping()) continue; const r = clamp((o.L || o.area) * 0.5, 0.6, 5), x = o.p.x - x0, z = o.p.z - z0; if (x < -r || z < -r || x > S + r || z > S + r) continue; let d = 0; for (let i = g(x - r); i <= g(x + r); i++) for (let j = g(z - r); j <= g(z + r); j++) d = Math.max(d, dh[i * m + j]); if (d > 0.07) { o.lay = 0; o.rb.wakeUp(); } } }
+    if (old) { this.land.delete(old.handle); this.world.removeCollider(old, false); const g = v => clamp(Math.round(v / S * n), 0, n); for (const o of this.list) { if (!o.enabled || o.lite || (o.fixed ? !o.dozing : !o.rb.isSleeping())) continue; const r = clamp((o.L || o.area) * 0.5, 0.6, 5), x = o.p.x - x0, z = o.p.z - z0; if (x < -r || z < -r || x > S + r || z > S + r) continue; let d = 0; for (let i = g(x - r); i <= g(x + r); i++) for (let j = g(z - r); j <= g(z + r); j++) d = Math.max(d, dh[i * m + j]); if (d > 0.07) { if (o.dozing) { o.rouse(); continue; } o.lay = 0; o.rb.wakeUp(); } } }
   }
   add(desc, cols, o = {}) {
     const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;
   }
-  remove(b) { if (b.gone) return; b.gone = true; for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
+  remove(b) { if (b.gone) return; if (b.enabled) this.stir(b); b.gone = true; this.lites.delete(b); for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
   /** Broken things leave the simulation but are kept, so any amount of rewinding can bring them back. */
   shelve(b, off) { const A = off ? this.list : this.shelf, B = off ? this.shelf : this.list, i = A.indexOf(b); if (i >= 0) A.splice(i, 1); if (!B.includes(b)) B.push(b); b.shelved = this.clock.t; if (this.shelf.length > 900) this.forget(x => !x.wall && !x.keep); }
   /** Let go of the oldest broken thing that fits, and of the history that needed it. */
   forget(ok) { const old = this.shelf.find(ok); if (!old) return false; this.events = this.events.filter(e => e.t > old.shelved); this.remove(old); return true; }
   /** Something irreversible happened: remember how to take it back. */
   log(undo) { if (this.clock.rate > 0) this.events.push({ t: this.clock.t, undo }); if (this.events.length > 8000) this.events.splice(0, 1000); }
-  near(p, r, fn) { for (const b of [...this.list]) if (b.enabled && b.p.distanceToSquared(p) < r * r) fn(b, b.p.distanceTo(p)); }
+  near(p, r, fn) { const L = this.list, x = p.x, y = p.y, z = p.z, q = r * r; let hit = null; for (let i = 0; i < L.length; i++) { const b = L[i], o = b.p, dx = o.x - x; if (dx > r || dx < -r || !b.enabled) continue; const dy = o.y - y, dz = o.z - z; if (dx * dx + dy * dy + dz * dz < q) (hit ||= []).push(b); } if (hit) for (const b of hit) if (b.enabled) fn(b, b.p.distanceTo(p)); }
   ray(o, d, max, filter) {
     const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, undefined, filter); if (!hit) return null;
     return { t: hit.timeOfImpact, body: this.byCol.get(hit.collider.handle), col: hit.collider, n: V3(hit.normal.x, hit.normal.y, hit.normal.z), p: V3().copy(o).addScaledVector(d, hit.timeOfImpact) };
   }
   blast(p, r, k, up = 0.4) { this.near(p, r, (b, d) => { _a.copy(b.p).sub(p); const l = Math.max(0.4, _a.length()), f = (1 - d / r); _a.multiplyScalar(1 / l); _a.y += up; b.impulse(_a.multiplyScalar(k * f * Math.min(b.mass, 260))); if (!b.fixed && b.mass < 200) b.rb.applyTorqueImpulse({ x: (rand() - 0.5) * k * f * b.mass * 0.2, y: (rand() - 0.5) * k * f * b.mass * 0.2, z: (rand() - 0.5) * k * f * b.mass * 0.2 }, true); }); }
 
+  /** Something that others may lie on is no longer there. */
+  stir(b) { if (this.clock.rate > 0 && this.stirs.length < 500) this.stirs.push(b.p.x, b.p.y, b.p.z, clamp((b.L || b.area) * 0.5, 0.4, 8), ++this.seq); }
+  /** What lay on it may move again; what has only lain down since then knew. */
+  rouse() { const S = this.stirs, n = Math.min(S.length, 120), T = S.splice(0, n); for (const b of this.list) { if (!b.dozing || !b.enabled) continue; const r = clamp((b.L || b.area) * 0.5, 0.4, 8), { x, y, z } = b.p; for (let i = 0; i < n; i += 5) { if (b.nap > T[i + 4]) continue; const R = (r + T[i + 3]) * 0.75, dx = x - T[i], dz = z - T[i + 2]; if (y > T[i + 1] + 0.05 && y < T[i + 1] + R + 1 && dx * dx + dz * dz < R * R) { b.rouse(); break; } } } }
+  /** Is there room in the solver for one more, there? A big thing is let in before a small one. */
+  spare(p, L = 1, F = null) { const d = F ? p.distanceTo(F) : 0; if (L > BULK || this.awake >= this.quota * (L > 3.5 && d < 45 ? 1.4 : 1) || d > 70 + L * 6) return false; this.awake++; return true; }
+  /** The solver carries only so many at a time, the nearest and the largest; the rest fall by themselves. How many, it learns from what they cost here. */
+  ration(sim) {
+    const on = this.on ||= []; on.length = 0; for (const b of this.list) if (b.enabled && !b.fixed && !b.lite && !b.rb.isSleeping() && !(b.L > BULK && b.plain && b.lighten())) on.push(b); this.awake = on.length; const m = sim.mobile, most = m ? 20 : 60, load = this.load || 0; if ((this.qt = (this.qt || 0) + 1) % 12 === 0) this.quota = clamp(this.quota + (load > (m ? 3 : 7) ? -2 : load < (m ? 1.9 : 4.5) ? 1 : 0), m ? 8 : 24, most);
+    const F = sim.focus, far = b => b.L > BULK ? 1e6 : b.p.distanceTo(F) / (1 + Math.min(8, b.L || 1) * 0.25); let over = on.length - this.quota * 1.25; if (over > 0) { const L = on.filter(b => b.plain && !b.held && !b.think && !b.burning).map(b => [far(b), b]).sort((a, b) => b[0] - a[0]); for (const [, b] of L) { if (over-- <= 0) break; if (b.lighten()) { const i = on.indexOf(b); if (i >= 0) on.splice(i, 1); this.awake--; } } }
+    else if (this.lites.size && this.awake < this.quota * 0.7) { let best = null, d = 12; for (const b of this.lites) if (!b.lite.slide) { const q = far(b); if (q < d) { d = q; best = b; } } if (best) { best.weigh(); this.awake++; } } // what comes down beside you may knock against things again
+  }
+  /** A light body feels the ground and the cut it came off. What else is right below it, half a house or a rock, one ray finds a few times a second, and that face holds it up. */
+  beneath(b, l) {
+    const p = b.p, R = this.drop ||= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }); R.origin.x = p.x; R.origin.y = p.y; R.origin.z = p.z; const h = this.world.castRayAndGetNormal(R, l.B + 1 + Math.max(0, -b.v.y) * 0.4, true, undefined, undefined, undefined, undefined, c => !this.land.has(c.handle)); if (h && h.timeOfImpact < 1e-3) return;
+    const o = h && h.normal.y > 0.2 ? this.byCol.get(h.collider.handle) : null; if (!o || !o.fixed) { if (l.bed?.mu) l.bed = null; return; } const n = V3(h.normal.x, h.normal.y, h.normal.z); l.bed = { x: p.x, z: p.z, r: clamp((o.L || o.area * 2) * 0.5, 0.6, 9), n, d: n.x * p.x + n.y * (p.y - h.timeOfImpact) + n.z * p.z, mu: 0.6 };
+  }
+  /** Everything that falls without the solver, one picture on. */
+  drift(dt, sim) {
+    const T = this.T, F = this.fields, f = sim.focus, n = Math.min(12, Math.ceil(dt * 30 - 0.01)), h = dt / Math.max(1, n); for (const b of this.lites) {
+      const l = b.lite; if (!l || b.gone || !b.enabled) { this.lites.delete(b); continue; } if (b.held) { b.weigh(); continue; } l.near = b.p.distanceToSquared(f) < 3600; const wet = b.inWater; if (!l.slide && (!l.bed || l.bed.mu) && (l.probe = (l.probe ?? 0.04) - dt) < 0) { l.probe = 0.15 + rand() * 0.1; this.beneath(b, l); } for (let i = 0; i < n; i++) fall(l, h, F, T); b.ts = l.ts; const p = b.p; p.x = clamp(p.x, 3 - EDGE, EDGE - 3); p.z = clamp(p.z, 3 - EDGE, EDGE - 3); if (p.y > 2500) p.y = 2500; const wl = T.waterLevel(p.x, p.z); b.inWater = wl > -50 && p.y < wl + 0.2; if (b.inWater && !wet && b.v.y < -1.5) sim.splash(p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); if (b.burning) this.burn(b, dt, sim);
+      if (l.thud > 1.3) { const s = l.thud; if (b.cool <= this.clock.t) { b.cool = this.clock.t + 0.12; sim.thud(b, s); if (b.hp < Infinity && s > b.hp) { sim.breakBody(b); if (b.gone || !b.enabled) continue; } } } l.thud = 0; b.think?.(b, dt); if (!b.lite) continue; b.draw(); if (l.rest > 0.4) b.inWater ? (l.rest = 0.4) : b.doze();
+    }
+  }
+
   step(dt, sim, max = 3) {
+    if (this.stirs.length) this.rouse(); this.ration(sim); if (this.lites.size) this.drift(dt, sim);
     if (this.want.length) this.lay(sim.mobile ? 6 : 12); if (this.fresh || (this.look = (this.look || 0) + 1) % 40 === 0) this.rest();
     // With a whole village in the air two small steps a frame cost more than a phone has. One wider step does, and in that much dust nobody can tell.
     // The same goes for a valley where everything lies still.
     this.wide = dt > 1 / 45 && dt < 0.06 && (!this.lively || this.load > (this.wide ? 6 : 10)); const H = this.H = this.wide ? 1 / 30 : 1 / 60, t0 = performance.now(); if (this.wide) max = Math.ceil(max / 2); this.rush = clamp((this.load || 0) / 7, 1, 3); this.world.timestep = H; this.world.numSolverIterations = this.wide && this.load > 5 ? 2 : 4; this.acc = Math.min(this.acc + dt, H * max); let n = 0;
-    while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; for (const b of this.list) if (b.enabled && !b.fixed && !b.rb.isSleeping()) b.lost(b.rb.translation()); this.forces(H, sim); this.giants?.(H); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
+    while (this.acc >= H - 1e-6 && n++ < max) { this.acc -= H; for (const b of this.on) if (b.enabled && !b.fixed && !b.lite && !b.gone) b.lost(b.rb.translation()); this.forces(H, sim); this.giants?.(H); this.world.step(this.eq); this.eq.drainContactForceEvents(e => this.impact(e, sim)); }
     if (n) this.load = (this.load || 0) * 0.9 + (performance.now() - t0) * (this.wide ? 2 : 1) * 0.1;
-    this.lively = 0; for (const b of this.list) { if (!b.enabled || b.fixed) continue; if (!b.rb.isSleeping() || b.dirty) { const was = b.inWater; b.read(); if (b.held || b.v.lengthSq() > 1) this.lively++; this.keepIn(b); if (b.gone) continue; b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); } }
-    this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { if (!b.giant) b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
+    this.lively = 0; const tidy = (this.look % 10) === 0; for (const b of this.list) { if (!b.enabled || b.fixed || b.lite) continue; if (tidy && b.plain && !b.held && !b.think && !b.inWater && !b.unhinge && b.rb.isSleeping()) { b.doze(); continue; } if (!b.rb.isSleeping() || b.dirty) { const was = b.inWater; b.read(); if (b.held || b.v.lengthSq() > 1) this.lively++; this.keepIn(b); if (b.gone) continue; b.draw(); b.dirty = false; if (b.inWater && !was && b.v.y < -1.5) sim.splash(b.p, Math.min(2, b.area + 0.4), Math.min(3, -b.v.y * 0.3)); } }
+    this.hAcc += dt; if (this.hAcc > 1 / HZ) { this.hAcc = 0; const t = this.clock.t, v = this._v ||= new Array(8); for (const b of this.list) { if (b.fixed) { if (!b.giant && !b.dozing && b.kind !== 'hill') b.h.clear(); continue; } if (b.held === 2) continue; v[0] = b.p.x; v[1] = b.p.y; v[2] = b.p.z; v[3] = b.q.x; v[4] = b.q.y; v[5] = b.q.z; v[6] = b.q.w; v[7] = b.burn; b.h.push(t, v); } }
   }
   /** A thin thing jammed between two heavy ones can be spun up without limit, and one bad number stops the whole solver. */
   sane(b, v) {
@@ -168,10 +216,10 @@ export class Physics {
   forces(H, sim) {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
-      if (!b.enabled) continue; if (b.inWater && !b.fixed && b.afloat !== undefined && (b.calmT -= H) < 0) { b.calmT = 0.5; if (Math.abs(T.waterLevel(b.p.x, b.p.z) - b.afloat) > 0.05) { b.afloat = undefined; b.rb.wakeUp(); } }
+      if (!b.enabled || b.lite) continue; if (b.inWater && !b.fixed && b.afloat !== undefined && (b.calmT -= H) < 0) { b.calmT = 0.5; if (Math.abs(T.waterLevel(b.p.x, b.p.z) - b.afloat) > 0.05) { b.afloat = undefined; b.rb.wakeUp(); } }
       if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
       if (b.giant && !b.fixed) continue; const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
-      const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.fixed) { const a = b.pull ? b.pull(_acc, g, wind) : wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
+      const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.dozing && g < 0.72) { b.rouse(); continue; } if (b.fixed) { const a = b.pull && !b.dozing ? b.pull(_acc, g, wind) : wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2); if (calm && (b.rb.isSleeping() || !b.held && !b.think && !b.inWater && ts > 0.95 && this.settle(b, H))) { if (b.burning) this.burn(b, H, sim); continue; }
       const lv = b.rb.linvel(); this.sane(b, lv); b.v.set(lv.x, lv.y, lv.z).multiplyScalar(1 / ts); const mass = b.mass; b.rb.setGravityScale((b.held ? 0 : g) * ts * ts, false); _f.copy(_acc).multiplyScalar(mass * ts * ts);
       _a.copy(_w).sub(b.v); const rel = _a.length(); let k = 0.6 * b.area * b.drag * rel; k = Math.min(k, 150 * mass / Math.max(rel, 1)); _f.addScaledVector(_a, k * (ts < 0.1 ? ts : ts * ts));
@@ -188,20 +236,20 @@ export class Physics {
   burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync || b.wood) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
   impact(e, sim) {
     const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); if (!a !== !b && f > 900) { const t = sim.destroy.byCol.get(a ? e.collider2() : e.collider1()); if (t) sim.destroy.woods.hit(t, a || b, f * this.H); } for (const [x, y] of [[a, b], [b, a]]) {
-      if (!x) continue; const j = f * this.H; if (x.fixed) { if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
+      if (!x) continue; const j = f * this.H; if (x.fixed) { if (x.dozing) { if (y && y.v.lengthSq() > 2.5 && j / x.mass > 0.7) x.rouse(); } else if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
       const sp = j / x.mass; if (sp > 1.3) { x.cool = this.clock.t + 0.12; sim.thud(x, sp); if (x.hp < Infinity && sp > x.hp) sim.breakBody(x); }
     }
   }
 
   // ---- time -------------------------------------------------------------------------------------
-  startRewind() { if (this.rew) return; this.rew = true; for (const b of this.list) if (!b.fixed && b.enabled) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); this.hAcc = 0; }
+  startRewind() { if (this.rew) return; this.rew = true; this.stirs.length = 0; for (const b of this.list) if (!b.fixed && b.enabled && !b.lite) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); this.hAcc = 0; }
   /** Play history backwards. The clock has already moved; everything goes to where it was then. */
   rewind(dt) {
     const t = this.clock.t; while (this.events.length && this.events[this.events.length - 1].t > t) this.events.pop().undo();
-    for (const b of this.list) { if (b.fixed || !b.enabled) continue; if (b.rb.bodyType() === RAPIER.RigidBodyType.Dynamic) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); const s = b.h.back(t); if (!s) continue; if (b.p.x === s[0] && b.p.y === s[1] && b.p.z === s[2] && b.q.x === s[3] && b.burn === s[7]) continue; b.p.set(s[0], s[1], s[2]); b.q.set(s[3], s[4], s[5], s[6]).normalize(); b.burn = s[7]; b.burning = false; b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.draw(); }
+    for (const b of this.list) { if (b.fixed || !b.enabled) continue; if (b.lite) { const s = b.h.back(t); if (s) { b.p.set(s[0], s[1], s[2]); b.q.set(s[3], s[4], s[5], s[6]).normalize(); b.burn = s[7]; b.burning = false; b.v.set(0, 0, 0); b.draw(); } continue; } if (b.rb.bodyType() === RAPIER.RigidBodyType.Dynamic) b.rb.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false); const s = b.h.back(t); if (!s) continue; if (b.p.x === s[0] && b.p.y === s[1] && b.p.z === s[2] && b.q.x === s[3] && b.burn === s[7]) continue; b.p.set(s[0], s[1], s[2]); b.q.set(s[3], s[4], s[5], s[6]).normalize(); b.burn = s[7]; b.burning = false; b.rb.setNextKinematicTranslation(b.p); b.rb.setNextKinematicRotation(b.q); b.draw(); }
     this.world.step(); void dt;
   }
-  endRewind() { if (!this.rew) return; this.rew = false; this.hAcc = 0; const t = this.clock.t; for (const b of this.list) { if (b.fixed || !b.enabled) continue; b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); b.ts = 1; const a = b.h.s[b.h.s.length - 1], n = b.h.next; if (a && n && n[0] > a[0] && n[0] - t < 0.4 && n[0] - a[0] < 0.4) b.setVel(_a.set(n[1] - a[1], n[2] - a[2], n[3] - a[3]).multiplyScalar(1 / (n[0] - a[0]))); else { b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); } } }
+  endRewind() { if (!this.rew) return; this.rew = false; this.hAcc = 0; const t = this.clock.t; for (const b of this.list) { if (b.fixed || !b.enabled) continue; if (!b.lite) b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); b.ts = 1; const a = b.h.s[b.h.s.length - 1], n = b.h.next, on = a && n && n[0] > a[0] && n[0] - t < 0.4 && n[0] - a[0] < 0.4; if (b.lite) { b.v.set(0, 0, 0); if (on) b.v.set(n[1] - a[1], n[2] - a[2], n[3] - a[3]).multiplyScalar(1 / (n[0] - a[0])); resume(b.lite); continue; } if (on) b.setVel(_a.set(n[1] - a[1], n[2] - a[2], n[3] - a[3]).multiplyScalar(1 / (n[0] - a[0]))); else { b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); } } }
 }
 
 /** Cut a convex triangle mesh with a plane (local space). Returns two geometries with capped faces, or null. */

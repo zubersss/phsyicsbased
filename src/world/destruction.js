@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { V3, clamp, rand, TAU } from '../core/util.js';
 import { RAPIER, sliceGeometry, pole, TRUNK, CROWN, STILL } from '../physics/world.js';
+import { Heap } from '../render/heap.js';
 import { PT } from '../render/particles.js';
 import { ROCK_FRAG, SOFT } from './vegetation.js';
 import { Timber } from './timber.js';
@@ -14,7 +15,7 @@ export class Destruction {
   constructor(sim) {
     this.sim = sim; this.felled = sim.veg.fallen; this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
     veg.hold = t => t.type === 'rock' ? this.seat(t) : this.stand(t); veg.free = t => this.unhold(t); void phys; veg.gather(sim.focus, 1e9); this.timber = new Timber(sim); this.woods = new Woods(this);
-    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', was: 'drift', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') });
+    this.rockSurf = sim.R.surface({ name: 'chunk', attrs: 'in vec4 iA,iB,iC,iT;', uni: 'uniform float uNight,uStorm;', vary: 'V vec3 vL; V vec4 vT; V vec3 vN2;', vert: 'mat3 m=mat3(iA.x,iB.x,iC.x,iA.y,iB.y,iC.y,iA.z,iB.z,iC.z); wpos=m*position+vec3(iA.w,iB.w,iC.w); wnor=normalize(m*normal); vL=position*2.; vT=vec4(step(1.,iT.x),0.,fract(iT.x),0.); vN2=vec3(0,1,0);', was: 'drift', frag: ROCK_FRAG.replace('floor(normalize(vLn)*2.2+.5)', 'vec3(1.)').replaceAll('vLn', 'N').replaceAll('vN.y', '1.') }); this.rockSurf.heap = new Heap(sim.R, this.rockSurf, []);
   }
   stand(t) { const k = this.sim.phys.world.createCollider(C.cylinder(t.H * 0.36, Math.max(0.12, t.R)).setTranslation(t.x, t.y + t.H * 0.34, t.z).setFriction(0.7).setCollisionGroups(STILL)); t.col = k; this.byCol.set(k.handle, t); }
   seat(k) { const ty = this.sim.veg.rockTypes[k.ty], a = ty.hull, v = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { v[i] = a[i] * k.S.x; v[i + 1] = a[i + 1] * k.S.y; v[i + 2] = a[i + 2] * k.S.z; } const d = C.convexHull(v) || C.ball(k.s * 0.8), c = this.sim.phys.world.createCollider(d.setTranslation(k.x, k.y, k.z).setRotation(k.q).setFriction(0.8).setCollisionGroups(STILL)); k.col = c; this.byCol.set(c.handle, k); }

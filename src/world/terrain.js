@@ -139,7 +139,7 @@ export class TerrainMesh {
         if(g.snow>.5){ float gl=h21(floor(vW.xz*90.)); gloss=max(gloss,step(.985,gl)*smoothstep(26.,4.,dist)*.85); } // frost that glints
         `,
     });
-    this.lods = [32, 16, 8, 128, 64].map(seg => {
+    this.lods = [32, 16, 64].map(seg => {
       const g = new THREE.InstancedBufferGeometry(), pos = [], idx = [];
       const v = (x, z, s) => { pos.push(x / seg, s, z / seg); return pos.length / 3 - 1; };
       for (let z = 0; z <= seg; z++) for (let x = 0; x <= seg; x++) v(x, z, 0);
@@ -150,10 +150,11 @@ export class TerrainMesh {
       g.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage));
       return g;
     });
-    this.sh = [0, 0, 1, 3, 4].map(l => this.lods[l]).map(g => { // skylines must agree between shadow maps, so all are cast from fine tiles
+    // for each of the two near maps: whole squares, quarters of opened squares, and quarters that were dug
+    this.sh = [0, 1, 2, 0, 1, 0].map(l => this.lods[l]).map(g => { // skylines must agree between shadow maps, so all are cast from fine tiles
       const c = new THREE.InstancedBufferGeometry(); c.index = g.index; c.setAttribute('position', g.attributes.position); c.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage)); c.instanceCount = 0; return c; });
     this.lods.forEach(g => R.add(g, surf, { shadow: false, order: 9 })); // the dearest shader of all goes last, so whatever grass and trees hide is never worked out
-    this.sh.forEach((g, c) => { if (c % 3 < 2) R.add(g, surf, { main: false, cascades: [c % 3] }); }); // the farthest map leaves the hills to R.lee
+    this.sh.forEach((g, i) => R.add(g, surf, { main: false, cascades: [i / 3 | 0] })); // the farthest map leaves the hills to R.lee
   }
   /** The stored land has changed between these points: how low and how high does each square reach now? */
   resized(x0, z0, x1, z1) {
@@ -161,24 +162,28 @@ export class TerrainMesh {
     for (let z = Z0; z <= Z1; z++) for (let x = X0; x <= X1; x++) { let l = 1e9, m = -1e9; for (let j = 0; j <= C; j += 2) for (let i = 0; i <= C; i += 2) { const y = h[(z * C + j) * N + x * C + i]; if (y < l) l = y; if (y > m) m = y; } this.lo[z * TW + x] = l - 3; this.hi[z * TW + x] = m + 2; const o = ((z + R0) * RW + x + R0) * 2; L[0][o] = l - 3; L[0][o + 1] = m + 2; }
     for (let k = 1; k < 4; k++) { const w = RW >> k, W = w * 2, b = L[k - 1], a = L[k]; for (let z = (Z0 + R0) >> k; z <= (Z1 + R0) >> k; z++) for (let x = (X0 + R0) >> k; x <= (X1 + R0) >> k; x++) { let p = 1e9, q = -1e9; for (const i of [0, 1, W, W + 1]) { const o = ((z * 2) * W + x * 2 + i) * 2; p = Math.min(p, b[o]); q = Math.max(q, b[o + 1]); } a[(z * w + x) * 2] = p; a[(z * w + x) * 2 + 1] = q; } }
   }
-  /** A 25 m square was opened down to `lo` metres: draw its tile finer from now on. */
-  dug(x, z, lo) { const k = (z >> 1) * TW + (x >> 1), t = this.open.get(k) || [0, 0]; t[0] = Math.min(t[0], lo); t[1] = 6; this.open.set(k, t); }
+  /** A 25 m square was opened down to `lo` metres: draw it finer from now on. A tile is four of these, and only those that were opened need it. */
+  dug(x, z, lo) { const k = (z >> 1) * TW + (x >> 1), t = this.open.get(k) || [0, 0, 0]; t[0] = Math.min(t[0], lo); t[1] = 6; t[2] |= 1 << (z & 1) * 2 + (x & 1); this.open.set(k, t); }
   box(x, z, s, a, i) { const b = this.b; b.min.set(x, a[i], z); b.max.set(x + s, a[i + 1], z + s); return b; }
   update(cam, frustum) {
-    this.fine.value = Math.max(1, R0D(this.R.q)); const n = this.n = [0, 0, 0, 0, 0], L = this.levels, put = (l, x, z, dug, s) => { const a = this.lods[l].attributes.aTile.array, o = n[l] * 4; if (n[l] >= MOST) return; a[o] = x; a[o + 1] = z; a[o + 2] = dug; a[o + 3] = s; n[l]++; };
+    this.fine.value = Math.max(1, R0D(this.R.q)); const n = this.n = [0, 0, 0], L = this.levels, put = (l, x, z, dug, s) => { const a = this.lods[l].attributes.aTile.array, o = n[l] * 4; if (n[l] >= MOST) return; a[o] = x; a[o + 1] = z; a[o + 2] = dug; a[o + 3] = s; n[l]++; };
     const visit = (l, x, z) => {
       const s = BASE << l, w = RW >> l, i = (z * w + x) * 2, X = x * s - FROM, Z = z * s - FROM, b = this.box(X, Z, s, L[l], i), t = l ? null : this.open.get((z - R0) * TW + x - R0); if (t) { b.min.y += t[0]; b.max.y += t[1]; } if (!frustum.intersectsBox(b) || this.R.veil.hides(X + s / 2, b.max.y, Z + s / 2, s * 0.71)) return;
       const d = Math.max(Math.abs(cam.x - X - s / 2), Math.abs(cam.z - Z - s / 2)) - s / 2; if (l && d < s * 2.1) { x *= 2; z *= 2; visit(l - 1, x, z); visit(l - 1, x + 1, z); visit(l - 1, x, z + 1); visit(l - 1, x + 1, z + 1); return; }
-      const near = R0D(this.R.q); if (!l && d < near * 0.95) { put(t && d < 34 ? 3 : 4, X, Z, t ? 3 : 2, s); return; }
-      if (l) put(d < 1500 ? 0 : 1, X, Z, 0, s); else put(t ? d < 34 ? 3 : d < 130 ? 4 : 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
+      const near = R0D(this.R.q); if (t && d < 130) {
+        // a scar is a few hand's breadths wide: only the quarter it is in is drawn that fine, and only close by
+        const h = s / 2; for (let q = 0; q < 4; q++) { const u = X + (q & 1) * h, v = Z + (q >> 1) * h, e = Math.max(Math.abs(cam.x - u - h / 2), Math.abs(cam.z - v - h / 2)) - h / 2; b.min.x = u; b.min.z = v; b.max.x = u + h; b.max.z = v + h; if (!frustum.intersectsBox(b)) continue; const g = t[2] >> q & 1, f = e < near * 0.95; put(g ? e < 26 ? 2 : 0 : f ? 0 : 1, u, v, (f ? 2 : 0) + g, h); } return;
+      }
+      if (!l && d < near * 0.95) { put(2, X, Z, 2, s); return; }
+      if (l) put(d < 1500 ? 0 : 1, X, Z, 0, s); else put(t ? 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
     };
     // nearest first, so that hills hide what is behind them before it is worked out
     const w = RW >> 3, S = BASE << 3; if (!this.roots) { this.roots = []; for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) this.roots.push([x, z, 0]); } for (const r of this.roots) r[2] = Math.hypot(r[0] * S - FROM + S / 2 - cam.x, r[1] * S - FROM + S / 2 - cam.z); this.roots.sort((a, b) => a[2] - b[2]); for (const r of this.roots) visit(3, r[0], r[1]);
     this.lods.forEach((g, l) => { g.instanceCount = n[l]; g.attributes.aTile.needsUpdate = true; });
   }
   updateShadow(c, R) {
-    const fine = this.sh[c + 3], a = this.sh[c].attributes.aTile, b = fine?.attributes.aTile, q = R.lift ? R.cascades[c].at : R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = R.lift ? 9 : c ? 6 : 3; let n = 0, m = 0;
-    for (let z = Math.max(0, z0 - D); z <= Math.min(TW - 1, z0 + D); z++) for (let x = Math.max(0, x0 - D); x <= Math.min(TW - 1, x0 + D); x++) { const k = z * TW + x, t = this.open.get(k), X = x * BASE - EDGE, Z = z * BASE - EDGE, B = this.b; B.min.set(X, this.lo[k] + (t ? t[0] : 0), Z); B.max.set(X + BASE, this.hi[k] + (t ? t[1] : 0), Z + BASE); if (!R.castsBox(B)) continue; if (t && fine) b.array.set([X, Z, 1, BASE], m++ * 4); else a.array.set([X, Z, t ? 1 : 0, BASE], n++ * 4); }
-    this.sh[c].instanceCount = n; a.needsUpdate = true; if (fine) { fine.instanceCount = m; b.needsUpdate = true; }
+    if (c > 1) return; const G = this.sh.slice(c * 3, c * 3 + 3), A = G.map(g => g.attributes.aTile), q = R.lift ? R.cascades[c].at : R.cam.position, x0 = Math.floor((q.x + EDGE) / BASE), z0 = Math.floor((q.z + EDGE) / BASE), D = R.lift ? 9 : c ? 6 : 3, n = [0, 0, 0], put = (i, x, z, g, s) => { if (n[i] < MOST) A[i].array.set([x, z, g, s], n[i]++ * 4); };
+    for (let z = Math.max(0, z0 - D); z <= Math.min(TW - 1, z0 + D); z++) for (let x = Math.max(0, x0 - D); x <= Math.min(TW - 1, x0 + D); x++) { const k = z * TW + x, t = this.open.get(k), X = x * BASE - EDGE, Z = z * BASE - EDGE, B = this.b; B.min.set(X, this.lo[k] + (t ? t[0] : 0), Z); B.max.set(X + BASE, this.hi[k] + (t ? t[1] : 0), Z + BASE); if (!R.castsBox(B)) continue; if (!t) { put(0, X, Z, 0, BASE); continue; } const h = BASE / 2; for (let k = 0; k < 4; k++) { const g = t[2] >> k & 1, u = X + (k & 1) * h, v = Z + (k >> 1) * h, near = !c && Math.max(Math.abs(q.x - u - h / 2), Math.abs(q.z - v - h / 2)) < 40; put(g && (c || near) ? 2 : 1, u, v, g, h); } }
+    G.forEach((g, i) => { g.instanceCount = n[i]; A[i].needsUpdate = true; });
   }
 }

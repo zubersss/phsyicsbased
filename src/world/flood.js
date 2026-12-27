@@ -135,7 +135,7 @@ export class Flood {
 
   // --- drawing --------------------------------------------------------------------------------------------
   draw() {
-    const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > 14, odd = this.odd ^= 1; for (const t of this.on.values()) {
+    const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > (S.mobile ? 3 : 14), odd = this.odd ^= 1; for (const t of this.on.values()) {
       if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (t.seen && (many && (t.t & 1) !== odd || S.clock.rate > 0 && this.calm(t))) continue; t.seen = 1; put++;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
         const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }

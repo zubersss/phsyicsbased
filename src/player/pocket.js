@@ -20,7 +20,7 @@ export class Pocket {
     for (const L of [S.fauna.list, S.folk.list]) for (const a of L) if (!a.gone && !a.inside && a !== held?.who && a.p.distanceTo(c) < r) I.who.push(a); if (!I.veg.length && !I.bodies.length && !I.who.length && !I.wood.length) return 0;
     // a house comes whole or not at all, with the ground plan its people remember
     I.houses = S.village.houses.filter(h => h.pieces.some(b => I.bodies.includes(b))); for (const h of I.houses) for (const b of h.pieces) if (b.enabled && !I.bodies.includes(b) && b !== held?.body) I.bodies.push(b);
-    this.hold(I); S.phys.log(() => { this.settle(I, V3()); this.items = null; this.full = false; this.end(); }); this.dir = 1; this.busy = 0.001; this.at = c.clone(); return this.count;
+    for (const b of I.bodies) b.weigh(); this.hold(I); S.phys.log(() => { this.settle(I, V3()); this.items = null; this.full = false; this.end(); }); this.dir = 1; this.busy = 0.001; this.at = c.clone(); return this.count;
   }
   hold(I) {
     const S = this.s; this.items = I; this.full = true; for (const e of I.veg) { S.destroy.unseat(e.t); S.veg.lift(e.t); S.veg.burning.delete(e.t); } for (const b of I.bodies) { b.unhinge?.(); b.enabled = false; b.rb.setEnabled(false); b.G = this.G; b.burning = false; } for (const x of I.wood) x.G = this.G; for (const a of I.who) { a.pocket = this.G; a.drop?.(); }
@@ -37,7 +37,7 @@ export class Pocket {
   /** Change the places everything belongs to, while it is still folded. */
   move(I, d, k) {
     const x = d.x * k, z = d.z * k, y = o => (I.dy.get(o) || 0) * k; for (const e of I.veg) { const t = e.t; _m.makeTranslation(x, y(t), z); e.m.premultiply(_m); t.home?.premultiply(_m); t.x += x; t.y += y(t); t.z += z; }
-    for (const b of I.bodies) { b.p.add(V3(x, y(b), z)); b.anchor.p.add(V3(x, y(b), z)); b.rb.setTranslation(b.p, false); b.h.clear(); } for (const w of I.wood) w.p.add(V3(x, y(w), z)); for (const a of I.who) { a.p.add(V3(x, y(a), z)); a.h.clear(); a.home?.add?.(V3(x, y(a), z)); }
+    for (const b of I.bodies) { b.p.add(V3(x, y(b), z)); b.anchor.p.add(V3(x, y(b), z)); b.rb.setTranslation(b.p, false); b.h.clear(); } for (const w of I.wood) { w.p.add(V3(x, y(w), z)); const l = w.loose; if (l) { l.p.copy(w.p); l.path = l.slide = l.bed = null; l.floor = undefined; l.h.clear(); } } for (const a of I.who) { a.p.add(V3(x, y(a), z)); a.h.clear(); a.home?.add?.(V3(x, y(a), z)); }
     for (const h of I.houses) { h.x += x; h.z += z; for (const n of ['door', 'inside', 'chimney', 'lamp']) h[n]?.add(V3(x, y(h), z)); }
   }
   /** Everything becomes solid again. */

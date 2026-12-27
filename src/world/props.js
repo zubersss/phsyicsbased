@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { linArr, V3, TAU, rng } from '../core/util.js';
 import { RAPIER, PropBatch, hull } from '../physics/world.js';
+import { Heap, single } from '../render/heap.js';
 
 export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
 export class Shape {
@@ -81,7 +82,7 @@ export const CATALOG = {
   pebble: { cap: 90, make: s => { const r = s.r, pr = [[0, -0.13], [0.13, -0.09], [0.2, 0.0], [0.15, 0.1], [0, 0.14]]; s.lathe(pr, 7, '#9a8f92', 6, { flat: true, sx: 1.2, sz: 0.85 }); void r; }, col: () => C.ball(0.16).setDensity(1700), vol: 0.017, area: 0.1, sliceable: false },
 };
 export class Props {
-  constructor(R, phys) { this.R = R; this.ph = phys; this.surf = propSurface(R); this.b = {}; for (const [k, d] of Object.entries(CATALOG)) { const s = new Shape(k.length); d.make(s); d.geom = s.geom(); this.b[k] = new PropBatch(R, d.geom, this.surf, d.cap); } this.shards = []; }
+  constructor(R, phys) { this.R = R; this.ph = phys; this.surf = propSurface(R); this.b = {}; for (const [k, d] of Object.entries(CATALOG)) { const s = new Shape(k.length); d.make(s); d.geom = s.geom(); this.b[k] = new PropBatch(R, d.geom, this.surf, d.cap); } this.shards = []; this.surf.heap = new Heap(R, this.surf, [['aCol', 3], ['aMt', 1], ['aUv', 2]]); }
   spawn(kind, p, o = {}) {
     const d = CATALOG[kind], B = this.b[kind]; if (!B.free.length && !this.ph.forget(b => b.kind === kind && !b.keep)) { const old = this.ph.list.find(b => b.kind === kind && !b.held && !b.keep); if (!old) return null; this.ph.remove(old); }
     const e = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0)), rb = RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(o.q || e).setCanSleep(true).setLinearDamping(0.05).setAngularDamping(0.25).setCcdEnabled(!!o.ccd); if (o.v) rb.setLinvel(o.v.x, o.v.y, o.v.z);
@@ -90,7 +91,7 @@ export class Props {
   }
   /** A one-off convex body from arbitrary geometry: used for the halves of cut things. */
   shard(geom, p, q, o = {}, surf = this.surf) {
-    const a = geom.attributes.position.array, col = hull(a); if (!col) return null; const batch = new PropBatch(this.R, geom, surf, 1), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
-    const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.mesh.remove(); geom.dispose(); batch.g.dispose(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 150) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
+    const a = geom.attributes.position.array, col = hull(a); if (!col) return null; const batch = single(this.R, geom, surf), rb = (o.fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic()).setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.05).setAngularDamping(0.3);
+    const b = this.ph.add(rb, col.setDensity(o.density || 400).setFriction(0.8), { name: 'shard', kind: 'shard', batch, geom, ...o, onRemove: () => { batch.drop(); this.shards.splice(this.shards.indexOf(b), 1); } }); this.shards.push(b); if (this.shards.length > 150) { const old = this.shards.find(s => s !== b && !s.held); if (old) this.ph.remove(old); } return b;
   }
 }
