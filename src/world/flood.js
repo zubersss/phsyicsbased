@@ -83,9 +83,12 @@ export class Flood {
   calm(t) { const at = (o) => { const q = this.on.get(t.t + o); return !q || q.quiet > 1; }; return t.quiet > 1 && at(1) && at(-1) && at(TN) && at(-TN); }
   step(h) {
     const { b, w, qx, qz, k, fz } = this, L = this.busy, r = h / DX;
+    // Which rows hold any water at all: between two dry ones nothing flows, and most of a flood's tiles are bank.
+    for (const t of this.on.values()) { let m = 0; for (let z = 0; z < K; z++) for (let i = t.i0 + z * FN, e = i + K; i < e; i++) if (w[i] >= 0.001) { m |= 1 << z; break; } t.wet = m; }
+    for (const t of L) { const e = this.on.get(t.t + 1), s = this.on.get(t.t + TN); t.run = t.wet | t.wet >>> 1 | (e ? e.wet : 0) | (s && s.wet & 1 ? 1 << K - 1 : 0); }
     for (const t of L) {
       const e = this.on.has(t.t + 1), s = this.on.has(t.t + TN), g = G * t.g * r * t.ts, ax = t.ax * h * t.ts, az = t.az * h * t.ts, wx = t.wx * h, wz = t.wz * h, fr = G * 0.0011 * h, m = t.mask, B = t.face;
-      for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
+      for (let z = 0; z < K; z++) if (!(t.run >>> z & 1)) { const i = t.i0 + z * FN; qx.fill(0, i, i + K); qz.fill(0, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
         const wi = w[i], bi = b[i], ei = bi + wi; for (let d = 0; d < 2; d++) {
           const q = d ? qz : qx, j = d ? i + FN : i + 1; if ((d ? z === K - 1 && !s : x === K - 1 && !e) || m && (fz[i] || fz[j]) || B && B[d * K * K + z * K + x] === 1) { q[i] = 0; continue; } const wj = w[j]; if (wi + wj < 0.002) { q[i] = 0; continue; } const bj = b[j], ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj); if (hf < 0.004) { q[i] = 0; continue; }
           const c = hf < 5 ? hf : 5; let v = q[i]; v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; if (B) { const e = B[d * K * K + z * K + x]; if (e === 2 && v > 0 || e === 3 && v < 0) v = 0; } q[i] = v > l ? l : v < -l ? -l : v;
@@ -93,8 +96,8 @@ export class Flood {
       }
     }
     // no cell may give more than it holds
-    for (const t of L) for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = ((a > 0 ? a : 0) + (c < 0 ? -c : 0) + (d > 0 ? d : 0) + (e < 0 ? -e : 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
-    for (const t of L) for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
+    for (const t of L) for (let z = 0; z < K; z++) if (!(t.wet >>> z & 1)) { const i = t.i0 + z * FN; k.fill(1, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = ((a > 0 ? a : 0) + (c < 0 ? -c : 0) + (d > 0 ? d : 0) + (e < 0 ? -e : 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
+    for (const t of L) for (let z = 0; z < K; z++) if (t.run >>> z & 1) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
     for (const t of L) for (let n = 0; n < t.res.length; n++) { const i = t.res[n]; w[i] = Math.max(0, t.lev[n] - b[i]); }
   }
   tick(dt) {
@@ -114,12 +117,18 @@ export class Flood {
   /** It seeps away, soaks the ground, puts fires out, carries off what is loose and leans on what is not. */
   soakIn(dt) {
     const S = this.sim, { w, qx, qz } = this, gr = S.ground; let hm = 0, vm = 0, V = 0, gm = 1, out = 0; for (const t of [...this.on.values()]) {
+      if (t.even > 0) { t.even -= dt; if (t.quiet > 1) { V += t.vol; hm = Math.max(hm, t.big || 0); if (t.even <= 0) t.quiet = 0; continue; } t.even = 0; } // it runs, but as it ran a moment ago: what seeps away comes after, and only its picture is needed. Now and then it is asked again
       const lull = t.quiet > 1; if (lull && (t.lag = (t.lag || 0) + dt) < 0.9) { V += t.vol; hm = Math.max(hm, t.big || 0); continue; } const all = dt; if (lull) { dt = t.lag; t.lag = 0; t.seen = 0; } let vol = 0, big = 0, fast = 0, has = false; const nat = t.nat; for (let z = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let a = w[i]; if (a <= 0) continue; has = true; if (a > 0.02) { const v = Math.max(Math.abs(qx[i]), Math.abs(qz[i])); if (v > fast * a) fast = v / a; } if (nat && nat[z * K + x]) continue; a -= dt * (a < 0.04 ? 0.008 : 0.0045 + a * 0.0012); if (a < 0.008) a = 0; w[i] = a; vol += a; if (a > big) big = a; if (a > 0.15) { const v = Math.min(VMAX, Math.max(Math.abs(qx[i]), Math.abs(qz[i])) / a); if (v > vm) vm = v; }
         if (a > 0.025 && (x & 1) && (z & 1)) { const X = ST.x0 + ((i & (FN - 1)) + 0.5) * DX, Z = ST.z0 + ((i >> 10) + 0.5) * DX, j = gr.i(X, Z); gr.wet[j] = 1; if (gr.snow[j] > 0.05) gr.snow[j] = Math.max(0, gr.snow[j] - dt * 0.8); if (gr.fire[j] > 0) { gr.fire[j] = 0; out++; if (rand() < 0.3) S.fx.emit(PT.SMOKE, V3(X, this.b[i] + a + 0.3, Z), V3((rand() - 0.5) * 2, 2 + rand() * 2, (rand() - 0.5) * 2), 3, 1.3); } }
         if (a > 0.12 && rand() < dt * 0.10) { const v = Math.hypot(qx[i], qz[i]) / a; if (v > 3) S.fx.burst(PT.SPLASH, V3(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, this.b[i] + a, ST.z0 + ((i >> 10) + 0.5) * DX), 3, { r: 0.5, speed: v * 0.5, up: 1 + v * 0.25, life: 0.8, size: 0.06 }); } }
-      t.vol = vol * DX * DX; t.big = big; t.has = has; if (fast > 0.07) t.quiet = 0; else t.quiet += dt; V += t.vol; if (t.cut && nat && t.vol > 6) S.note('canal'); if (big > hm) hm = big; if (t.g > gm) gm = t.g; if (t.vol < 0.8 && !t.fresh) { if ((t.idle += dt) > 2.5) this.sleep(t); } else t.idle = 0; if (t.fresh && t.vol > 0.8) t.fresh = 0; else if (t.fresh && (t.idle += dt) > 3) this.sleep(t); dt = all;
+      t.vol = vol * DX * DX; t.big = big; t.has = has; if (fast > 0.07) { t.quiet = 0; this.steady(t, all); } else t.quiet += dt; V += t.vol; if (t.cut && nat && t.vol > 6) S.note('canal'); if (big > hm) hm = big; if (t.g > gm) gm = t.g; if (t.vol < 0.8 && !t.fresh) { if ((t.idle += dt) > 2.5) this.sleep(t); } else t.idle = 0; if (t.fresh && t.vol > 0.8) t.fresh = 0; else if (t.fresh && (t.idle += dt) > 3) this.sleep(t); dt = all;
     }
     if (out) { S.note('rainfire'); if (rand() < 0.4) S.audio?.at('hiss', S.player.p, 0.5); } this.hmax = hm; this.vmax = vm; this.volume = V; this.gmax = gm; if (V > 12) this.carry(dt);
+  }
+  /** Does a tile of running water look as it did a second ago? Twice in a row, and it is left to run by itself for a while. */
+  steady(t, dt) {
+    if ((t.lookT = (t.lookT || 0) + dt) < 1) return; t.lookT = 0; const { w } = this, first = !t.old, O = t.old ||= new Float32Array(K * K); let most = 0, sum = 0; for (let z = 0, c = 0; z < K; z++) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++, c++) { const a = w[i], e = Math.abs(a - O[c]); if (e > most) most = e; sum += e; O[c] = a; }
+    if (first || most > 0.06 || sum > K * K * 0.004) { t.same = 0; return; } if (++t.same > 1) { t.same = 0; t.quiet = 1.01; t.even = 9 + (t.t % 7); t.seen = 0; }
   }
   carry(dt) {
     const S = this.sim, v = _w; for (const c of [...S.fauna.list, ...S.folk.list]) { if (c.gone || c.inside || c.cut || c.held || c.tumbling || c.bird && c.fly) continue; const i = this.cell(c.p.x, c.p.z); if (i < 0 || this.w[i] < 0.28) continue; this.velAt(c.p.x, c.p.z, v); const sp = v.length(); if (sp > 2.4 && rand() < dt * 4 * sp / 5) { c.fling?.(v.clone().multiplyScalar(0.75).add(V3(0, 1.2 + sp * 0.12, 0)), 'water'); S.note('swept'); } }
