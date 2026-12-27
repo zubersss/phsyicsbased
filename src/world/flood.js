@@ -9,6 +9,9 @@ import { HALF } from './terrain.js';
 import { ST } from './stage.js';
 
 const FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
+// The shoreline averages its neighbours in this order. Avoid building an
+// array for every newly dry cell when a cut opens a channel.
+const NEIGHBOURS = [-1, 1, -FN, FN, -FN - 1, -FN + 1, FN - 1, FN + 1];
 export class Flood {
   constructor(sim) {
     this.sim = sim; const R = sim.R, n = FN * FN; this.cap = sim.mobile ? 40 : 80; for (const k of ['b', 'w', 'qx', 'qz', 'k']) this[k] = new Float32Array(n); this.fz = new Uint8Array(n); this.kept = new Map(); this.on = new Map(); this.free = Array.from({ length: this.cap }, (_, i) => this.cap - 1 - i); this.dirty = new Set(); this.hist = []; this.hT = 0; this.slow = 0; this.hmax = 0; this.vmax = 0; this.volume = 0; this.odd = 0;
@@ -138,9 +141,18 @@ export class Flood {
     const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > 14, odd = this.odd ^= 1; for (const t of this.on.values()) {
       if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (t.seen && (many && (t.t & 1) !== odd || S.clock.rate > 0 && this.calm(t))) continue; t.seen = 1; put++;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
-        const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
+        const i = t.i0 + z * FN + x, a = w[i];
+        const q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i));
+        if (a > 0.006) {
+          const nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)];
+          D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
-        let s = 0, c = 0; for (const j of [i - 1, i + 1, i - FN, i + FN, i - FN - 1, i - FN + 1, i + FN - 1, i + FN + 1]) if (w[j] > 0.006) { s += b[j] + w[j]; c++; } const y = this.on.has(this.tile(i)) ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
+        let s = 0, c = 0;
+        for (let k = 0; k < NEIGHBOURS.length; k++) {
+          const j = i + NEIGHBOURS[k];
+          if (w[j] > 0.006) { s += b[j] + w[j]; c++; }
+        }
+        const y = q ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
       }
       this.tex.addLayerUpdate(t.slot);
     }

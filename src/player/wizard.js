@@ -161,7 +161,8 @@ export class Wizard {
     const air = this.fl > 0.01 ? V3().copy(st.v).multiplyScalar(-1) : null; if (air) { const l = air.length(); air.multiplyScalar(this.fl * 25 * (1 - Math.exp(-l / 19)) / Math.max(l, 0.01)); } const carry = mv.multiplyScalar(lerp(0.72, 1, this.fl)), pm = new THREE.Matrix4().compose(hip, pq, V3(1, 1, 1));
     // he can face about faster than cloth can follow, and left to itself it would wind around him like a rope: so most of a turn is given to it
     { const f = V3(0, 0, 1).applyQuaternion(pq), y = Math.atan2(f.x, f.z), d = y - (this.lastY ?? y), t = Math.atan2(Math.sin(d), Math.cos(d)) * 0.8; this.lastY = y; if (Math.abs(t) > 1e-4) for (const k of [this.skirt, this.tab, this.cape]) k.turn(t, hip.x, hip.z); }
-    for (let i = 0; i < n; i++) { this.skirt.step(h, pm, env, legs, carry, fl, air); this.tab.step(h, pm, env, legs, carry, fl, air); this.cape.step(h, ch, env, [torso, shell, ...legs.slice(1, 2), legs[3]], carry, fl, air); carry.set(0, 0, 0); } // the waist moves all at once, so the cloth must too
+    const capeCaps = [torso, shell, legs[1], legs[3]];
+    for (let i = 0; i < n; i++) { this.skirt.step(h, pm, env, legs, carry, fl, air); this.tab.step(h, pm, env, legs, carry, fl, air); this.cape.step(h, ch, env, capeCaps, carry, fl, air); carry.set(0, 0, 0); } // the waist moves all at once, so the cloth must too
     this.skirt.mesh(); this.tab.mesh(); this.cape.mesh(); void cq;
     // sleeves: tubes that sag with their own momentum
     [['L', 0], ['R', 1]].forEach(([k, i]) => {
