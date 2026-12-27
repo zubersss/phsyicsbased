@@ -4,13 +4,18 @@
 // once they lie still, so a whole wood can come down and go on lying there for nothing.
 import * as THREE from 'three';
 import { V3, clamp, rand, TAU } from '../core/util.js';
-import { RAPIER, PropBatch, hull, TRUNK, CROWN } from '../physics/world.js';
+import { RAPIER, PropBatch, hull, stood, TRUNK, CROWN } from '../physics/world.js';
 import { Tape } from '../physics/tape.js';
 import { chute, fall, horns, light as weightless, resume, rod } from '../physics/light.js';
 import { PT } from '../render/particles.js';
 import { EDGE } from './shape.js';
 
 const edges = a => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); return g; };
+/** Leaves with, at every corner, the middle of the card it belongs to and how far that card reaches. */
+function cards(g) {
+  if (g.userData.cards) return g.userData.cards; const P = g.attributes.position.array, I = g.index.array, C = new Float32Array(P.length / 3 * 4), q = new THREE.BufferGeometry(); let a = I[0], b = a; const done = () => { let x = 0, y = 0, z = 0, r = 0; const n = b - a + 1; for (let i = a; i <= b; i++) { x += P[i * 3] / n; y += P[i * 3 + 1] / n; z += P[i * 3 + 2] / n; } for (let i = a; i <= b; i++) r = Math.max(r, Math.hypot(P[i * 3] - x, P[i * 3 + 1] - y, P[i * 3 + 2] - z)); for (let i = a; i <= b; i++) { C[i * 4] = x; C[i * 4 + 1] = y; C[i * 4 + 2] = z; C[i * 4 + 3] = r; } };
+  for (let i = 0; i < I.length; i += 3) { const l = Math.min(I[i], I[i + 1], I[i + 2]), h = Math.max(I[i], I[i + 1], I[i + 2]); if (l > b) { done(); a = l; b = h; } else { a = Math.min(a, l); b = Math.max(b, h); } } done(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setAttribute('aC', new THREE.BufferAttribute(C, 4)); q.boundingSphere = g.boundingSphere; return g.userData.cards = q;
+}
 /** Cut a solid that is given by its edges with the plane n·p = d: the part in front, the part behind, each round its own middle. */
 function part(core, n, d) {
   const a = core.attributes.position.array, two = [[], []], rim = []; for (let i = 0; i < a.length; i += 6) {
@@ -18,7 +23,7 @@ function part(core, n, d) {
     const k = s / (s - t), X = x + (u - x) * k, Y = y + (v - y) * k, Z = z + (w - z) * k; rim.push([X, Y, Z]); two[s >= 0 ? 0 : 1].push(x, y, z, X, Y, Z); two[s >= 0 ? 1 : 0].push(X, Y, Z, u, v, w);
   }
   const m = rim.length; if (m < 3) return null; let x = 0, y = 0, z = 0; for (const p of rim) { x += p[0] / m; y += p[1] / m; z += p[2] / m; } const u = _a.set(rim[0][0] - x, rim[0][1] - y, rim[0][2] - z).normalize(), w = _b.crossVectors(n, u); for (const p of rim) p.push(Math.atan2((p[0] - x) * w.x + (p[1] - y) * w.y + (p[2] - z) * w.z, (p[0] - x) * u.x + (p[1] - y) * u.y + (p[2] - z) * u.z)); rim.sort((p, q) => p[3] - q[3]);
-  return two.map(e => { let W = 1e-9, cx = x * 1e-9, cy = y * 1e-9, cz = z * 1e-9; for (let i = 0; i < e.length; i += 6) { const l = Math.hypot(e[i] - e[i + 3], e[i + 1] - e[i + 4], e[i + 2] - e[i + 5]); W += l; cx += (e[i] + e[i + 3]) / 2 * l; cy += (e[i + 1] + e[i + 4]) / 2 * l; cz += (e[i + 2] + e[i + 5]) / 2 * l; } cx /= W; cy /= W; cz /= W; for (let i = 0; i < m; i++) { const p = rim[i], q = rim[(i + 1) % m]; e.push(p[0], p[1], p[2], q[0], q[1], q[2]); } const f = new Float32Array(e.length); for (let i = 0; i < f.length; i += 3) { f[i] = e[i] - cx; f[i + 1] = e[i + 1] - cy; f[i + 2] = e[i + 2] - cz; } const g = edges(f); g.userData.centre = V3(cx, cy, cz); return g; });
+  return two.map(e => { let W = 1e-9, cx = x * 1e-9, cy = y * 1e-9, cz = z * 1e-9; for (let i = 0; i < e.length; i += 6) { const l = Math.hypot(e[i] - e[i + 3], e[i + 1] - e[i + 4], e[i + 2] - e[i + 5]); W += l; cx += (e[i] + e[i + 3]) / 2 * l; cy += (e[i + 1] + e[i + 4]) / 2 * l; cz += (e[i + 2] + e[i + 5]) / 2 * l; } cx /= W; cy /= W; cz /= W; for (let i = 0; i < m; i++) { const p = rim[i], q = rim[(i + 1) % m]; e.push(p[0], p[1], p[2], q[0], q[1], q[2]); } const f = new Float32Array(e.length); for (let i = 0; i < f.length; i += 3) { f[i] = e[i] - cx; f[i + 1] = e[i + 1] - cy; f[i + 2] = e[i + 2] - cz; } const g = edges(f); g.userData.centre = V3(cx, cy, cz); g.userData.rim = V3(x, y, z); return g; });
 }
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0), MAX = 2048, W = 16, PLANES = 11, NEAR = 45 * 45, FAR = 70 * 70, ONE = V3(1, 1, 1), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _a = V3(), _b = V3(), _w = V3(), _g = V3(), _q = new THREE.Quaternion(), _s = new THREE.Sphere();
@@ -69,7 +74,9 @@ export class Timber {
   /** Let a piece fall as a light body, or lie where it is. */
   cast(x, v, rest = false) { const l = x.loose = weightless({ t: x.t, x, q: x.q.clone(), p: x.p.clone(), v: v ? v.clone() : V3(), w: V3(), L: x.L, R: clamp(x.R, 0.12, 0.6), air: 0.012, float: 1.5, h: new Tape(), hT: 0 }, this.shape(x)); if (rest) { l.v.set(0, 0, 0); l.rest = 1; } this.loose.push(l); return l; }
   /** Down the cut it goes: n is its normal, `at` its middle, r how far it reaches. */
-  slip(x, n, at, r, wait) { const l = x.loose; if (!l) return; l.path = l.slide = chute(l.p, n, at, r * 1.25, r * 1.1 + 0.05, wait); l.bed = l.path.bed; l.rest = 0; }
+  slip(x, n, at, r, wait) { const l = x.loose; if (!l) return; x.seat = null; l.path = l.slide = chute(l.p, n, at, r * 1.25, r * 1.1 + 0.05, wait, () => this.sim.phys.stir(l)); l.bed = l.path.bed; l.rest = 0; }
+  /** Some things have left their places (x, y, z, reach, when): what stood on them stands on nothing now. A top that was cut level remembers the face it stands on (seat). */
+  stirred(T, n) { for (const l of this.loose) { const s = l.x?.seat; if (!s || l.rest < 0.5) continue; for (let i = 0; i < n; i += 5) if (stood(s, T, i)) { l.rest = l.lie = 0; l.bed = null; l.x.seat = null; break; } } }
   settle(x) { const i = this.loose.indexOf(x.loose); if (i >= 0) this.loose.splice(i, 1); x.loose = null; }
   /** Give a piece its rigid body. */
   solid(x, o = {}) {
@@ -78,7 +85,7 @@ export class Timber {
   }
   /** Out of the world for good, or until time is wound back. */
   drop(x) { const i = this.list.indexOf(x), b = x.body; this.settle(x); if (i >= 0) { this.list.splice(i, 1); this.ids.push(x.id); } if (b) { x.body = null; this.sim.phys.remove(b); } }
-  hide(x) { const i = this.list.indexOf(x); if (i < 0) return; x.kept = x.loose; this.settle(x); this.list.splice(i, 1); this.ids.push(x.id); x.body?.setEnabled(false); }
+  hide(x) { const i = this.list.indexOf(x); if (i < 0) return; x.kept = x.loose; this.settle(x); this.list.splice(i, 1); this.ids.push(x.id); x.body?.setEnabled(false, true); }
   show(x) { if (this.list.includes(x)) return; if (!this.ids.length) this.drop(this.least()); x.id = this.ids.pop(); this.row(x); this.list.push(x); const b = x.body; if (b && !b.gone) b.setEnabled(true); else if (x.kept) { x.loose = x.kept; this.loose.push(x.loose); } else if (!x.stand) this.solid(x); x.kept = null; }
 
   /** Cut along the plane through `o` with normal `n`. `x` is a standing tree, a felled one or a piece. Returns the parts, the one on the side of `n` first. A `clean` cut moves nothing and throws nothing. */
@@ -94,7 +101,7 @@ export class Timber {
     if (x.type === 'tree') { if (standing) destroy.unseat(t); else if (t.body) t.body.setEnabled(false); else if (t.loose) this.loose.splice(this.loose.indexOf(t.loose), 1); t.alive = false; t.gone = true; t.felled = true; } else this.hide(x);
     const made = parts.map((g, i) => {
       const k = i ? -1 : 1, off = g.userData.centre, c = off.clone().add(src.c), p = off.clone().applyQuaternion(src.q).add(src.p), pl = src.planes.map(e => e.slice()); pl.push([ln.x * k, ln.y * k, ln.z * k, (ld + ln.dot(src.c)) * k, jag * k]); let low = 1e9; const a = g.attributes.position; for (let j = 0; j < a.count; j++) low = Math.min(low, a.getY(j) + c.y); const rooted = (standing || src.stand) && low < 0.1 && (clean && Math.abs(ln.y) <= 0.3 || Math.abs(ln.y) > 0.3 && ln.y * k < 0);
-      const y = this.make(t, g, c, pl, p, src.q, { burn: src.burn, stand: rooted, light, rest: clean && lay && (still || i > 0), v: rooted ? null : v.clone().addScaledVector(n, k * push * 0.7).add(V3(0, push * 0.35, 0)) }); if (!rooted && low < 0.1 && (src.roots || t.roots)) y.roots = src.roots || t.roots; return y;
+      const y = this.make(t, g, c, pl, p, src.q, { burn: src.burn, stand: rooted, light, rest: clean && lay && (still || i > 0), v: rooted ? null : v.clone().addScaledVector(n, k * push * 0.7).add(V3(0, push * 0.35, 0)) }); if (!rooted && low < 0.1 && (src.roots || t.roots)) y.roots = src.roots || t.roots; if (i ? src.seat : still && !rooted) y.seat = i ? src.seat : g.userData.rim.clone().applyQuaternion(src.q).add(src.p); return y;
     });
     if (standing) destroy.regrow.push({ t, at: S.clock.t + 320, save: (t.stood || t.home).clone() }); phys.log(() => { made.forEach(m => this.drop(m)); restore(); });
     const r = Math.max(0.12, src.R || t.R); if (clean) return made; fx.burst(PT.CHIP, o, 12, { r, speed: 3.2, up: 1.4, life: 1.5, size: 0.06 }); if (made.some(m => m.leafy)) fx.burst(PT.LEAF, src.p.clone().add(V3(0, t.felled && !standing ? 0 : t.H * 0.6, 0)), 14, { r: 1.6, speed: 2, life: 6, size: 0.14, hue: t.hue }); return made;
@@ -133,16 +140,16 @@ export class Timber {
   tick(dt) {
     const S = this.sim, rew = S.clock.rate < 0, F = S.fields, on = F.list.length > 0, f = S.focus, L = this.loose, q = this.q = (this.q || 0) + 1; let k = S.mobile ? 2 : 4;
     for (let i = L.length - 1; i >= 0; i--) { const l = L[i]; if (l.x?.G) continue; if (rew) { const s = l.h.back(S.clock.t); if (s) { l.p.set(s[0], s[1], s[2]); l.q.set(s[3], s[4], s[5], s[6]).normalize(); l.v.set(0, 0, 0); l.stale = true; this.pose(l); } continue; } if (l.stale) { l.stale = false; resume(l); }
-      if (l.rest < 0.5) { this.fly(l, dt); if ((l.hT += dt) > 0.11 || l.rest >= 0.5) { l.hT = 0; l.h.push(S.clock.t, [l.p.x, l.p.y, l.p.z, l.q.x, l.q.y, l.q.z, l.q.w]); } if (l.rest >= 0.5) l.floor = S.terrain.height(l.p.x, l.p.z); continue; }
-      if ((q + i) % 9) continue; if (on && (F.windAt(l.p, _w).lengthSq() > 260 || F.accelAt(l.p, _g) < 0.7 || _g.lengthSq() > 20 && _g.y > -3)) { l.rest = 0; continue; }
-      const h = S.terrain.height(l.p.x, l.p.z); if (l.floor === undefined) l.floor = h; else if (h < l.floor - 0.12) { l.floor = h; l.rest = l.lie = 0; l.bed = null; continue; } if (k > 0 && l.p.distanceToSquared(f) < NEAR) { k--; this.firm(l); } }
+      if (l.rest < 0.5) { this.fly(l, dt); if ((l.hT += dt) > 0.11 || l.rest >= 0.5) { l.hT = 0; l.h.push(S.clock.t, [l.p.x, l.p.y, l.p.z, l.q.x, l.q.y, l.q.z, l.q.w]); } if (l.rest >= 0.5) { l.floor = S.terrain.height(l.p.x, l.p.z); l.wl = S.terrain.waterLevel(l.p.x, l.p.z); } continue; }
+      if ((q + i) % 9) continue; if (on && (F.windAt(l.p, _w).lengthSq() > 260 || F.accelAt(l.p, _g) < 0.7 || _g.lengthSq() > 20 && _g.y > -3)) { l.rest = 0; if (l.x) l.x.seat = null; S.phys.stir(l); continue; }
+      const h = S.terrain.height(l.p.x, l.p.z); if (l.floor === undefined) l.floor = h; else if (h < l.floor - 0.12) { l.floor = h; l.rest = l.lie = 0; l.bed = null; continue; } if (l.wl !== undefined) { const y = S.terrain.waterLevel(l.p.x, l.p.z), a = Math.max(y, h), z = Math.max(l.wl, h); if (Math.abs(a - z) > 0.1 && Math.min(a, z) < l.p.y + 0.3 && Math.max(a, z) > l.p.y - 0.5) { l.wl = y; l.rest = l.lie = 0; continue; } } if (k > 0 && l.p.distanceToSquared(f) < NEAR) { k--; this.firm(l); } }
     if (rew) return; const { lent, list } = this; if (lent.length) { const j = q % lent.length, b = lent[j]; if (b.gone || !b.dozing || !b.from) { b.from = null; lent[j] = lent[lent.length - 1]; lent.pop(); } else if (b.p.distanceToSquared(f) > FAR) { const l = b.from; lent[j] = lent[lent.length - 1]; lent.pop(); b.enabled = false; b.onRemove = null; S.phys.remove(b); this.back(b, l); } }
     // stumps have a body only where somebody might walk into them, or something pulls at them
     for (let n = Math.min(list.length, 40); n > 0; n--) { const x = list[this.at = (this.at + 1) % list.length]; if (!x.stand || x.G) continue; const d = x.p.distanceToSquared(f), pull = on && F.list.some(e => e.p.distanceToSquared(x.p) < e.r * e.r); if (!x.body) { if (k > 0 && (d < NEAR || pull)) { k--; this.solid(x, { fixed: true }); } } else if (d > FAR && !pull && x.body.fixed) { const b = x.body; x.body = null; b.enabled = false; S.phys.remove(b); } }
   }
   /** What the pieces of one kind of tree are drawn with: three stages for the eye, and a fourth, plain, for the shadow maps alone. */
   batch(sp, t, l) {
-    const key = t.sp * 4 + l; let B = this.batches.get(key); if (B) return B; const sf = this.sim.veg.cutFor(t.kind), at = G => G[Math.min(l, 2, G.length - 1)], o = l > 2 ? { main: false } : { shadow: false }, w = l > 2 ? sp.wood[Math.min(sp.wood.length - 1, 2)] : at(sp.wood); B = [new PropBatch(this.sim.R, w, sf.wood, l > 2 ? 240 : 120, o), sp.leaves ? new PropBatch(this.sim.R, l > 2 ? sp.leaves[1] : at(sp.leaves), sf.leaf, l > 2 ? 240 : 120, o) : null]; B.forEach(p => p?.begin()); this.batches.set(key, B); return B;
+    const key = t.sp * 4 + l; let B = this.batches.get(key); if (B) return B; const sf = this.sim.veg.cutFor(t.kind), at = G => G[Math.min(l, 2, G.length - 1)], o = l > 2 ? { main: false } : { shadow: false }, w = l > 2 ? sp.wood[Math.min(sp.wood.length - 1, 2)] : at(sp.wood); B = [new PropBatch(this.sim.R, w, sf.wood, l > 2 ? 240 : 120, o), sp.leaves ? new PropBatch(this.sim.R, cards(l > 2 ? sp.leaves[1] : at(sp.leaves)), sf.leaf, l > 2 ? 240 : 120, o) : null]; B.forEach(p => p?.begin()); this.batches.set(key, B); return B;
   }
   /** Draw every piece at a level of detail that suits its distance. */
   draw(cam, frustum) {

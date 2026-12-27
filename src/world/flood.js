@@ -82,7 +82,7 @@ export class Flood {
   /** Water that has come to rest, with nothing but resting water or dry ground round it, needs no reckoning: it is still there, and still seen. */
   calm(t) { const at = (o) => { const q = this.on.get(t.t + o); return !q || q.quiet > 1; }; return t.quiet > 1 && at(1) && at(-1) && at(TN) && at(-TN); }
   step(h) {
-    const { b, w, qx, qz, k, fz } = this, L = this.busy, r = h / DX;
+    const { b, w, qx, qz, k, fz } = this, L = this.busy, r = h / DX, lull = Math.max(0, 1 - 0.9 * h); // where the surface is as good as level, what still sloshes dies down
     // Which rows hold any water at all: between two dry ones nothing flows, and most of a flood's tiles are bank.
     for (const t of this.on.values()) { let m = 0; for (let z = 0; z < K; z++) for (let i = t.i0 + z * FN, e = i + K; i < e; i++) if (w[i] >= 0.001) { m |= 1 << z; break; } t.wet = m; }
     for (const t of L) { const e = this.on.get(t.t + 1), s = this.on.get(t.t + TN); t.run = t.wet | t.wet >>> 1 | (e ? e.wet : 0) | (s && s.wet & 1 ? 1 << K - 1 : 0); }
@@ -91,12 +91,12 @@ export class Flood {
       for (let z = 0; z < K; z++) if (!(t.run >>> z & 1)) { const i = t.i0 + z * FN; qx.fill(0, i, i + K); qz.fill(0, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
         const wi = w[i], bi = b[i], ei = bi + wi; for (let d = 0; d < 2; d++) {
           const q = d ? qz : qx, j = d ? i + FN : i + 1; if ((d ? z === K - 1 && !s : x === K - 1 && !e) || m && (fz[i] || fz[j]) || B && B[d * K * K + z * K + x] === 1) { q[i] = 0; continue; } const wj = w[j]; if (wi + wj < 0.002) { q[i] = 0; continue; } const bj = b[j], ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj); if (hf < 0.004) { q[i] = 0; continue; }
-          const c = hf < 5 ? hf : 5; let v = q[i]; v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; if (B) { const e = B[d * K * K + z * K + x]; if (e === 2 && v > 0 || e === 3 && v < 0) v = 0; } q[i] = v > l ? l : v < -l ? -l : v;
+          const c = hf < 5 ? hf : 5; let v = q[i]; v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; if (ei - ej < 0.012 && ej - ei < 0.012) v *= lull; if (B) { const e = B[d * K * K + z * K + x]; if (e === 2 && v > 0 || e === 3 && v < 0) v = 0; } q[i] = v > l ? l : v < -l ? -l : v;
         }
       }
     }
     // no cell may give more than it holds
-    for (const t of L) for (let z = 0; z < K; z++) if (!(t.wet >>> z & 1)) { const i = t.i0 + z * FN; k.fill(1, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = ((a > 0 ? a : 0) + (c < 0 ? -c : 0) + (d > 0 ? d : 0) + (e < 0 ? -e : 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
+    for (const t of L) for (let z = 0; z < K; z++) if (!(t.wet >>> z & 1)) { const i = t.i0 + z * FN; k.fill(0, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { if (w[i] <= 0) { k[i] = 0; continue; } const a = qx[i], c = qx[i - 1], d = qz[i], e = qz[i - FN], out = ((a > 0 ? a : 0) + (c < 0 ? -c : 0) + (d > 0 ? d : 0) + (e < 0 ? -e : 0)) * r; k[i] = out > w[i] ? w[i] / out : 1; }
     for (const t of L) for (let z = 0; z < K; z++) if (t.run >>> z & 1) for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) { let q = qx[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + 1]; qx[i] = q; q *= r; w[i] -= q; w[i + 1] += q; } q = qz[i]; if (q !== 0) { q *= q > 0 ? k[i] : k[i + FN]; qz[i] = q; q *= r; w[i] -= q; w[i + FN] += q; } }
     for (const t of L) for (let n = 0; n < t.res.length; n++) { const i = t.res[n]; w[i] = Math.max(0, t.lev[n] - b[i]); }
   }
@@ -105,7 +105,7 @@ export class Flood {
     if (C.rate < 0) { this.rewind(C.t); this.draw(); return; } if (!this.on.size) { if (this.hist.length && this.hist[this.hist.length - 1].m.size) this.hist.push({ t: C.t, m: new Map() }); this.mesh.visible = false; return; }
     let H = Math.min(dt * Math.min(C.rate, 6), 0.16); if (this.vmax < 1.6 && this.hmax < 0.8 && this.on.size > 4 && (this.owe = (this.owe || 0) + H) < 0.05) H = 0; else { H = Math.max(H, this.owe || 0); this.owe = 0; } if (H > 0) { // a calm puddle is looked at half as often
       for (const t of this.on.values()) { t.g = 1; t.ax = t.az = 0; t.ts = 1; t.mask = false; let y = this.b[t.i0 + 16 * FN + 16]; _p.set(t.cx, y + 0.5, t.cz); if (fd.list.length) { const g = fd.accelAt(_p, _a); t.g = clamp(g, 0.02, 6); t.ax = clamp(_a.x, -40, 40); t.az = clamp(_a.z, -40, 40); } fd.windAt(_p, _w); const l = _w.length(); t.wx = _w.x * l * 0.0009; t.wz = _w.z * l * 0.0009; for (const f of fd.list) if (f.type === F.TIME && f.k > 0.3 && Math.hypot(f.p.x - t.cx, f.p.z - t.cz) < f.r + 18) this.still(t, f); if (l > 9 || t.mask || t.g !== 1 || Math.abs(t.ax) + Math.abs(t.az) > 0.05) t.quiet = 0; }
-      const n = clamp(Math.ceil(H * (Math.sqrt(G * Math.max(0.5, this.hmax) * this.gmax) + this.vmax) / (0.6 * DX)), 1, 6), h = H / n; this.busy = [...this.on.values()].filter(t => !this.calm(t)); if (this.busy.length) for (let i = 0; i < n; i++) this.step(h); this.spread(); if ((this.slow += H) > 0.12) { this.soakIn(this.slow); this.slow = 0; }
+      const fastest = Math.sqrt(G * Math.max(0.5, this.hmax) * this.gmax) + this.vmax; this.busy = [...this.on.values()].filter(t => !this.calm(t)); if (S.mobile && C.rate <= 1 && this.busy.length > 6) H = Math.min(H, 0.6 * DX / fastest); /* a whole river let loose: one step a picture, and if need be it runs a little slower */ const n = clamp(Math.ceil(H * fastest / (0.6 * DX) - 1e-6), 1, 6), h = H / n; if (this.busy.length) for (let i = 0; i < n; i++) this.step(h); this.spread(); if ((this.slow += H) > 0.12) { this.soakIn(this.slow); this.slow = 0; }
       if ((this.hT += H) > 0.4) { this.hT = 0; this.remember(C.t); }
     }
     this.draw();
@@ -144,8 +144,8 @@ export class Flood {
 
   // --- drawing --------------------------------------------------------------------------------------------
   draw() {
-    const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > (S.mobile ? 3 : 14), odd = this.odd ^= 1; for (const t of this.on.values()) {
-      if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (t.seen && (many && (t.t & 1) !== odd || S.clock.rate > 0 && this.calm(t))) continue; t.seen = 1; put++;
+    const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > (S.mobile ? 3 : 14), odd = this.odd = (this.odd + 1) & 3, F0 = S.focus; for (const t of this.on.values()) {
+      if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (t.seen && (many && (this.on.size > 9 && (t.cx - F0.x) ** 2 + (t.cz - F0.z) ** 2 > 3000 ? (t.t + (t.z << 1) & 3) !== odd : (t.t + t.z & 1) !== (odd & 1)) || S.clock.rate > 0 && this.calm(t))) continue; t.seen = 1; put++;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
         const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
