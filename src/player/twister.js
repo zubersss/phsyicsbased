@@ -62,7 +62,7 @@ function dress(S, q, h, b, sea) {
 /** One step of a tornado. P: the powers, q: its field, fn: the column that is drawn. */
 export function twist(P, q, fn, h) {
   const S = P.s, g = S.ground; wander(S, q, fn, h); const W = q.whirl || S.whirl.open(q, 0, { lean: fn.lean }); if (q.cut) return; const st = S.sky.rainAt(q.p.x, q.p.z), volt = q.volt > 0 ? S.weave.surge(q, h) : 0; q.s = lerp(q.s, q.base + st * 18 + volt * 12, Math.min(1, h));
-  if (S.clock.rate <= 0) return; const [sea, fire, bio] = gather(S, q, W, h), b = bio.indexOf(Math.max(...bio)); q.hot = damp(q.hot || 0, sea > 0.5 ? 0 : fire > 0.15 ? 1 : 0, fire > 0.15 ? 1.4 : 0.14, h); q.wet = damp(q.wet || 0, sea > 0.4 || q.soak > S.clock.t ? 1 : W.load.water, 1.5, h); fn.glow = q.hot;
+  if (S.clock.rate <= 0) return; const [sea, fire, bio] = gather(S, q, W, h), b = bio.indexOf(Math.max(...bio)); q.hot = damp(q.hot || 0, sea > 0.5 ? 0 : fire > 0.15 ? 1 : 0, fire > 0.15 ? 1.4 : 0.14, h); q.wet = damp(q.wet || 0, sea > 0.4 || q.soak > S.clock.t ? 1 : W.load.water, 1.5, h); fn.glow = q.hot > 0.05 ? q.hot : -(q.sea2 || 0); // below nought: it stands in water
   S.whirl.tint(W, _c); if (volt > 0.1) _c.set(0.34, 0.42, 0.62).multiplyScalar(1 + (rand() < 0.3 ? 1.5 * rand() : 0)); else if (q.hot > 0.25) _c.lerp(_v.set(1, 0.36, 0.06), q.hot); fn.col.lerp(_c, Math.min(1, h * 2)); fn.thick = damp(fn.thick ?? 0.55, clamp(0.5 + S.whirl.sum(W) * 0.6, 0.5, 1.15), 1.5, h);
   water(S, q, W, h, sea); dress(S, q, h, b, sea);
   if (W.load.snow > 0.15 && bio[3] < 0.5 && rand() < h * 8) { const a = rand() * TAU, r = rand() * q.r * 2; g.disc(q.p.x + Math.cos(a) * r, q.p.z + Math.sin(a) * r, q.r * 0.7 + 2, (i, f) => { g.snow[i] = Math.min(1, g.snow[i] + f * 0.25 * W.load.snow); }); }
