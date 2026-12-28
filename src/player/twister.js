@@ -25,9 +25,9 @@ function gather(S, q, W, h) {
 }
 
 /** Take leaves off tree t, let them be seen coming off, and give whatever carries them their share. `n`: how many leaves at most; says how many it used. */
-export function defoliate(S, t, k, W = null, n = 12, force = 0.35) {
+export function defoliate(S, t, k, W = null, n = 12, force = 0.35, dense = 1) {
   const a = S.veg.shear(t, k, S); if (!a) return 0; if (W) { S.whirl.take(W, 'leaf', a * 0.05 * Math.min(1.5, t.H / 12), t.hue * 0.8 + (t.kind === 'pine' ? 0 : 0.1)); S.whirl.take(W, 'twig', a * 0.012); } t.shake = Math.max(t.shake || 0, Math.min(0.3, a * 4)); const cam = S.R.cam.position; if (Math.hypot(t.x - cam.x, t.z - cam.z) > 130) return 0;
-  let c = a * t.H * 5; c = Math.min(n, (c | 0) + (rand() < c % 1 ? 1 : 0)); const m = t.m.elements; for (let i = c; i > 0; i--) { const an = rand() * TAU, r = t.H * 0.26 * Math.sqrt(rand()), u = t.H * (0.45 + rand() * 0.45) / t.s; _p.set(m[12] + m[4] * u + Math.cos(an) * r, m[13] + m[5] * u + (rand() - 0.5) * r * (1 - Math.abs(m[5]) / t.s), m[14] + m[6] * u + Math.sin(an) * r); S.fields.windAt(_p, _v).multiplyScalar(force); S.fx.emit(PT.LEAF, _p, _v, 6 + rand() * 4, 0.13 + rand() * 0.09, clamp(t.hue + (rand() - 0.5) * 0.4)); } return c;
+  const far = 1 + Math.hypot(t.x - cam.x, t.z - cam.z) / 55; let c = a * t.H * 5 * dense; c = Math.min(n, (c | 0) + (rand() < c % 1 ? 1 : 0)); const m = t.m.elements; for (let i = c; i > 0; i--) { const an = rand() * TAU, r = t.H * 0.26 * Math.sqrt(rand()), u = t.H * (0.45 + rand() * 0.45) / t.s; _p.set(m[12] + m[4] * u + Math.cos(an) * r, m[13] + m[5] * u + (rand() - 0.5) * r * (1 - Math.abs(m[5]) / t.s), m[14] + m[6] * u + Math.sin(an) * r); S.fields.windAt(_p, _v).multiplyScalar(force); S.fx.emit(PT.LEAF, _p, _v, 6 + rand() * 4, (0.13 + rand() * 0.09) * far, clamp(t.hue + (rand() - 0.5) * 0.4)); } return c;
 }
 /** Leaves first, then twigs, then the tree. */
 function strip(S, q, W, h) {

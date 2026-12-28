@@ -108,7 +108,7 @@ export class Sky {
     { const h = this.hour, low = Math.max(Math.exp(-(((h - 6.6) / 2.4) ** 2)), 0.62 * Math.exp(-(((h - 19) / 2) ** 2))); u.uVale.value = clamp(0.34 + 0.66 * low + st * 0.2); } u.uFogP.value.set(o.f[0] * 0.25 * (1 + st * 2.6) * (1 - 0.34 * H), o.f[1], o.f[2], Math.min(0.97, o.f[3] + st * 0.03));
     const sun = u.uSunCol.value.copy(o.c[3]).lerp(this._s ||= lin('#fff0da'), (this.high || 0) * 0.6).multiplyScalar(smooth(-0.07, 0.10, e) * lerp(2.7, 3.1, dayK)); u.uKeyDir.value.copy(sd); u.uKeyCol.value.copy(sun);
     if (e < -0.03) { u.uKeyDir.value.set(-sd.x, Math.abs(sd.y) * 0.8 + 0.12, -sd.z).normalize(); u.uKeyCol.value.copy(NIGHT.c[3]).multiplyScalar(0.62 * smooth(-0.03, -0.16, e)); } else u.uKeyDir.value.y = Math.max(u.uKeyDir.value.y, 0.075), u.uKeyDir.value.normalize();
-    u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash * (1 - 0.75 * Math.min(1, this.tired || 0)); // the eye gets used to it when one stroke follows the other
+    u.uKeyCol.value.multiplyScalar(1 - st * 0.72); u.uNight.value = night; u.uStorm.value = st; u.uFlash.value = this.flash * 0.62 * (1 - 0.75 * Math.min(1, this.tired || 0)); // the eye gets used to it when one stroke follows the other
     u.uAurora.value = night * (0.25 + this.w[3] * 0.9);
     R.pVol.uniforms.uMist.value = lerp(0.008 + this.w[0] * 0.007 + this.w[2] * 0.013, 0.014, 1 - dayK) * (1 + st * 0.6); const c = R.pComp.uniforms; c.uGrade.value.set(o.g[0], o.g[1], 0, 0); c.uExpo.value = lerp(1 - 0.17 * this.w[3], 1.4, night) * (1 + 0.10 * H); R.pFinal.uniforms.uSharp.value = 0.9 + 0.2 * H;
     this.harmonics(R);

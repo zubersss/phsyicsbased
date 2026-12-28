@@ -21,7 +21,7 @@ export class Particles {
       uniform sampler2D t0,t1,t2; uniform float uDt,uFlood; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
       const vec4 K[16]=vec4[16](${K.map(k => `vec4(${k.map(x => x.toFixed(3)).join(',')})`).join(',')});
       void main(){ ivec2 i=ivec2(gl_FragCoord.xy); vec4 a=texelFetch(t0,i,0); vec4 m=texelFetch(t2,i,0); o2=m; if(a.w<=0.){o0=vec4(0,-999,0,0);o1=vec4(0);return;} vec4 b=texelFetch(t1,i,0); vec3 p=a.xyz,v=b.xyz; int ty=int(b.w+.5); vec4 k=K[ty];
-        float dt=uDt*timeRateAt(p), ad=abs(dt); vec4 ac=accelAt(p); vec3 w=windAt(p); float sd=m.w;
+        float dt=uDt*timeRateAt(p), ad=abs(dt); vec4 ac=accelAt(p); vec3 w=windAt(p); float sd=m.w; if(ty<2||ty==11||ty==15){ float wl=length(w); if(wl>20.) w*=(20.+(wl-20.)*(.10+.12*sd))/wl; } // light things are carried, not shot: a leaf tumbles and never keeps up with a gale
         if(ty==0||ty==15||ty==6) w+=vec3(sin(uTime*2.+sd*60.),sin(uTime*1.3+sd*30.)*.6,cos(uTime*1.7+sd*50.))*1.0;
         if(ty==11) w+=vec3(sin(uTime*.9+sd*70.),sin(uTime*1.4+sd*31.)*.5,cos(uTime*.8+sd*43.))*.9+step(1.5,m.z)*vec3(sin(uTime*6.+sd*90.),sin(uTime*5.+sd*57.),cos(uTime*7.+sd*71.))*1.5; if(ty==14) w+=vec3(sin(uTime*.5+sd*70.),cos(uTime*.6+sd*31.),cos(uTime*.4+sd*43.))*.25;
         if(ty==2||ty==13) w+=(vec3(vnoise3(p*1.1+uTime),0.,vnoise3(p*1.1+9.-uTime))-vec3(.5,0,.5))*2.6;

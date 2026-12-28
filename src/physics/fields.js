@@ -145,7 +145,7 @@ vec3 windAt(vec3 p){
     int t=int(uFi[i].x+.5); if(t==4||t==5||t==6) continue;
     vec3 q=p-uFp[i].xyz, d=uFd[i].xyz; float R=uFp[i].w, s=uFd[i].w, P=uFi[i].z;
     if(t==1){ float a=dot(q,d); q-=d*a; float k=1.2+max(a,0.)*(P>0.?P:.22); w+=d*(s*exp(-dot(q,q)/(k*k))*smoothstep(-1.,1.,a)*smoothstep(R,R*.5,a)); }
-    else if(t==2){ float l2=dot(q,q), a=-dot(q,d), e=exp(-2.*l2/(R*R)); if(a>0.&&a<P) e=max(e,exp(-1.7*(l2-a*a)/(R*R))*smoothstep(1.,.45,a/P)*(.17+.09*sin(a*.42-uFi[i].y*11.))); w+=d*(s*e); }
+    else if(t==2){ float l2=dot(q,q), a=-dot(q,d), e=exp(-2.*l2/(R*R)); if(a>0.&&a<P) e=max(e,exp(-1.7*(l2-a*a)/(R*R))*smoothstep(1.,.3,a/P)*(.34+.24*sin(a*.42-uFi[i].y*11.))); w+=d*(s*e); }
     else if(t==3){ float r=length(q.xz), h=clamp(q.y/max(P,1.),0.,1.), c=R*(.22+.78*h), o=max(r-c,0.)/(R*.9);
       float e=s*exp(-o*o)*smoothstep(1.25,.9,q.y/max(P,1.)), iv=1./max(r,.4);
       w.xz+=e*(vec2(-q.z,q.x)*iv-q.xz*iv*.42); w.y+=e*.75*exp(-r*r/(c*c*1.6)); }
