@@ -146,6 +146,7 @@ const all = job => { let s; while (!(s = job.next()).done); return s.value; };
 // === THE BLADE ======================================================================================
 export class Blade {
   constructor(sim) {
+    this.kerfs = [];
     this.sim = sim; this.R = sim.R; this.cuts = []; this.blocks = []; this.slides = []; this.line = []; this.seam = new Seam(sim.R); this.keen = new Keen(sim); this.max = sim.mobile ? 70 : 170; this.most = sim.mobile ? 420 : 900; this.peaks = new Peaks(this, Soup);
     // Ground cut out in one piece looks as it did where it grew: every point remembers where it came from and how deep it lay.
     this.clod = sim.R.surface({ name: 'clod', attrs: 'in vec4 aO; in vec4 iA,iB,iC,iT;', vary: 'V vec4 vO; V vec3 vNo;', uni: '#define digAt(q) vec2(-vO.w,smoothstep(.02,.14,vO.w))\n', was: 'drift',
@@ -290,7 +291,7 @@ export class Blade {
       if (longest?.length > 5) { hill = yield* this.hill(longest, n, d, o, Math.max(0.1, T0 - e), high); yield; } if (hill && high > 0.1) { const [i, j] = this.took, L = longest; soil.push(L.filter(r => r.i <= i), L.filter(r => r.i >= j)); } for (const r of soil) if (r.length > 1 && !(r === longest && hill)) { yield* this.carve(r, n, k); yield; } this.wake(rays, n, d, o); yield;
       for (const q of tops) { const job = this.peaks.cut(q, T0, o); let s; while (!(s = job.next()).done) yield; const b = s.value; if (b) { if (q.steep) this.divide([b], n, d, 0.3); else this.peaks.go(b, n, d, Math.max(0.12, T0 - e), q); } yield; }
     }.call(this);
-    this.flash(o, a, b, reach); this.keen.air(o, mid, reach); S.magic.shake = Math.max(S.magic.shake, 0.12);
+    this.kerfs.push({ n, d, o: o.clone(), m: mid, r: reach, t: 0 }); if (this.kerfs.length > 3) this.kerfs.shift(); this.flash(o, a, b, reach); this.keen.air(o, mid, reach); S.magic.shake = Math.max(S.magic.shake, 0.12);
     const over = () => { this.line = this.line.filter(q => q !== ground); return false; }; this.line.push(ground); // one stroke's land at a time: the next begins on what this one has left
     S.tasks.push(h => { if (S.clock.rate < 0) return over(); e += h; if (this.line[0] !== ground) return true; while (this.room(this.busy ? 0.55 : 1)) { const t0 = performance.now(); let s = null; try { s = ground.next(); } finally { this.used += performance.now() - t0; if (!s || s.done) over(); } if (s.done) return false; } return true; });
     // Whole houses go a piece at a time; where something of one broke away meanwhile, all of it at once.
@@ -377,5 +378,5 @@ export class Blade {
   }
   /** The view itself is cut: along the line its two sides slip past each other for a tenth of a second. */
   shear(L) { const W = innerWidth, H = innerHeight, x = (L.x1 - L.x0) * W / H, y = L.y0 - L.y1, l = Math.hypot(x, y) || 1; this.R.pComp.uniforms.uSlit.value.set((L.x0 + L.x1) / 2, 1 - (L.y0 + L.y1) / 2, x / l, y / l); this.slit = { t: 0, l: l / 2 }; }
-  tick(dt) { const q = this.slit; if (q) { q.t += dt; const u = q.t / 0.3; this.R.pComp.uniforms.uSlit2.value.set(q.l, 0.011 * Math.pow(Math.max(0, 1 - q.t / 0.17), 2), Math.max(0, 1 - u) ** 2, 0); if (u >= 1) this.slit = null; } this.seam.tick(dt); this.keen.tick(dt); this.glide(dt); if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = 1.3; if (this.sim.clock.rate > 0) this.mend(); } void ST; void _q; }
+  tick(dt) { const q = this.slit; if (q) { q.t += dt; const u = q.t / 0.3; this.R.pComp.uniforms.uSlit2.value.set(q.l, 0.011 * Math.pow(Math.max(0, 1 - q.t / 0.17), 2), Math.max(0, 1 - u) ** 2, 0); if (u >= 1) this.slit = null; } { const K = this.kerfs, u = this.R.pLight.uniforms; for (const k of K) k.t += dt * Math.max(0, this.sim.clock.rate); while (K[0] && (K[0].t > 1.4 || this.sim.clock.rate < 0)) K.shift(); u.uKn.value = K.length; K.forEach((k, i) => { u.uKp.value[i].set(k.n.x, k.n.y, k.n.z, k.d); u.uKo.value[i].set(k.o.x, k.o.y, k.o.z, k.t); u.uKm.value[i].set(k.m.x, k.m.y, k.m.z, k.r); }); } this.seam.tick(dt); this.keen.tick(dt); this.glide(dt); if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = 1.3; if (this.sim.clock.rate > 0) this.mend(); } void ST; void _q; }
 }

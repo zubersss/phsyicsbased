@@ -271,7 +271,7 @@ export class Renderer {
 
     this.pLight = this.pass('lighting', `${H}${ATMOS}${SHADOWS}
       uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI;
-      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24],uPoolP[4],uPoolC[4]; uniform float uFlood;
+      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24],uPoolP[4],uPoolC[4]; uniform float uFlood; uniform int uKn; uniform vec4 uKp[3],uKo[3],uKm[3];
       layout(location=0) out vec4 o; layout(location=1) out vec4 oz;
       float stars(vec3 d){ vec3 q=d*190.; vec3 i=floor(q); float h=h31(i); vec3 c=fract(q)-.5; float tw=.65+.35*sin(uTime*2.+h*90.); return step(.9925,h)*smoothstep(.42,.0,length(c))*(.35+h*.0+fract(h*917.)*1.4)*tw; }
       // the last few centimetres of shadow that the shadow maps are too coarse to hold
@@ -315,10 +315,12 @@ export class Renderer {
         // light rippling on the river bed
         if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;
+        // where a blade has just passed: a thread of light on everything it went through, there at once, however long the pieces take to notice
+        for(int i=0;i<uKn;i++){ float h=abs(dot(P,uKp[i].xyz)-uKp[i].w), w=.010+z*.0011; if(h>w*9.) continue; vec3 q=P-uKo[i].xyz; float r=length(q), t=uKo[i].w; if(r>uKm[i].w||r>t*1100.||dot(q,uKm[i].xyz)<r*.42) continue; float e=t-r/1100.; c+=(mix(vec3(1.7,.9,3.2),vec3(2.8,2.6,3.4),exp(-e*9.))*smoothstep(w,w*.35,h)+vec3(.42,.16,.85)*exp(-h/w*.7)*.5)*exp(-e*2.1)*smoothstep(1.35,.9,e)*1.6; }
         vec4 f=fogAt(P); c=mix(c,f.rgb,f.a);
         if(bad(c)) c=vec3(0);
         o=vec4(min(c,vec3(60.)),1); oz=vec4(z);
-      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 } }, { CONTACT: q.contact });
+      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 }, uKn: { value: 0 }, uKp: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKo: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKm: { value: [0, 1, 2].map(() => new THREE.Vector4()) } }, { CONTACT: q.contact });
     // The sky as a light source: a small octahedral HDR map, blurred by its own mip chain for rough surfaces.
     this.pEnv = this.pass('env', `${H}${ATMOS} uniform sampler2D tCloudMap; uniform vec3 uCloud; out vec4 o; void main(){ vec3 d=octD(uv0*2.-1.); vec3 g=uAmbGnd*(.55+uKeyCol*.32*max(uKeyDir.y,0.)); vec3 c=skyGrad(vec3(d.x,max(d.y,.0),d.z)); if(d.y>.03){ vec2 q=uCam.xz+d.xz*min((uCloud.y-uCam.y)/d.y,2400.); float k=texture(tCloudMap,q/uCloud.x+.5).r; float cv=smoothstep(.36,.72,k)*smoothstep(.03,.22,d.y); vec3 lit=uKeyCol*(.20+.34*pow(max(dot(d,uKeyDir),0.),3.))+uAmbSky*.7; c=mix(c,lit*(1.-.45*smoothstep(.6,.95,k)),cv*.85); } c+=uSunCol*pow(max(dot(d,uSunDir),0.),220.)*3.*(1.-uStorm); o=vec4(mix(g,c,smoothstep(-.10,.05,d.y)),1.); }`, {});
 
