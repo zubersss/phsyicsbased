@@ -4,7 +4,7 @@ import { linArr, V3, TAU, rng } from '../core/util.js';
 import { RAPIER, PropBatch, hull } from '../physics/world.js';
 import { Heap, single } from '../render/heap.js';
 
-export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
+export const M = { DYED: 14, PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
 export class Shape {
   constructor(seed = 1) { this.p = []; this.n = []; this.c = []; this.m = []; this.uv = []; this.grain = 1; this.off = [0, 0]; this.r = rng(seed); this.ur = rng(seed + 91); this.x = new THREE.Matrix4(); this.far = { p: [], n: [], c: [], m: [], uv: [] }; this.lod = 0; }
   /** Everything is drawn twice over: once in full, and once for the distance, where chamfers, mullions and hinges are less than a dot. */
@@ -66,7 +66,7 @@ export const PROP_FRAG = /* glsl */`
 export function propSurface(R, extra = {}) {
   return R.surface({
     name: 'prop', attrs: 'in vec3 aCol; in float aMt; in vec2 aUv; in vec4 iA,iB,iC,iT;', vary: 'V vec3 vL; V vec3 vLn; V vec3 vCol; V float vMt; V vec4 vT; V vec2 vUv;', uni: 'uniform float uNight,uStorm;',
-    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT; vUv=aUv;', was: 'drift', frag: PROP_FRAG, ...extra,
+    vert: 'mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); wpos=position*rs+vec3(iA.w,iB.w,iC.w); wnor=normalize(normal*rs+1e-6); vL=position; vLn=normal; vCol=aCol; vMt=aMt; vT=iT; vUv=aUv; if(aMt>13.5){ int dk=int(iT.x*6.); vMt=1.; vCol*=dk==0?vec3(.13,.36,.27):dk==1?vec3(.50,.055,.035):dk==2?vec3(.075,.17,.36):dk==3?vec3(.62,.37,.07):dk==4?vec3(.55,.50,.40):vec3(.21,.09,.24); }', was: 'drift', frag: PROP_FRAG, ...extra,
   });
 }
 
