@@ -133,7 +133,7 @@ export class Physics {
   lay(n) { while (n-- > 0 && this.want.length) { const [, x, z] = this.want.pop(); if (this.grounds.has(z * LINE + x)) continue; this.tile(x, z, 16); this.fresh = true; } }
   under(x, z) { return this.grounds.has(((z + EDGE) / TILE | 0) * LINE + ((x + EDGE) / TILE | 0)); }
   /** Loose things where no ground is laid wait as they are until the wearer comes back. */
-  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held || b.lite) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.unhinge?.(); b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
+  rest() { this.fresh = false; for (const b of this.list) { if (b.fixed || b.held || b.lite) continue; const on = this.under(b.p.x, b.p.z); if (!on && b.enabled) { b.unhinge?.(); b.enabled = false; b.away = true; b.rb.setEnabled(false); } else if (on && b.away) { b.rb.setTranslation(b.p, false); b.rb.setRotation(b.q, false); b.enabled = true; b.away = false; b.rb.setEnabled(true); } } }
   /** One 25 m square of ground, as fine as it needs to be. A change too small to feel is not worth rebuilding it for, and
    *  only what the ground moved under is woken: rubble that is shaken awake all the time never settles. */
   tile(tx, tz, n) {

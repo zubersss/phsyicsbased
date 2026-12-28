@@ -26,8 +26,8 @@ export class Ships {
   /** Off the stage nothing has weight: out there it simply holds its course, and has its weight back when the stage comes to it. */
   beyond(s, dt, live) {
     const S = this.S, b = s.b, p = b.p; if (b.enabled) { b.enabled = false; b.away = true; b.rb.setEnabled(false); } if (!live) return; const h = Math.min(dt, 0.2); s.yaw ??= 0; if (!s.to || (s.look = (s.look || 0) - h) < 0) { s.look = 2; if (!s.to || Math.hypot(s.to.x - p.x, s.to.z - p.z) < 30) s.to = this.next(s, p) || s.to; }
-    if (s.to) s.yaw += clamp(wrapAngle(Math.atan2(s.to.x - p.x, s.to.z - p.z) - s.yaw) * 0.4, -0.13, 0.13) * h; const x = Math.sin(s.yaw), z = Math.cos(s.yaw), a = S.clock.t * 0.7 + s.seed * 9; p.x += x * s.speed * h; p.z += z * s.speed * h; p.y = S.terrain.waterLevel(p.x, p.z) + (s.kind === 'ship' ? 0.95 : 0.5); b.q.setFromEuler(_e.set(0.055 + Math.sin(a) * 0.04, s.yaw - Math.PI / 2, Math.sin(a * 0.8) * 0.025, 'YXZ')); b.v.set(x * s.speed, 0, z * s.speed); b.rb.setTranslation(p, false); b.rb.setRotation(b.q, false); b.draw();
-    if (S.phys.under(p.x, p.z)) { b.enabled = true; b.away = false; b.rb.setEnabled(true); b.setVel(b.v); }
+    if (s.to) s.yaw += clamp(wrapAngle(Math.atan2(s.to.x - p.x, s.to.z - p.z) - s.yaw) * 0.4, -0.13, 0.13) * h; const x = Math.sin(s.yaw), z = Math.cos(s.yaw), a = S.clock.t * 0.7 + s.seed * 9; p.x += x * s.speed * h; p.z += z * s.speed * h; p.y = S.terrain.waterLevel(p.x, p.z) + (s.kind === 'ship' ? 0.95 : 0.5); b.q.setFromEuler(_e.set(0.055 + Math.sin(a) * 0.04, s.yaw - Math.PI / 2, Math.sin(a * 0.8) * 0.025, 'YXZ')); b.v.set(x * s.speed, 0, z * s.speed); b.draw();
+    if (S.phys.under(p.x, p.z)) { b.rb.setTranslation(p, false); b.rb.setRotation(b.q, false); b.enabled = true; b.away = false; b.rb.setEnabled(true); b.setVel(b.v); }
   }
   tick(dt) {
     const S = this.S, T = S.terrain, live = S.clock.rate > 0 && dt > 0; let n = 0;
