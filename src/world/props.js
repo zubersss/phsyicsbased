@@ -7,7 +7,9 @@ import { Heap, single } from '../render/heap.js';
 export const M = { PAINT: 0, WOOD: 1, SHINGLE: 2, METAL: 3, CLOTH: 4, WINDOW: 5, STONE: 6, GLOW: 7, STRAW: 8, LEAF: 9, LEATHER: 12, SKIN: 13 };
 export class Shape {
   constructor(seed = 1) { this.p = []; this.n = []; this.c = []; this.m = []; this.uv = []; this.grain = 1; this.off = [0, 0]; this.r = rng(seed); this.ur = rng(seed + 91); this.x = new THREE.Matrix4(); }
-  at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { this.grain = 1; this.off = [this.ur() * 7, this.ur() * 7]; this.x.compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1)); return this; }
+  at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { this.grain = 1; this.off = [this.ur() * 7, this.ur() * 7]; this.x.compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1)); if (this.base) this.x.premultiply(this.base); return this; }
+  /** Everything after this is placed relative to m; null for the plain frame again. */
+  under(m) { this.base = m; return this.at(); }
   /** uv is in metres, v along the grain: along a box's longest side, up a lathe, up a wall. */
   tri(a, b, c, col, mat, na, nb, nc, uvs) {
     { const q = [a.x, a.y, a.z].map((_, i) => { const e = 'xyz', j = e[(i + 1) % 3], k = e[(i + 2) % 3]; return Math.abs((b[j] - a[j]) * (c[k] - a[k]) - (b[k] - a[k]) * (c[j] - a[j])); }), k = q[0] > q[1] && q[0] > q[2] ? 0 : q[1] > q[2] ? 1 : 2, g = this.grain === k ? (k === 1 ? 2 : k === 0 ? 1 : 0) : this.grain, h = 3 - k - g, e = 'xyz';[a, b, c].forEach((v, i) => { const u = uvs ? uvs[i] : [v[e[h]], v[e[g]]]; this.uv.push(u[0] + this.off[0], u[1] + this.off[1]); }); } const nn = na ? null : V3().subVectors(b, a).cross(V3().subVectors(c, a)).normalize(), ro = new THREE.Matrix3().setFromMatrix4(this.x);[[a, na], [b, nb], [c, nc]].forEach(([v, k]) => { const p = v.clone().applyMatrix4(this.x), q = (k || nn).clone().applyMatrix3(ro).normalize(); this.p.push(p.x, p.y, p.z); this.n.push(q.x, q.y, q.z); this.c.push(...col); this.m.push(mat); }); }

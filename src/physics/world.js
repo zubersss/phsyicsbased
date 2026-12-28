@@ -86,7 +86,7 @@ export class Body {
   read() { const t = this.rb.translation(); if (this.lost(t)) return; const r = this.rb.rotation(), v = this.rb.linvel(), k = this.ok ||= [0, 0, 0]; k[0] = t.x; k[1] = t.y; k[2] = t.z; this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.v.set(v.x, v.y, v.z); if (this.ts !== 1) this.v.multiplyScalar(1 / this.ts); }
   draw() { this.m.compose(this.p, this.q, this.scale); if (this.G) this.m.premultiply(this.G); if (this.sync) this.sync(this); if (this.batch) this.batch.set(this.slot, this.m, this.tint, this.burn, this.charge || 0, this.ts < 0.5 ? 1 : 0); }
   setVel(v) { if (this.gone || !(v.lengthSq() < 1e9)) return; if (this.lite) { this.v.copy(v); this.lite.slide = null; this.lite.rest = 0; return; } this.rb.setLinvel({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
-  impulse(v) { if (this.gone || !(v.lengthSq() < 1e18)) return; if (this.fixed) { if (v.length() / this.mass > this.strength * 0.55) this.release(); else return; } if (this.lite) { this.v.addScaledVector(v, 1 / this.mass); if (v.length() > this.mass * 0.6) this.lite.slide = null; this.lite.rest = 0; return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
+  impulse(v) { if (this.gone || !(v.lengthSq() < 1e18)) return; if (this.fixed) { const k = v.length() / this.mass; if (k > this.strength * 0.55) { this.release(); if (this.kit && k > this.strength * 1.5) { this.ph.smash?.(this, v, k); return; } } else return; } if (this.lite) { this.v.addScaledVector(v, 1 / this.mass); if (v.length() > this.mass * 0.6) this.lite.slide = null; this.lite.rest = 0; return; } this.rb.applyImpulse({ x: v.x * this.ts, y: v.y * this.ts, z: v.z * this.ts }, true); }
   spin(k) { if (this.gone) return; if (this.lite) { this.lite.w.set((rand() - 0.5) * k, (rand() - 0.5) * k, (rand() - 0.5) * k); return; } this.rb.setAngvel({ x: (rand() - 0.5) * k, y: (rand() - 0.5) * k, z: (rand() - 0.5) * k }, true); }
   teleport(p, q, v) { if (this.gone) return; this.rb.setTranslation(p, true); if (q) this.rb.setRotation(q, true); if (v) this.setVel(v); this.p.copy(p); if (q) this.q.copy(q); }
   /** A nailed-down piece (a wall, a fence rail) comes loose. */
@@ -97,7 +97,7 @@ export class Body {
   /** Fixed for good, as walls and stumps are, and not just lying where it came to rest. */
   get nailed() { return this.fixed && !this.dozing; }
   /** Pieces of what was cut or felled may do without the solver; everything else is its business. */
-  get plain() { return !!(this.cutBy || this.wood || this.tree || this.stone || this.kind === 'block') && !this.giant && (this.kind !== 'hill' || this.freed) && !this.gone; }
+  get plain() { return !!(this.cutBy || this.rubble || this.wood || this.tree || this.stone || this.kind === 'block') && !this.giant && (this.kind !== 'hill' || this.freed) && !this.gone; }
   /** Out of the solver: from now on it falls as a light body (light.js). `path` is the cut it goes down first. */
   lighten(path = null) {
     if (this.lite || !this.plain || this.held || !this.enabled || this.nailed || !path && this.think && !this.freed) return null; if (this.dozing) this.rouse(); this.unhinge?.(); const t = this.tree, x = this.wood, g = this.geom || this.batch?.geom; if (!this.horn) { if (!t && !x && !g) return null; this.horn = x ? this.ph.rods(x) : t ? rod(this.L * 0.48, this.R, t.kind === 'snag' ? null : [0, this.L * 0.26, 0, Math.min(2.2, t.H * 0.17)]) : horns(g, this.scale); }
@@ -244,7 +244,7 @@ export class Physics {
   burn(b, H, sim) { b.burn = Math.min(1, b.burn + H * 0.11); if (rand() < H * 16) { _a.copy(b.p); _a.x += (rand() - 0.5) * 0.8; _a.y += rand() * 0.5; _a.z += (rand() - 0.5) * 0.8; sim.fx.flame(_a, 0.5 + b.area * 0.3); } if (sim.ground.get(sim.ground.wet, b.p.x, b.p.z) > 0.5) { b.burning = false; b.warm = 0; } if (rand() < H * 0.8) { sim.ground.ignite(b.p.x, b.p.z, 0.3); this.near(b.p, 2.2, o => o !== b && o.heat(0.35)); } if (b.burn >= 1) { b.burning = false; if (b.fixed) b.release(); else if (!b.sync || b.wood) sim.breakBody(b, null, true); } b.dirty = true; if (b.fixed) b.draw(); }
   impact(e, sim) {
     const f = e.totalForceMagnitude(), a = this.byCol.get(e.collider1()), b = this.byCol.get(e.collider2()); if (!a !== !b && f > 900) { const t = sim.destroy.byCol.get(a ? e.collider2() : e.collider1()); if (t) sim.destroy.woods.hit(t, a || b, f * this.H); } for (const [x, y] of [[a, b], [b, a]]) {
-      if (!x) continue; const j = f * this.H; if (x.fixed) { if (x.dozing) { if (y && y.v.lengthSq() > 2.5 && j / x.mass > 0.7) x.rouse(); } else if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) x.release(); continue; } if (x.cool > this.clock.t) continue;
+      if (!x) continue; const j = f * this.H; if (x.fixed) { if (x.dozing) { if (y && y.v.lengthSq() > 2.5 && j / x.mass > 0.7) x.rouse(); } else if (y && y.v.length() > 5 && j / x.mass > x.strength * 0.02) { if (x.kit && j / x.mass > x.strength * 0.05) sim.breakBody(x, { p: y.p.clone(), v: y.v.clone().multiplyScalar(0.45) }); else x.release(); } continue; } if (x.cool > this.clock.t) continue;
       const sp = j / x.mass; if (sp > 1.3) { x.cool = this.clock.t + 0.12; sim.thud(x, sp); if (x.hp < Infinity && sp > x.hp) sim.breakBody(x); }
     }
   }

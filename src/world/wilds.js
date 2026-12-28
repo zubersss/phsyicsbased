@@ -9,6 +9,7 @@ import { SITES } from './shape.js';
 const C = RAPIER.ColliderDesc, beam = '#5a3c2a', plank = '#94704e', stone = '#a49c98', pale = '#cfc6b8', red = '#b4553a', jade = '#3f7a70';
 const box = (a, b, c, x = 0, y = 0, z = 0, d = 400) => C.cuboid(a / 2, b / 2, c / 2).setTranslation(x, y, z).setDensity(d);
 
+import { restore } from './house.js';
 export class Wilds {
   constructor(v) {
     this.v = v; this.sim = v.sim; this.T = v.T; this.fires = []; this.decks = []; this.glow = []; this.homes = {}; this.r = rng(515); this.at = Object.fromEntries(SITES.map(s => [s.id, { ...s, y: this.T.info.sites[s.id] }]));
@@ -94,7 +95,7 @@ export class Wilds {
     for (const f of this.fires) { const D = f.distanceToSquared(F); if (D > 32400 || f.body && !f.body.fixed) continue; const wet = sim.sky.rainAt(f.x, f.z) > 0.35 && !f.body; if (wet) { f.out = 12; continue; } if ((f.out = (f.out || 0) - dt) > 0) continue; const p = V3(f.x + (Math.random() - 0.5) * 0.5, f.y + 0.2, f.z + (Math.random() - 0.5) * 0.5); if (Math.random() < dt * (D < 3600 ? 30 : 12)) sim.fx.flame(p, f.body ? 0.95 : 0.6); p.set(f.x, f.y + 1.1, f.z); if (D < 14400) R.light(p, f.body ? 20 : 11, 5.6, 2.5, 0.7); if (Math.random() < dt * 1.6) sim.fx.emit(2, p, V3((Math.random() - 0.5) * 0.3, 1.1, (Math.random() - 0.5) * 0.3), 5, 0.3, 0.8); }
   }
   /** Whoever lives there puts it right again, once the one who broke it is far off. */
-  mend(sim) { const F = sim.focus; for (const b of this.v.loose) { const a = b.anchor?.p; if (!a || b.held || Math.max(Math.abs(a.x), Math.abs(a.z)) < 400 || a.distanceTo(F) < 300 || b.p.distanceTo(F) < 220 || sim.clock.t - (b.loose || 0) < 40) continue; if (b.away) { b.away = false; b.enabled = true; b.rb.setEnabled(true); } b.shake = 0; b.burn = 0; if (b.house?.down) b.house.down--; b.refix(); } }
+  mend(sim) { const F = sim.focus; for (const b of this.v.loose) { const a = b.anchor?.p; if (!a || b.held || Math.max(Math.abs(a.x), Math.abs(a.z)) < 400 || a.distanceTo(F) < 300 || b.p.distanceTo(F) < 220 || sim.clock.t - (b.loose || 0) < 40) continue; if (b.away) { b.away = false; b.enabled = true; b.rb.setEnabled(true); } b.shake = 0; b.burn = 0; if (!b.enabled) restore(this.v, b); b.refix(); } }
   /** The place somebody is standing in, if it has a name. */
   here(p) { for (const s of SITES) if (Math.hypot(p.x - s.x, p.z - s.z) < s.r + 34) return s; return null; }
 }
