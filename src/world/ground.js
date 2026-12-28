@@ -41,8 +41,8 @@ export class Ground {
     this.fires = n;
     // slow chemistry, a few rows at a time
     const rows = 16, k = dt * W / rows, z1 = ST.oz * 8, x1 = ST.ox * 8; for (let q = 0; q < rows; q++) {
-      const z = z1 + (this.row = (this.row + 1) % W), Z = -EDGE + (z + 0.5) * C; for (let x = x1; x < x1 + W; x++) {
-        const i = z * G + x, X = -EDGE + (x + 0.5) * C, r = sim.sky.rainAt(X, Z), cold = r > 0.02 || snow[i] > 0 ? this.T.land(X, Z, 3) : 0;
+      const z = z1 + (this.row = (this.row + 1) % W), Z = -EDGE + (z + 0.5) * C; let r = 0; for (let x = x1; x < x1 + W; x++) {
+        const i = z * G + x, X = -EDGE + (x + 0.5) * C; if (!(x - x1 & 7)) r = sim.sky.rainAt(X, Z); const cold = r > 0.02 || snow[i] > 0 ? this.T.land(X, Z, 3) : 0;
         if (r > 0.02) { if (cold > 0.5) snow[i] = Math.min(1, snow[i] + k * r * 0.03); else wet[i] = Math.min(1, wet[i] + k * r * 0.075); }
         else { wet[i] = Math.max(0, wet[i] - k * (0.008 + (sim.sky.day > 0.3 ? 0.007 : 0))); }
         if (cold < 0.5) snow[i] = Math.max(0, snow[i] - k * 0.012); if (!fire[i]) burn[i] = Math.max(0, burn[i] - k * (rew ? 0.35 : 0.0035 + wet[i] * 0.006));

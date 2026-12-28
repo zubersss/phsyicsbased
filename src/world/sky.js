@@ -60,16 +60,21 @@ export class Sky {
   tick(dt, sim) {
     const cdt = dt * this.clock.rate; this.hour = (this.hour + cdt * 24 / this.dayLen + this.scrub * dt + 48) % 24; this.u.uCloudT.value += cdt * (1 + Math.abs(this.scrub) * 90);
     // --- cloud map: advect, relax toward the weather, decay charge
-    this.acc = (this.acc || 0) + dt; if (this.acc > 0.045) {
+    this.acc = (this.acc || 0) + dt; if (this.job) this.job(Math.ceil(N * dt / 0.075)); else if (this.acc > 0.075) {
       const h = this.acc * clamp(this.clock.rate, -30, 30) * (1 + Math.abs(this.scrub) * 40) * (this.scrub < 0 ? -1 : 1), H = Math.abs(h); this.acc = 0; const c = SIZE / N, W = this.fields.wind, gx = W.x * 1.7 / c * h, gz = W.z * 1.7 / c * h, [A, B, C] = this.b, F = this.fields.list.filter(f => f.type === 3 || f.type === 4 || f.type === 6);
-      this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        const i = y * N + x; let vx = gx, vz = gz;
-        for (const f of F) { let px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
-        const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N, bl = s => (s[a + p] * (1 - fx) + s[a + q] * fx) * (1 - fz) + (s[b2 + p] * (1 - fx) + s[b2 + q] * fx) * fz;
-        const cut = bl(this.cut) * heal, ch = bl(this.ch) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(this.target(i), Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(bl(this.d), tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
-      }
-      this.b = [this.d, this.ch, this.cut]; this.d = A; this.ch = B; this.cut = C; this.upload();
+      this.off[0] += gx; this.off[1] += gz; const rel = Math.min(1, 0.05 * H), dec = Math.exp(-0.0085 * H), heal = Math.exp(-0.03 * H), sc = this.cut, sh = this.ch, sd = this.d, base = this.base, ox = N * 4 - Math.round(this.off[0]) % N, oz = N * 4 - Math.round(this.off[1]) % N, t0 = 1 - this.cover - 0.13, t1 = 1 - this.cover + 0.22; let row = 0;
+      // a few rows of it a picture, so that no one picture has to wait for the whole sky
+      this.job = rows => {
+        for (const y1 = Math.min(N, row + rows); row < y1; row++) for (let x = 0, y = row; x < N; x++) {
+          const i = y * N + x; let vx = gx, vz = gz;
+          for (const f of F) { let px = (x + 0.5) * c - SIZE / 2 - f.p.x, pz = (y + 0.5) * c - SIZE / 2 - f.p.z; const r = Math.hypot(px, pz); if (r > 420) continue; const e = Math.exp(-r * r / 30000) * f.k; if (f.type === 6) { vx *= 1 - e; vz *= 1 - e; } else if (f.type === 3) { const s = e * 34 * h / c / Math.max(r, 20); vx += (-pz - px * 0.35) * s; vz += (px - pz * 0.35) * s; } else if (f.p.y > 60) { const s = e * 60 * h / c / Math.max(r, 20); vx -= px * s; vz -= pz * s; } }
+          const sx = x - vx + N, sz = y - vz + N, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz, a = (iz % N) * N, b2 = ((iz + 1) % N) * N, p = ix % N, q = (ix + 1) % N, i0 = a + p, i1 = a + q, i2 = b2 + p, i3 = b2 + q, w0 = (1 - fx) * (1 - fz), w1 = fx * (1 - fz), w2 = (1 - fx) * fz, w3 = fx * fz;
+          const cut = (sc[i0] * w0 + sc[i1] * w1 + sc[i2] * w2 + sc[i3] * w3) * heal, ch = (sh[i0] * w0 + sh[i1] * w1 + sh[i2] * w2 + sh[i3] * w3) * dec; C[i] = cut; B[i] = ch; const tg = Math.max(smooth(t0, t1, base[(y + oz) % N * N + (x + ox) % N]) * 0.86, Math.min(1, ch * 1.5)) * (1 - clamp(cut)); A[i] = lerp(sd[i0] * w0 + sd[i1] * w1 + sd[i2] * w2 + sd[i3] * w3, tg, rel + (tg < 0.1 && cut > 0.4 ? 0.1 : 0));
+        }
+        if (row < N) return; this.job = null; for (const [now, old, next] of [[sd, this.copy[0], A], [sh, this.copy[1], B], [sc, this.copy[2], C]]) for (let i = 0; i < N * N; i++) { const e = now[i] - old[i]; if (e) next[i] = clamp(next[i] + e, 0, 4); } // what a power did to the clouds meanwhile is not lost
+        this.b = [this.d, this.ch, this.cut]; this.d = A; this.ch = B; this.cut = C; this.upload();
+      };
+      this.copy ||= [0, 1, 2].map(() => new Float32Array(N * N)); this.copy[0].set(sd); this.copy[1].set(sh); this.copy[2].set(sc); if (H > 0.4) this.job(N); // when time runs, all at once
     }
     // --- storm behaviour near the player
     const pl = sim.focus; this.storm = damp(this.storm, smooth(0.2, 0.75, this.ch[this.ci(pl.x, pl.z)]), 0.7, dt); this.rain = damp(this.rain, this.rainAt(pl.x, pl.z), 1, dt);
