@@ -37,7 +37,7 @@ export class Input {
 
 export class Player {
   constructor(sim) {
-    this.sim = sim; const T = sim.terrain, saved = sim.saved?.p; this.p = sim.focus; const s = saved || [31, 0, 214]; this.p.set(s[0], T.height(s[0], s[2]) + 0.1, s[2]); this.v = V3(); this.in = new Input(sim, document.getElementById('view')); this.w = new Wizard(sim.R, sim.shared);
+    this.sim = sim; const T = sim.terrain, saved = sim.saved?.p; this.p = sim.focus; const s = saved || [18, 0, 208]; this.p.set(s[0], T.height(s[0], s[2]) + 0.1, s[2]); this.v = V3(); this.in = new Input(sim, document.getElementById('view')); this.w = new Wizard(sim.R, sim.shared);
     const W = sim.phys.world; this.rb = W.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.p.x, this.p.y + 0.9, this.p.z)); this.col = W.createCollider(RAPIER.ColliderDesc.capsule(0.56, 0.32).setFriction(0.2), this.rb); const c = this.cc = W.createCharacterController(0.025); c.enableAutostep(0.42, 0.18, true); c.enableSnapToGround(0.45); c.setMaxSlopeClimbAngle(0.96); c.setMinSlopeSlideAngle(1.05); c.setApplyImpulsesToDynamicBodies(true); c.setCharacterMass(75);
     this.yaw = this.cy = Math.atan2(12 - this.p.x, 168 - this.p.z); this.cp = -0.12; this.dist = 4.8; this.zoom = 4.8; this.ground = true; this.air = 0; this.gliding = false; this.soaring = false; this.landing = false; this.swim = false; this.face = 0; this.land = 0; this.fov = 58; this.step = 0; this.root = 0; this.kick = V3(); this.side = 0.62; this.pivot = this.p.clone().add(V3(0, 1.6, 0)); this.aimD = V3(0, 0, 1); this.st = {};
   }
