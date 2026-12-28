@@ -14,6 +14,7 @@ import { Vegetation } from './world/vegetation.js';
 import { FarForest } from './world/far.js';
 import { Ships } from './life/ships.js';
 import { Aloft } from './world/aloft.js';
+import { Hearths } from './world/hearths.js';
 import { Litter } from './world/litter.js';
 import { Heft } from './world/heft.js';
 import { Grass } from './world/grass.js';
@@ -146,7 +147,7 @@ class Game {
     at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.blade.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3)); this.heft.tick(dt * clamp(clock.rate, 0, 3), dt);
     at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
     this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); at?.cpu('Water'); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
-    at?.cpu('Particles'); this.lamps(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); this.magic.update(dt); this.whirl.tick(dt, clamp(clock.rate, -7, 7)); this.fronts.tick(dt); this.ages.tick(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
+    at?.cpu('Particles'); this.lamps(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); (this.hearths ||= new Hearths(this)).tick(); this.magic.update(dt); this.whirl.tick(dt, clamp(clock.rate, -7, 7)); this.fronts.tick(dt); this.ages.tick(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
   /** Bring the land along: the stage, the forest and the fine surface of the water follow the wearer. */
   /** Where the living part of the land should lie: round the wearer, and from high up further out, where they are looking. */
