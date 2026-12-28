@@ -28,14 +28,14 @@ export class Cloth {
     for (let i = cols; i < n; i++) {
       const j = i * 3; let vx = (x[j] - v[j]) / h, vy = (x[j + 1] - v[j + 1]) / h, vz = (x[j + 2] - v[j + 2]) / h; v[j] = x[j]; v[j + 1] = x[j + 1]; v[j + 2] = x[j + 2];
       // flutter: air pushes on each patch a little differently
-      const t = env.time * 5 + i * 0.7, fl = 1 + 0.55 * Math.sin(t + x[j] * 5) * Math.sin(t * 0.63 + x[j + 1] * 7), k = dr * h * fl, sp = Math.min(1, k); vx += (w.x * 0.9 - vx) * sp; vy += (w.y - vy) * sp; vz += (w.z * 0.9 - vz) * sp; const l = Math.hypot(vx, vy, vz); if (l > 22) { const q = 22 / l; vx *= q; vy *= q; vz *= q; }
+      const c = i % cols / cols, t = env.time * 4.2 - i / n * 5, fl = 1 + 0.5 * Math.sin(t + c * 5) * Math.sin(t * 0.63 + c * 9 + 1.7), k = dr * h * fl, sp = Math.min(1, k); vx += (w.x * 0.9 - vx) * sp; vy += (w.y - vy) * sp; vz += (w.z * 0.9 - vz) * sp; const l = Math.hypot(vx, vy, vz); if (l > 22) { const q = 22 / l; vx *= q; vy *= q; vz *= q; }
       x[j] += vx * h + gx * hh + carry.x; x[j + 1] += vy * h + gy * hh + carry.y; x[j + 2] += vz * h + gz * hh + carry.z; v[j] += carry.x; v[j + 1] += carry.y; v[j + 2] += carry.z;
     }
     const N3 = n * 3, C3 = cols * 3, thick = this.thick, B = Cloth.caps, nc = caps.length; for (let c = 0; c < nc; c++) { const q = caps[c], o = c * 9, ex = q[3] - q[0], ey = q[4] - q[1], ez = q[5] - q[2]; B[o] = q[0]; B[o + 1] = q[1]; B[o + 2] = q[2]; B[o + 3] = ex; B[o + 4] = ey; B[o + 5] = ez; B[o + 6] = 1 / (ex * ex + ey * ey + ez * ez + 1e-9); B[o + 7] = q[6] + thick; B[o + 8] = q[7] - q[6]; }
     const { ki, kj, kl, ka, kb } = this, M = ki.length, fy = floorY + 0.015;
-    for (let it = 0; it < 4; it++) {
+    for (let it = 0; it < 3; it++) {
       for (let q = 0; q < M; q++) { const i = ki[q], j = kj[q], dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9, e = (d - kl[q]) / d, s = e * ka[q], t = e * kb[q]; x[i] += dx * s; x[i + 1] += dy * s; x[i + 2] += dz * s; x[j] -= dx * t; x[j + 1] -= dy * t; x[j + 2] -= dz * t; }
-      if (!(it & 1)) continue; // the body is felt on every second pass: cloth cannot get far in one
+      if (it === 1) continue; // the body is felt before and after: cloth cannot get far in one pass
       for (let j = C3, b = 0, i = cols; j < N3; j += 3, i++, b = b + 3 === C3 ? 0 : b + 3) {
         let X = x[j], Y = x[j + 1], Z = x[j + 2], dx = X - x[b], dy = Y - x[b + 1], dz = Z - x[b + 2]; const d = dx * dx + dy * dy + dz * dz, mx = len[i] * 1.03; if (d > mx * mx) { const s = mx / Math.sqrt(d); X = x[b] + dx * s; Y = x[b + 1] + dy * s; Z = x[b + 2] + dz * s; } { const hi = x[b + 1] - len[i] * 0.12 + 0.05; if (Y > hi) { Y += (hi - Y) * 0.6; v[j + 1] += (Y - v[j + 1]) * 0.5; } }
         for (let o = 0; o < nc * 9; o += 9) { const ax = X - B[o], ay = Y - B[o + 1], az = Z - B[o + 2], ex = B[o + 3], ey = B[o + 4], ez = B[o + 5]; let t = (ax * ex + ay * ey + az * ez) * B[o + 6]; t = t < 0 ? 0 : t > 1 ? 1 : t; dx = ax - ex * t; dy = ay - ey * t; dz = az - ez * t; const r = B[o + 7] + B[o + 8] * t, q = dx * dx + dy * dy + dz * dz; if (q < r * r) { const s = r / Math.sqrt(q + 1e-9) - 1; X += dx * s; Y += dy * s; Z += dz * s; v[j] += (X - v[j]) * 0.36; v[j + 1] += (Y - v[j + 1]) * 0.1; v[j + 2] += (Z - v[j + 2]) * 0.36; } }
@@ -44,9 +44,20 @@ export class Cloth {
     }
     for (let i = 0; i < x.length; i++) if (!(Math.abs(x[i]) < 1e5)) { this.reset(m); break; }
   }
+  /** How far this cloth stands off an upright axis, all round and row by row, for another that is worn over it. */
+  round(px, pz) {
+    const { x, cols, rows } = this, A = this.pol ||= new Float32Array(rows * 32), Y = this.poy ||= new Float32Array(rows); A.fill(0); for (let r = 0, j = 0; r < rows; r++) { let y = 0, a0 = 0, l0 = 0; for (let c = 0; c < cols; c++, j += 3) { const dx = x[j] - px, dz = x[j + 2] - pz, l = Math.hypot(dx, dz), a = Math.atan2(dx, dz); y += x[j + 1]; if (c) { let d = a - a0; d -= Math.round(d / 6.28319) * 6.28319; const n = Math.min(12, Math.ceil(Math.abs(d) * 7)); if (Math.abs(d) < 1.6) for (let k = 0; k <= n; k++) { const f = k / Math.max(1, n), b = (Math.floor((a0 + d * f) * 5.09296 + 64) & 31) + r * 32, q = l0 + (l - l0) * f; if (q > A[b]) A[b] = q; } } a0 = a; l0 = l; } Y[r] = y / cols; }
+    this.ax = px; this.az = pz;
+  }
+  /** Keep outside of what `u` has measured. */
+  over(u, gap) {
+    const { x, v, cols } = this, A = u.pol, Y = u.poy, R = Y.length; for (let j = cols * 3; j < x.length; j += 3) { const y = x[j + 1]; if (y > Y[0]) continue; let r = 0; while (r < R - 2 && Y[r + 1] > y) r++; if (y < Y[R - 1] - 0.12) continue; const t = Math.min(1, Math.max(0, (Y[r] - y) / (Y[r] - Y[r + 1] + 1e-6))), dx = x[j] - u.ax, dz = x[j + 2] - u.az, l = Math.hypot(dx, dz) || 1e-4, a = Math.atan2(dx, dz) * 5.09296 + 63.5, b = Math.floor(a), f = a - b, at = (r, b) => A[r * 32 + (b & 31)], R0 = (at(r, b) * (1 - f) + at(r, b + 1) * f) * (1 - t) + (at(r + 1, b) * (1 - f) + at(r + 1, b + 1) * f) * t; if (!R0) continue; const e = Math.min(R0 + gap, 0.75) - l; if (e <= 0) continue; const m = Math.min(e, 0.05) / l, ox = dx * m, oz = dz * m; x[j] += ox; x[j + 2] += oz; v[j] += ox * 0.8; v[j + 2] += oz * 0.8; }
+  }
   mesh() {
     const { x, cols, rows, up: U, C, R, tmp } = this, P = this.g.attributes.position.array, Nn = this.g.attributes.normal.array; this.g.attributes.aOld.array.set(P); const cr = (p0, p1, p2, p3, t) => 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < C; c++) { const k = Math.min(cols - 2, (c / U) | 0), t = c / U - k, a0 = Math.max(0, k - 1), a3 = Math.min(cols - 1, k + 2), b = r * cols; for (let d = 0; d < 3; d++) tmp[(r * C + c) * 3 + d] = t ? cr(x[(b + a0) * 3 + d], x[(b + k) * 3 + d], x[(b + k + 1) * 3 + d], x[(b + a3) * 3 + d], t) : x[(b + k) * 3 + d]; }
+    // what is drawn is a little smoother than what is reckoned: no thread stands up by itself
+    const X = this.sm ||= new Float32Array(x.length), W3 = cols * 3; X.set(x); for (let r = 1; r < rows; r++) for (let c = 0, j = r * W3; c < cols; c++, j += 3) for (let d = 0; d < 3; d++) { const l = c ? x[j - 3 + d] : x[j + d], q = c < cols - 1 ? x[j + 3 + d] : x[j + d], u = x[j - W3 + d], w = r < rows - 1 ? x[j + W3 + d] : 2 * x[j + d] - u; X[j + d] = x[j + d] * 0.60 + (c && c < cols - 1 ? (l + q) * 0.14 : x[j + d] * 0.28) + (u + w) * 0.06; }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < C; c++) { const k = Math.min(cols - 2, (c / U) | 0), t = c / U - k, a0 = Math.max(0, k - 1), a3 = Math.min(cols - 1, k + 2), b = r * cols; for (let d = 0; d < 3; d++) tmp[(r * C + c) * 3 + d] = t ? cr(X[(b + a0) * 3 + d], X[(b + k) * 3 + d], X[(b + k + 1) * 3 + d], X[(b + a3) * 3 + d], t) : X[(b + k) * 3 + d]; }
     for (let r = 0; r < R; r++) { const k = Math.min(rows - 2, (r / U) | 0), t = r / U - k, a0 = Math.max(0, k - 1) * C, a1 = k * C, a2 = (k + 1) * C, a3 = Math.min(rows - 1, k + 2) * C; for (let c = 0; c < C; c++) for (let d = 0; d < 3; d++) P[(r * C + c) * 3 + d] = t ? cr(tmp[(a0 + c) * 3 + d], tmp[(a1 + c) * 3 + d], tmp[(a2 + c) * 3 + d], tmp[(a3 + c) * 3 + d], t) : tmp[(a1 + c) * 3 + d]; }
     for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const l = (r * C + Math.max(0, c - 1)) * 3, q = (r * C + Math.min(C - 1, c + 1)) * 3, u = (Math.max(0, r - 1) * C + c) * 3, d = (Math.min(R - 1, r + 1) * C + c) * 3, ax = P[q] - P[l], ay = P[q + 1] - P[l + 1], az = P[q + 2] - P[l + 2], bx = P[d] - P[u], by = P[d + 1] - P[u + 1], bz = P[d + 2] - P[u + 2]; let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax; const s = 1 / (Math.hypot(nx, ny, nz) || 1), i = (r * C + c) * 3; Nn[i] = nx * s; Nn[i + 1] = ny * s; Nn[i + 2] = nz * s; }
     this.g.attributes.position.needsUpdate = true; this.g.attributes.normal.needsUpdate = true; this.g.attributes.aOld.needsUpdate = true;
