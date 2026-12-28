@@ -21,10 +21,14 @@ function shatter(w, h, n, seed) {
 
 /** One row over another of split shingles, seen from above: w wide, l down the slope, in a slab lying flat. */
 function shingles(s, w, l, col, seed, rows = Math.round(l / 0.42)) {
-  const r = rng(seed), d = l / rows; s.at(0, -0.05, 0).box(w, 0.06, l, beam, 1, 0.01); for (let k = 0; k < rows; k++) { const z1 = -l / 2 + (k + 1) * d + 0.06, z0 = z1 - d - 0.1; let x = -w / 2; while (x < w / 2 - 0.02) { const e = Math.min(w / 2, x + r.range(0.2, 0.34)), t = 0.035 + r.range(0, 0.02), dz = r.range(-0.035, 0.035), hi = 0.075 + t, a = linArr(shade(col, r.range(0.72, 1.18))), g = 0.008; const A = V3(x + g, hi, z1 + dz), B = V3(e - g, hi, z1 + dz), D = V3(x + g, 0.02, z0), E = V3(e - g, 0.02, z0), A2 = V3(x + g, hi - 0.04, z1 + dz), B2 = V3(e - g, hi - 0.04, z1 + dz); s.at(); s.quad(A, B, E, D, a, M.SHINGLE); s.quad(A2, B2, B, A, a, M.SHINGLE); s.tri(A2, A, D, a, M.SHINGLE); s.tri(B, B2, E, a, M.SHINGLE); x = e; } }
+  const r = rng(seed), d = l / rows; s.at(0, -0.05, 0).box(w, 0.06, l, beam, 1, 0.01); for (let k = 0; k < rows; k++) { const z1 = -l / 2 + (k + 1) * d + 0.06, z0 = z1 - d - 0.1; let x = -w / 2; while (x < w / 2 - 0.02) { const e = Math.min(w / 2, x + r.range(0.2, 0.34)), t = 0.035 + r.range(0, 0.02), dz = r.range(-0.035, 0.035), hi = 0.075 + t, a = linArr(shade(col, r.range(0.72, 1.18))), g = 0.008; const A = V3(x + g, hi, z1 + dz), B = V3(e - g, hi, z1 + dz), D = V3(x + g, 0.02, z0), E = V3(e - g, 0.02, z0), A2 = V3(x + g, hi - 0.04, z1 + dz), B2 = V3(e - g, hi - 0.04, z1 + dz); s.at(); s.quad(A, B, E, D, a, M.SHINGLE); s.near(() => { s.quad(A2, B2, B, A, a, M.SHINGLE); s.tri(A2, A, D, a, M.SHINGLE); s.tri(B, B2, E, a, M.SHINGLE); }); x = e; } }
 }
 /** Leaves and flowers in a box, or on a wall. */
-function sprig(s, x, y, z, k, col, r) { for (let i = 0; i < 3; i++) s.at(x, y, z, r.range(-0.9, 0.4), r.range(0, TAU), r.range(-0.5, 0.5)).slab([[-0.02 * k, 0], [0.045 * k, 0.05 * k], [0, 0.17 * k], [-0.045 * k, 0.05 * k]], 0.004, i % 2 ? '#5a8a34' : '#74a040', M.LEAF); if (col) for (let i = 0; i < 2; i++) s.at(x + r.range(-0.02, 0.02), y + 0.15 * k, z + r.range(-0.02, 0.02), 1.2 + i * 0.4, i * 1.57, 0).slab([[0, -0.05 * k], [0.035 * k, -0.02 * k], [0.05 * k, 0.02 * k], [0, 0.05 * k], [-0.05 * k, 0.02 * k], [-0.035 * k, -0.02 * k]], 0.006, col, M.PAINT); }
+function sprig(s, x, y, z, k, col, r) {
+  const some = (i, f) => (i ? s.near(f) : f()), a = r.range(-0.9, 0.4);
+  for (let i = 0; i < 3; i++) { const q = [i ? r.range(-0.9, 0.4) : a, r.range(0, TAU), r.range(-0.5, 0.5)]; some(i, () => s.at(x, y, z, ...q).slab([[-0.02 * k, 0], [0.045 * k, 0.05 * k], [0, 0.17 * k], [-0.045 * k, 0.05 * k]], 0.004, i % 2 ? '#5a8a34' : '#74a040', M.LEAF)); }
+  if (col) for (let i = 0; i < 2; i++) { const X = x + r.range(-0.02, 0.02), Z = z + r.range(-0.02, 0.02); some(i, () => s.at(X, y + 0.15 * k, Z, 1.2 + i * 0.4, i * 1.57, 0).slab([[0, -0.05 * k], [0.035 * k, -0.02 * k], [0.05 * k, 0.02 * k], [0, 0.05 * k], [-0.05 * k, 0.02 * k], [-0.035 * k, -0.02 * k]], 0.006, col, M.PAINT)); }
+}
 
 /** The parts. make draws one round its own middle; col is what the solver feels of it. */
 const boxed = (w, h, d, den) => () => C.cuboid(w / 2, h / 2, d / 2).setDensity(den);

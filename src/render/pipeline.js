@@ -171,7 +171,7 @@ export class Renderer {
     const s = this.q.scale * this.dyn, rw = Math.max(16, Math.round(ow * s / 2) * 2), rh = Math.max(16, Math.round(oh * s / 2) * 2);
     { const b = Math.max(-1.1, Math.log2(Math.max(0.35, s)) - 0.3); this.u.uMip.value.set(b, 2 ** b); } // drawn small, shown large: textures must be as sharp as the picture they end up in
     if (this.view && this.view.w === rw && this.view.h === rh) return;
-    if (this.view) this.disposeView(this.view); this.view = this.makeView(rw, rh, ow, oh); this.fresh = 2;
+    if (this.view) this.disposeView(this.view); this.view = this.makeView(rw, rh, ow, oh); this.fresh = 2; this.fineTo = Math.max(20, Math.min(46, rw * 0.032));
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   setQuality(name) { this.qname = name; this.q = tier(name, this.fine); this.dyn = 1; this.buildPasses(); this.buildShadows(); if (this.view) { this.disposeView(this.view); this.view = null; this.ow = 0; } if (this.css) this.resize(...this.css); }

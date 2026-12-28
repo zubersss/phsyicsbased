@@ -44,11 +44,11 @@ export class PropBatch {
   constructor(R, geom, surf, cap, { shadow = true, main = true, cascades = [0, 1, 2], shades = null, crown = false } = {}) { // shades: what throws the shadow in each map, where that is not the thing itself; crown: its shadow is left to the two wider maps, as it is for standing trees
     this.R = R; this.cap = cap; this.free = Array.from({ length: cap }, (_, i) => cap - 1 - i); this.data = new Float32Array(cap * 16); this.geom = geom; this.max = 0; this.n = 0; this.now = false;
     geom.boundingSphere || geom.computeBoundingSphere(); this.mid = geom.boundingSphere.center; this.rad = geom.boundingSphere.radius;
-    const lot = (opts, geom = this.geom) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
-    this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.mv = drifting(this.view.g, cap); } this.hot = 0; this.crown = crown; this.ball = null; this.sh = shadow ? [0, 1, 2].map(c => (cascades.includes(c) ? lot({ main: false, cascades: [c] }, shades?.[c] || geom) : null)) : []; this.g = this.view?.g; R.casters.add(this);
-    this.mesh = { remove: () => { for (const l of [this.view, ...this.sh].filter(Boolean)) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
+    const afar = geom.userData.far; const lot = (opts, geom = this.geom) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage), g = new THREE.InstancedBufferGeometry(); g.index = geom.index; for (const k in geom.attributes) g.setAttribute(k, geom.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4))); g.instanceCount = 0; const m = R.add(g, surf, opts); m.visible(false); return { buf, g, m }; };
+    this.was = new Float32Array(cap * 16); if (main) { this.view = lot({ shadow: false }); this.view.mv = drifting(this.view.g, cap); if (afar) { this.dim = lot({ shadow: false }, afar); this.dim.mv = drifting(this.dim.g, cap); } } this.crown = crown; this.ball = null; this.sh = shadow ? [0, 1, 2].map(c => (cascades.includes(c) ? lot({ main: false, cascades: [c] }, shades?.[c] || afar || geom) : null)) : []; this.g = this.view?.g; R.casters.add(this);
+    this.mesh = { remove: () => { for (const l of [this.view, this.dim, ...this.sh].filter(Boolean)) { l.m.remove(); if (l !== this.view) l.g.dispose(); } R.casters.delete(this); } };
   }
-  drop() { this.mesh.remove(); this.g?.dispose(); }
+  drop() { this.mesh.remove(); this.g?.dispose(); this.dim?.g.dispose(); }
   slot() { const s = this.free.pop(); if (s === undefined) return -1; this.max = Math.max(this.max, s + 1); return s; }
   release(s) { if (s < 0) return; this.data.fill(0, s * 16, s * 16 + 16); this.free.push(s); }
   set(s, m, t0 = 0, t1 = 0, t2 = 0, t3 = 0) { if (s < 0) return; const e = m.elements, a = this.data, o = s * 16; a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = t0; a[o + 13] = t1; a[o + 14] = t2; a[o + 15] = t3; }
@@ -60,15 +60,16 @@ export class PropBatch {
   see(R) { if (this.view) this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
   sort(l, R, shade) {
-    const a = this.data, b = l.buf.array, e = (this.now ? this.n : this.max) * 16, M = this.mid, D = shade ? null : this.mv.array, old = this.was, Q = this.now ? this.ball : null; let n = 0, hot = 0;
+    const a = this.data, e = (this.now ? this.n : this.max) * 16, M = this.mid, old = this.was, Q = this.now ? this.ball : null, far = shade ? null : this.dim, b0 = l.buf.array, D0 = shade ? null : l.mv.array, b1 = far?.buf.array, D1 = far?.mv.array, eye = R.cam?.position, reach = R.fineTo || 26; let n0 = 0, h0 = 0, n1 = 0, h1 = 0;
     for (let o = 0; o < e; o += 16) {
       const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
       let r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (Q) { const j = o / 4; if (Q[j + 3]) { x = Q[j]; y = Q[j + 1]; z = Q[j + 2]; r = Q[j + 3]; } } if (!(shade ? R.casts(x, y, z, r, this.crown) : R.sees(x, y, z, r))) continue; // a part of a thing is where that part is, not where the whole would be
-      for (let i = 0; i < 16; i++) b[n + i] = a[o + i]; n += 16; if (D && drift(D, n / 2 - 8, a, o, old, o)) hot = n / 2;
+      if (far && eye) { const u = x - eye.x, v = y - eye.y, w = z - eye.z, d = reach + r; if (u * u + v * v + w * w > d * d) { for (let i = 0; i < 16; i++) b1[n1 + i] = a[o + i]; n1 += 16; if (drift(D1, n1 / 2 - 8, a, o, old, o)) h1 = n1 / 2; continue; } }
+      for (let i = 0; i < 16; i++) b0[n0 + i] = a[o + i]; n0 += 16; if (D0 && drift(D0, n0 / 2 - 8, a, o, old, o)) h0 = n0 / 2;
     }
-    if (D) { const k = Math.max(hot, this.hot); if (k) { this.mv.clearUpdateRanges(); this.mv.addUpdateRange(0, k); this.mv.needsUpdate = true; } this.hot = hot; if (!this.now) old.set(e < a.length ? a.subarray(0, e) : a); }
-    l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; }
+    this.fill(l, n0, h0); if (far) this.fill(far, n1, h1); if (!shade && !this.now) old.set(e < a.length ? a.subarray(0, e) : a);
   }
+  fill(l, n, hot) { if (l.mv) { const k = Math.max(hot, l.hot || 0); if (k) { l.mv.clearUpdateRanges(); l.mv.addUpdateRange(0, k); l.mv.needsUpdate = true; } l.hot = hot; } l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; } }
 }
 
 export class Body {

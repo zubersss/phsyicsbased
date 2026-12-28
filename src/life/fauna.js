@@ -1,4 +1,5 @@
 // The food web. Nobody scripts a hunt: hunger, daylight, distance and fear decide who eats whom.
+import { Sphere } from 'three';
 import { V3, TAU, clamp, damp, lerp, smooth, rand, rng, wrapAngle } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { EDGE, VILLAGE, LAKE, TARN, ELDER, OVERLOOK, HALF, COVE, CASCADE } from '../world/terrain.js';
@@ -93,6 +94,7 @@ class Animal extends Actor {
 }
 
 const b0 = f => f.k === 'duck' || f.k === 'swan';
+const _f = new Sphere();
 export class Fauna {
   constructor(sim) {
     this.sim = sim; this.list = []; this.bands = []; this.hunters = []; this.flocks = []; this.sp = {}; const count = {}; const R = this.r = rng(4242), T = sim.terrain, put = (kind, x, z, n = 1, spread = 6) => { const band = { kind, n: this.list.length, x, z, spread, m: [] }; this.bands.push(band); for (let i = 0; i < n; i++) { let X = x, Z = z; for (let k = 0; k < 12; k++) { X = x + R.range(-spread, spread); Z = z + R.range(-spread, spread); if (KIND[kind].wet || KIND[kind].water ? T.depth(X, Z) > 0.7 : T.depth(X, Z) < 0 && T.slope(X, Z) > 0.75) break; } const a = new Animal(this, kind, V3(X, T.height(X, Z), Z)); a.home0 = a.home.clone(); band.m.push(a); this.list.push(a); count[kind] = (count[kind] || 0) + 1; } };
@@ -128,7 +130,7 @@ export class Fauna {
     const S = this.sim, rew = S.clock.rate < 0; this.q++; this.night = S.sky.night; const cam = S.R.cam.position;
     for (const a of this.list) {
       if (a.pocket) continue; if (a.cut && !rew) { if (!a.parted(dt * Math.min(S.clock.rate, 4))) { a.cut = null; a.gone = true; a.back = S.clock.t + 40; } continue; } if (a.gone) { if (!rew && S.clock.t > a.back && a.home.distanceTo(S.focus) > 55) { a.gone = false; a.dead = false; a.p.copy(a.home); a.v.set(0, 0, 0); a.hunger = 0.3; a.set('idle', 2); a.h.clear(); a.eaten = 0; } continue; } if (rew) { a.replay(); continue; } if (a.rewound) { a.rewound = false; a.tumbling = false; if (!a.dead) a.set('idle', 1); }
-      a.D = a.p.distanceTo(cam); if (a.D > 520) continue; const far = a.D > 130, ev = far ? 5 : 1; a.acc = (a.acc || 0) + dt; if ((this.q + a.id) % ev) continue; const h = Math.min(0.12, a.acc); a.acc = 0;
+      a.D = a.p.distanceTo(cam); if (a.D > 520) continue; const ev = a.D > 130 ? 5 : a.D < 30 || a.busy || a.tumbling ? 1 : (_f.center.copy(a.p), _f.radius = a.size + 3, !S.R.frustum.intersectsSphere(_f)) ? 3 : a.D > 70 ? 2 : 1; a.acc = (a.acc || 0) + dt; if ((this.q + a.id) % ev) continue; const h = Math.min(0.12, a.acc); a.acc = 0;
       if (a.dead) { a.body(h); a.halt(); if (a.eaten > 24 || S.clock.t - a.deadAt > 90) { a.gone = true; a.back = S.clock.t + 45; } a.record(h); continue; } if (a.fish) this.swim(a, h); else if (a.bird) this.wing(a, h); else if (a.up > 0 && !a.busy) a.climb(h); else { a.up = 0; a.tt -= h * a.ts; if (a.tt < 0 && !a.busy) { a.tt = 0.45 + rand() * 0.2; a.think(); } if (!a.busy) a.act(h); else a.halt(); a.body(h); if (a.D < 60 && !a.busy && a.mode !== 'eat') a.room(this.list); if (a.D < 40 && (a.kind === 'bear' || a.kind === 'horse' || a.kind === 'cow' || a.kind === 'boar')) this.bash(a); if (a.D < 55 && !a.tumbling && a.speed > 4 && a.size > 0.7) this.hooves(a, h); } a.call -= h; if (a.call < 0) { a.call = 14 + rand() * 40; if (a.awake() && a.kind !== 'wolf' && !a.busy) this.voice(a, 0.28); } a.record(h);
     }
     if (!rew && this.q % 5 === 0) this.range(this.bands[(this.q / 5) % this.bands.length]); if (!rew) this.flight(dt); for (const b of S.phys.list) if (b.flop > 0) { b.flop -= dt; if (!b.inWater && !b.held && rand() < dt * 3) { b.impulse(V3((rand() - 0.5), 1.4 + rand(), rand() - 0.5).multiplyScalar(b.mass * 1.4)); b.spin(8); } } if (show) this.draw(clamp(dt * S.clock.rate, -0.1, 0.1));
