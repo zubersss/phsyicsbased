@@ -227,7 +227,7 @@ export class Physics {
     const F = this.fields, T = this.T, quiet = !F.list.length;
     for (const b of this.list) {
       if (!b.enabled || b.lite) continue; if (b.inWater && !b.fixed && b.afloat !== undefined && (b.calmT -= H) < 0) { b.calmT = 0.5; if (Math.abs(T.waterLevel(b.p.x, b.p.z) - b.afloat) > 0.05) { b.afloat = undefined; b.rb.wakeUp(); } }
-      if (quiet && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
+      if ((quiet || b.ts === 1 && !F.near(b.p)) && (b.fixed || b.rb.isSleeping())) { if (b.burning) this.burn(b, H, sim); continue; }
       if (b.giant && !b.fixed) continue; const ts = Math.max(0.015, F.timeAt(b.p)); if (Math.abs(ts - b.ts) > 1e-3 && !b.fixed) { const k = ts / b.ts, v = b.rb.linvel(), w = b.rb.angvel(); b.rb.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); b.rb.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); b.ts = ts; b.dirty = true; }
       const g = F.accelAt(b.p, _acc); F.windAt(b.p, _w); const wind = _w.length(); if (b.dozing && g < 0.72) { b.rouse(); continue; } if (b.fixed) { const a = b.pull && !b.dozing ? b.pull(_acc, g, wind) : wind * wind * 0.6 * b.area * b.drag / b.mass + _acc.length() * 0.9; if (a > b.strength) { b.shake = (b.shake || 0) + H * a / b.strength; if (b.shake > 0.25 + (b.tint % 0.3) * 2) b.release(); } if (b.burning) this.burn(b, H, sim); continue; }
       const calm = g > 0.99 && _acc.lengthSq() < 0.04 && (wind < 7 || 0.6 * b.area * b.drag * wind * wind < b.mass * 2.2); if (calm && (b.rb.isSleeping() || !b.held && !b.think && !b.inWater && ts > 0.95 && this.settle(b, H))) { if (b.burning) this.burn(b, H, sim); continue; }

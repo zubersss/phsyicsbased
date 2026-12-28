@@ -55,6 +55,15 @@ export class Fields {
     }
   }
   /** Air velocity at p. */
+  /** Whether anything but the weather can be felt at p. Most of what lies about is far from all of it. */
+  near(p) {
+    for (const f of this.list) {
+      const x = p.x - f.p.x, z = p.z - f.p.z, d2 = x * x + z * z, R = f.r;
+      if (f.type === F.GUST) { const y = p.y - f.p.y, a = -(x * f.d.x + y * f.d.y + z * f.d.z), k = 3 * R; if (a > -k && a < f.param + k && d2 + y * y - a * a < k * k) return true; continue; }
+      const k = f.type === F.VORTEX ? R * 4 : f.type === F.BLAST ? R * 2 : f.type === F.JET ? R + 2 : R; if (d2 < k * k) return true;
+    }
+    return false;
+  }
   windAt(p, out, base = 1, calm = false) {
     const g = noise2((p.x - this.windOff.x) * 0.045, (p.z - this.windOff.y) * 0.045) * 0.5 + 0.5;
     out.copy(this.wind).multiplyScalar(base * (0.35 + 1.3 * g * g));

@@ -26,7 +26,8 @@ function touch(cx, cy, cz, nx, ny, nz, mu) {
 /** One step. l: p, q, v, w; pts: balls x, y, z, r in its own frame; k: how readily it turns about each of its axes; B: how far it reaches; air: how much the wind has to hold on to; float: above 1 it swims.
  *  While `slide` is set it goes down its cut and nowhere else; then the `bed`, the face it came off, still holds up what lies over it. Later the bed is whatever solid thing Physics.beneath finds below: that one is rough (mu), and it may lie there for good. */
 export function fall(l, dt, F, T) {
-  const { p, q, v, w } = l, on = F.list.length > 0; let h = dt, g = 1, gx = 0, gy = 0, gz = 0; if (on) { h *= l.ts = Math.max(0.015, F.timeAt(p)); g = F.accelAt(p, G); gx = G.x; gy = G.y; gz = G.z; } else l.ts = 1; if (h < 1e-5) return;
+  if (l.lie > 1.2 && !l.slide && l.v.lengthSq() < 0.7) { l.owed = (l.owed || 0) + dt; if (l.owed < 0.03) return; dt = Math.min(0.05, l.owed); l.owed = 0; } // what has all but come to rest is looked at every other step
+  const { p, q, v, w } = l, on = F.list.length > 0 && F.near(p); let h = dt, g = 1, gx = 0, gy = 0, gz = 0; if (on) { h *= l.ts = Math.max(0.015, F.timeAt(p)); g = F.accelAt(p, G); gx = G.x; gy = G.y; gz = G.z; } else l.ts = 1; if (h < 1e-5) return;
   const P = l.pts, s = l.slide; if (s) {
     if (on && (g < 0.6 || gx * gx + gy * gy + gz * gz > 9)) l.slide = l.bed = null; else {
       if ((s.wait -= h) > 0) { v.set(0, 0, 0); w.set(0, 0, 0); return; } if (s.begin) { s.begin(); s.begin = null; } s.v = Math.min(18, s.v + s.a * h); const d = s.v * h; s.s += d; p.x += s.d.x * d; p.y += s.d.y * d; p.z += s.d.z * d; v.copy(s.d).multiplyScalar(s.v);
@@ -41,9 +42,10 @@ export function fall(l, dt, F, T) {
   const wl = T.waterLevel(p.x, p.z), swims = wl > -50 && l.float > 1; if (wl > -50 && p.y - l.B * 0.5 < wl) { const k = Math.exp(-h * 1.7); T.flowAt(p.x, p.z, _a); const c = (1 - k) * (swims ? 1 : 0.3); vx = vx * k + _a.x * c; vy *= k; vz = vz * k + _a.z * c; wx *= k; wy *= k; wz *= k; }
   const n = sp > 14 || sp > 7 && l.near ? 2 : 1, e = h / n, bed = l.bed; let hit = 0; hard = 0;
   for (let u = 0; u < n; u++) {
-    p.x += vx * e; p.y += vy * e; p.z += vz * e; const a = Math.sqrt(wx * wx + wy * wy + wz * wz); if (a > 1e-4) { _q.setFromAxisAngle(_a.set(wx / a, wy / a, wz / a), a * e); q.premultiply(_q).normalize(); } frame(q, l.k); let up = 0, off = 0;
+    p.x += vx * e; p.y += vy * e; p.z += vz * e; const a = Math.sqrt(wx * wx + wy * wy + wz * wz); if (a > 1e-4) { _q.setFromAxisAngle(_a.set(wx / a, wy / a, wz / a), a * e); q.premultiply(_q).normalize(); } frame(q, l.k); let up = 0, off = 0; const g0 = l.B > 1.2 ? T.height(p.x, p.z) + 1.2 : 1e9; // what is well clear of the ground under it need not ask about every foot of ground
     for (let i = 0; i < P.length; i += 4) {
       const x = P[i], y = P[i + 1], z = P[i + 2], R = P[i + 3], rx = C[0] * x + C[3] * y + C[6] * z, ry = C[1] * x + C[4] * y + C[7] * z, rz = C[2] * x + C[5] * y + C[8] * z, X = p.x + rx, Y = p.y + ry, Z = p.z + rz;
+      if (Y - R > g0 + 2.2 * (Math.abs(rx) + Math.abs(rz)) && !bed && Y - R > wl) continue;
       if (bed) { const dx = X - bed.x, dz = Z - bed.z; if (dx * dx + dz * dz < bed.r * bed.r) { const N = bed.n, d = bed.d + R - N.x * X - N.y * Y - N.z * Z; if (d > 0 && d < 0.9) { if (d > off) off = d; touch(rx - N.x * R, ry - N.y * R, rz - N.z * R, N.x, N.y, N.z, bed.mu || 0.03); if (bed.mu) hit++; continue; } } }
       let gy = T.height(X, Z); const top = wl - R * 1.6, swim = swims && top > gy; if (swim) gy = top; if (gy + R <= Y) continue; let nx = 0, ny = 1, nz = 0; if (!swim) { const dx = (T.height(X + E, Z) - gy) / E, dz = (T.height(X, Z + E) - gy) / E; ny = 1 / Math.sqrt(1 + dx * dx + dz * dz); nx = -dx * ny; nz = -dz * ny; } const d = (gy - Y) * ny + R; if (d <= 0) continue; hit++; if (d > up) up = d; touch(rx - nx * R, ry - ny * R, rz - nz * R, nx, ny, nz, swim ? 0.02 : 0.8);
     }
