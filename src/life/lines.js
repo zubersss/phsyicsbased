@@ -1,22 +1,195 @@
-// What people say. Short, local, and mostly about whatever just happened.
-export const AWE = {
-  wind: ['Hold onto your hats!', 'The fan! They brought the fan!', 'My washing...', 'That breeze had a mind of its own.'],
-  storm: ['Did they just ring the sky?', 'Count the seconds. One, tw-', 'I felt that in my teeth.', 'Easy on the lightning!'],
-  time: ['Have I said this before?', 'My tea is hot again.', 'The birds just... stopped.', 'I hate when the shadows run.'],
-  space: ['That was in one piece a moment ago.', 'Where does it go?', 'Mind the edges!'],
-  gravity: ['Everything floats if you ask nicely.', 'My feet! My feet!', 'Put that boulder down gently.', 'Up is a suggestion, apparently.'],
-  water: ['It went INTO the bottle.', 'That was the river. I liked that river.', 'My socks! My only socks!', 'Somebody fetch a boat.'],
-  split: ['They cut the sky in half!', 'Look! Blue, straight down the middle!', 'I can see the sun through it...'],
-  tornado: ['TWISTER!', 'Get inside! Get inside!', 'Not the roof again!'],
+// What people say. Every line here is also spoken: tools/voice makes a recording of each one in the voice of
+// whoever says it, so a line that is changed or added is only heard once it has been recorded again.
+
+/** What comes out of people when something happens. Everyone has a few of each for their own. */
+export const POOL = {
+  wind: ['Hold onto your hats!', 'The fan! They brought the fan!', 'My washing!', 'That breeze had a mind of its own.', 'Somebody shut the sky!', 'I just swept there.', 'Whoa! That one had shoulders.', 'It took my breath, and my scarf.', 'Lean into it!', 'Feel that? That was no weather.'],
+  storm: ['Did they just ring the sky?', 'Count the seconds. One, two...', 'I felt that in my teeth.', 'Easy on the lightning!', 'My hair is standing up. All of it.', 'Get away from the trees!', 'That was close. That was far too close.', 'You could light the oven with that.', 'I smell burnt air.', 'Thunder without a cloud. Lovely.'],
+  time: ['Have I said this before?', 'My tea is hot again.', 'The birds just stopped.', 'I hate when the shadows run.', 'Is it still Tuesday?', 'I blinked, and it was noon.', 'My stomach does not know what hour it is.', 'Did you feel that? Like missing a stair.', 'The clock is lying again.', 'That was a long second.'],
+  space: ['That was in one piece a moment ago.', 'Where does it go?', 'Mind the edges!', 'Clean as cheese.', 'You could shave with that.', 'It took a moment to notice it was cut.', 'Nobody move. Check your fingers.', 'Straight through. Like it was nothing.', 'I heard it sing.', 'Well, that is two of them now.'],
+  gravity: ['Everything floats if you ask nicely.', 'My feet! My feet!', 'Put that boulder down gently.', 'Up is a suggestion, apparently.', 'I feel lighter. Why do I feel lighter?', 'That tree is not supposed to be up there.', 'What goes up. Oh no.', 'My knees just got very old.', 'Hold on to something heavy!', 'It is pulling. Can you feel it pulling?'],
+  water: ['It went into the bottle.', 'That was the river. I liked that river.', 'My socks! My only socks!', 'Somebody fetch a boat.', 'High ground! High ground!', 'Well, the garden needed it.', 'A wave. In a valley. Fine.', 'I can not swim. Did I ever mention that?', 'Lift the flour! Lift the flour!', 'There are fish in the road.'],
+  split: ['They cut the sky in half!', 'Look! Blue, straight down the middle!', 'I can see the sun through it.', 'Who is going to sew that up?', 'Even the clouds are not safe.', 'Oh. Oh, that is beautiful.'],
+  tornado: ['Twister!', 'Get inside! Get inside!', 'Not the roof again!', 'Hold the children!', 'It is coming this way!', 'Down! Get down!', 'It is eating the trees!', 'Run for the cellar!', 'Look at the size of it!', 'It has got the leaves! It has got everything!'],
+  wreck: ['The whole wall just went!', 'Watch the roof!', 'It is coming down!', 'That was a perfectly good house.', 'Is anybody in there?', 'Stand clear! Stand clear!', 'There goes the chimney.', 'I only just painted that.'],
+  tree: ['Tree! Mind the tree!', 'That one was older than me.', 'Coming down!', 'There goes the shade.', 'Halvard will be unbearable about this.', 'Did that fall, or was it told to?'],
+  AGAIN: ['I was in two minds about that.', 'Please never do that again.', 'All in one piece. I checked.', 'I saw both my shoes from very far away.', 'It tickled. Mostly.', 'Half of me is still cross with you.', 'I would call that a draughty experience.'],
+  FEAR: ['Run!', 'Look out!', 'Inside, quick!', 'Not again!', 'Help!', 'Move, move, move!', 'Get back!', 'Away from it!', 'Go! Just go!', 'Oh, not today!'],
+  AIR: ['Not like this!', 'I can see my house!', 'Put me down!', 'Whoa! Whoooa!', 'I am too old for flying!', 'Which way is down?', 'Catch me! Somebody catch me!', 'My hat! Never mind me, my hat!', 'I regret everything!', 'It is very high up here!'],
+  LAND: ['Ow.', 'Everything still attached. Good.', 'I would like to file a complaint.', 'Is my hat all right?', 'The ground. I missed you.', 'Let us not do that twice.', 'I landed on my pride.', 'That will be stiff tomorrow.', 'Ask me again when the world stops turning.'],
+  KIDLAND: ['Again! Again!', 'That was the best one!', 'Do Otto next!', 'Higher this time!', 'I was a bird! Did you see?', 'I am not even dizzy!'],
+  HELD: ['Excuse me!', 'This is my working hour!', 'Oh. Oh no. Oh, nice view.', 'My mother warned me about wizards.', 'Careful with the knees!', 'Is this strictly necessary?', 'I have a stew on!', 'Do not drop me. Do not drop me.', 'We have talked about this!'],
+  KIDHELD: ['Wheeee!', 'I am flying! Look! I am flying!', 'Throw me at the moon!', 'Higher! Higher!'],
+  ZAP: ['Bzzt! That stings!', 'Ow! My teeth are humming!', 'I can taste blue!', 'I saw my own bones!', 'Who did that? Who did that?', 'My buttons are hot!'],
+  THAW: ['What was I saying?', 'Did I blink?', 'Why is everyone staring?', 'You moved. You were over there.', 'My nose itches. It has itched for ages.', 'Hm? Yes. No. What?'],
+  REWOUND: ['I have the strangest feeling.', 'Did we do this already?', 'I dreamed something terrible happened.', 'I could swear that wall was down.', 'I know what you are going to say.', 'I had finished this. I am sure I had finished this.'],
+  FIRE: ['Fire! Bring buckets!', 'The well! To the well!', 'Form a line!', 'Fire! Fire in the village!', 'Wet the roofs!', 'Buckets! Everyone!'],
+  DOUSED: ['That is the last of it.', 'Good work, everyone.', 'Out. It is out.', 'My eyebrows will grow back.', 'Leave a bucket by the door tonight.'],
+  RAIN: ['There goes the washing.', 'Inside, before we soak!', 'I felt a drop.', 'Here it comes!', 'Lovely. Just as I sat down.', 'Quick, under the eaves!'],
+  FARMRAIN: ['Rain! Lovely rain!', 'Drink up, pumpkins.', 'Bless whoever did that.'],
+  KIDRAIN: ['Puddles!', 'It is raining! It is raining!', 'I am going to be so muddy!'],
+  RUIN: ['My house.', 'It was right here this morning.', 'We will build it back.', 'I had bread in there.', 'At least the door is standing.', 'Well. More light, I suppose.'],
+  WOLF: ['Wolf! Mind the sheep!', 'Everybody stand tall!', 'Wolf! By the trees!', 'Do not run. They like it when you run.'],
+  HELLO: ['Morning, Verdigris.', 'Lovely robe today.', 'Mind the flowerbeds.', 'Good to see you.', 'No storms on market day, please.', 'There you are. We were just talking about you.', 'You are up early. Or late.', 'Fine day for it. Whatever it is.', 'Walking today? How ordinary.', 'Hello, hello. Behave yourself.', 'Off to rearrange something?', 'Good day, magus.'],
+  EVE: ['Evening.', 'Come and sit by the fire.', 'Long day.', 'The stars are out early.', 'Quiet night, I hope.', 'Stay for the music.', 'You look tired. Do wizards get tired?', 'Good evening, Verdigris.'],
+  BYE: ['Well. Back to it.', 'See you at the fire.', 'Mind how you go.', 'I must get on.', 'Same time tomorrow?', 'Right, then.', 'Off I go.', 'Bye for now.', 'We should do this more often.', 'Save me a seat tonight.'],
+  WELL: ['Cold as a stone, and twice as good.', 'Best water in the valley.', 'That is better.', 'Something is living in this well. I do not ask.', 'Ah. That hits the spot.', 'One for me, one for the flowers.'],
+  BUY: ['One of those, please.', 'Is that a fresh one?', 'How much for the crooked one?', 'The usual, if you have it.', 'Just looking. All right, one.', 'Two. No, three. We have company.', 'Last one? I will take it.', 'What is good today?', 'I have coins and a turnip.', 'Same as Tuesday, please.'],
+  SOLD: ['There you go, love.', 'Good choice.', 'For you? Half a coin less.', 'Mind how you carry that.', 'Come back tomorrow.', 'That one has been waiting for you.', 'And one for luck.', 'Pay me when the wizard sleeps.'],
+  LOVELY: ['Smell that? Leaves and bread.', 'I could look at those hills all day.', 'What a light.', 'You can hear the river from here.', 'Every tree a different colour. Every one.', 'I would not live anywhere else. Honestly.', 'Listen. Nothing is on fire.', 'My feet know this path by heart.'],
+  NIGHT: ['Can not sleep. Too quiet.', 'That owl has opinions.', 'Look at the stars. All of them, for free.', 'Everyone is in bed. Everyone sensible.'],
 };
-export const AGAIN = ['I was in two minds about that.', 'Please never do that again.', 'All in one piece. I checked.', 'I saw both my shoes from very far away.', 'It tickled. Mostly.'];
-export const FEAR = ['Run!', 'Look out!', 'Inside, quick!', 'Not again!', 'Help!'], AIR = ['WAAAH!', 'Not like THIS!', 'I can see my house!', 'Put me DOWN!', 'Whoooa!'], LAND = ['Ow.', 'Everything still attached. Good.', 'I would like to file a complaint.', 'Is my hat all right?'], KIDLAND = ['AGAIN! AGAIN!', 'That was the BEST one!', 'Do Otto next!', 'Higher this time!'];
-export const HELD = ['Excuse me!', 'This is my working hour!', 'Oh. Oh no. Oh, nice view.', 'My mother warned me about wizards.'], THAW = ['...what was I saying?', 'Did I blink?', 'Why is everyone staring?'], REWOUND = ['I have the strangest feeling.', 'Did we do this already?', 'I dreamed something terrible happened.'];
-export const FIRE = ['Fire! Bring buckets!', 'The well! To the well!', 'Form a line!'], DOUSED = ['That is the last of it.', 'Good work, everyone.'], RAIN = ['There goes the washing.', 'Inside before we soak!', 'I felt a drop.'], FARMRAIN = ['Rain! Lovely rain!', 'Drink up, pumpkins.', 'Bless whoever did that.'], KIDRAIN = ['PUDDLES!', 'It is raining! It is raining!'], RUIN = ['My house...', 'It was right here this morning.', 'We will build it back.'], WOLF = ['Wolf! Mind the sheep!', 'Everybody stand tall!'], HELLO = ['Morning, Verdigris.', 'Lovely robe today.', 'Mind the flowerbeds.', 'Good to see you.', 'No storms on market day, please.'], EVE = ['Evening.', 'Come sit by the fire.', 'Long day.', 'The stars are out early.'];
-/** Small talk, played as question and answer between any two idle people. */
-export const CHAT = [['Did you hear the wolves?', 'Up on the ridge, by the sound.'], ['Something was in my bin again.', 'Little hands. Always little hands.'], ['Is that bread fresh?', 'It was, before the time business.'], ['How are the pumpkins?', 'Ask me after it rains.'], ['Bear at the ford today.', 'Then the fish are running.'], ['You owe me a stool.', 'The wind owes you a stool.'], ['Painting going well?', 'The light keeps moving.'], ['Quiet week.', 'Do not say that out loud.'], ['Three sheep or four?', 'Eight. You were asleep.'], ['My roof is on straight again.', 'Ines never misses a nail.'], ['Eagle took a rabbit by the rim.', 'I heard it from here.'], ['Will it storm?', 'Depends who is bored.']];
-/** Gossip triggered by things the player has discovered. */
-export const NEWS = { twister: ['Did you see that twister?', 'See it? I was IN it.'], parting: ['Somebody cut the sky.', 'Neat work, too.'], firenado: ['A tornado. On fire.', 'I am moving to the coast.'], undo: ['Did yesterday happen twice?', 'Only the good part.'], bandits: ['Raccoons got the bins.', 'They wear masks. It is hardly a mystery.'], foodchain: ['The hills are hungry lately.', 'Somebody has to be.'], meteor: ['A boulder fell out of the sky.', 'Fell? It was thrown.'], unfold: ['Somebody folded the orchard up.', 'And put it back facing the other way.'], greatwave: ['There was a sea in the square.', 'We do not have a sea.'], canal: ['The river has a branch now.', 'Saves me carrying buckets.'], aloft: ['The magus flies now.', 'As if the walking was not worry enough.'], horizon: ['There was a star. A black one.', 'It ate my barrel.'], sheepdog: ['Good dog, that Burr.', 'Best of us, honestly.'], uprooted: ['Whole oak. Roots and all.', 'Halvard cried a little.'], weightless: ['I floated!', 'We know. We heard the screaming.'], waterspout: ['The river stood up.', 'Rivers should lie down.'], mill: ['Mill was spinning like mad.', 'Flour all the way to the canyon.'] };
+
+/** What people say at their work, by the job they are doing. */
+export const WORK = {
+  stall0: ['Fresh bread! Still warm!', 'Buns, while they are still on the ground!', 'Rye! Seeded! Slightly singed!', 'Two for the price of one and a half!', 'Who has had a hot roll today? Not enough of you!', 'That loaf is looking at you.'],
+  stall1: ['Scarves! Blankets! Warmer than magic!', 'Wool this soft? Ask the sheep.', 'Two colours for the price of two.', 'Feel that. Go on. Clean hands, please.', 'It will outlive you, this shawl.'],
+  stall2: ['Boots! Soles that stay on in a gale!', 'Bring me your heels, I will not judge. Much.', 'That is a good stitch. That is a very good stitch.', 'New laces! Change your life, a new lace.', 'Left foot first, please.'],
+  stall3: ['Pots, pins, pepper, all the way from the coast!', 'You need a spoon. Everybody needs a spoon.', 'For you? Half price. For everybody, half price.', 'That bell is older than this village. Probably.', 'Look with your eyes. All right, your hands too.', 'I walked nine days with this on my back. Buy it.'],
+  forge: ['Hot, hot, hot. There.', 'Strike while it shines.', 'Sing for me, you stubborn lump.', 'That will hold a barn door in a hurricane. It may have to.'],
+  spotsdora: ['He says my hammer is too light. My hammer is not light.', 'One day this will be a sword. Today it is a hinge.', 'Straight. Nearly straight. Straight.', 'Sweep, sweep, sweep. Smithing is mostly sweeping.'],
+  spotsbea: ['Easy, girls. Only me.', 'They dance, you know. To say where the clover is.', 'That hive hums in the key of G.', 'Not a sting all week. Ow. Never mind.', 'Honey by the full moon, if the weather behaves.'],
+  spotssefton: ['Centre. Centre. Do not wobble.', 'Another bowl. The world can always use a bowl.', 'It cracked. Of course it cracked.', 'Mud yesterday, supper tomorrow.', 'Round is harder than it looks.'],
+  crops: ['Come on, little ones. Up you come.', 'Look at the size of it.', 'Off the vine you come.', 'That one is a Marta sized pie.', 'Good soil. You can smell it.', 'Weeds. My old enemies.', 'You have doubled since Monday, have you not?'],
+  chop: ['Timber!', 'One more. There is always one more.', 'Sorry, old friend.', 'You hear that? That is a sound trunk.', 'Stand clear of the lean!'],
+  repair: ['Peg four, done.', 'And up you go.', 'Good as Tuesday.', 'Who numbered this one?', 'Measure twice. Then once more, because of you know who.', 'It fits. It actually fits.', 'Pass me the, oh. I am on my own.'],
+  fish: ['Got you!', 'Another one for the pan.', 'Look at that. Look at that!', 'Weed.', 'That was a boot.', 'He took the bait and the hat.', 'Patience is just fishing without the rod.'],
+  herd: ['Walk on, ladies.', 'Burr! Round to the left! Your other left!', 'Count them. Seven, eight. Good.', 'Not in the river, you daft cloud.'],
+  paint: ['More ochre.', 'Hold still, sunset.', 'No. No. Yes.', 'Who moved that mountain?', 'It needs a figure. A small green one.'],
+  sweep: ['Leaves. Every day, leaves.', 'There. Clean. For a minute.', 'Mind your feet, love.'],
+  garden: ['Slugs. We meet again.', 'Drink up, my darlings.', 'The beans are winning.', 'Smells like supper already.'],
+  lamps: ['Up you come, little light.', 'Good night, good night, good night.', 'One more, and the dark can do as it likes.'],
+  round: ['Letters! Letters and a parcel!', 'One for the tower. My poor knees.', 'It says do not shake. I have shaken it.', 'Rain or shine or flying cows.'],
+  mill: ['Come on, wind.', 'Dead calm. Dead mill.', 'Somebody with a fan, perhaps?', 'Look at her go!', 'Flour in my ears again.'],
+  cook: ['Needs salt.', 'Stew! Nobody ask what is in it.', 'Almost.', 'Who put my fire out?', 'Wet wood. Marvellous.', 'There we are.', 'Taste that. Now say something nice.'],
+  busk: ['This one is about a wizard and a missing roof.', 'Any requests? No? Good.', 'And everybody sings! No? Just me, then.', 'Thank you, thank you. The hat is right there.'],
+  busk2: ['Fast or sad? I only do fast and sad.', 'Mind your toes, this one jumps.', 'Listen, that is the river. That is the river in it.', 'Come on, feet! They are for dancing!'],
+  feed: ['Here, chick chick chick.', 'One at a time. You as well, Duchess.', 'You had yours. I saw you have yours.'],
+  water: [], shop: [], look: [], pop: [],
+  feed2: ['Come along, my feathery ones.', 'Who laid in the hay again? Was it you?', 'Eat, eat. You are all bones.'],
+  wash: ['Rub, rinse, wring. Rub, rinse, wring.', 'Whose sock is this? Who has one sock?', 'Grass stains. That will be Pip.', 'The river does half the work. I do the shouting.', 'If the wind takes this sheet again, I am keeping the wind.'],
+  school: ['Now then. Who can tell me why the leaves turn?', 'Seven times eight. Kit? Not out of the window, Kit.', 'Letters today. Then sums. Then, if you are good, volcanoes.', 'The river is older than the hills. Think about that.', 'Sit. Sit. Tilda, that is a frog.', 'Very good. Wrong, but very good.'],
+  schoolkid: ['Is it fifty six?', 'Can we do volcanoes now?', 'My frog knows the answer.', 'Why do we need sums if there is magic?', 'Kit pushed me!', 'I know! I know! Oh. I forgot.'],
+  forage: ['That one is supper. That one is a funeral.', 'Under the oak. Always under the oak.', 'Hello, you handsome thing.', 'Smells like rain and old books.', 'The boar got here first.'],
+  river: ['Low water today.', 'She talks, this river. Mostly nonsense.', 'I have crossed it nine thousand times. It has never once been the same.', 'Fish are jumping. Means something. No idea what.'],
+  patrol: ['All is well!', 'Two of the clock, and nothing on fire.', 'Who goes there? Oh. A hedgehog.', 'Quiet. I like quiet.', 'Doors shut, lamps lit. Good.'],
+  tag: ['Tag!', 'You are it!', 'Too slow!', 'Can not catch me!', 'No tagging back!', 'That does not count! I tripped!'],
+  kite: ['Look how high! Look!', 'Do not let go. Do not let go.', 'It wants to go to the mountains.'],
+  watch: ['Smoke in the village!', 'Clear to the east. Clear to the west.', 'I can see a bear from here. He can not see me. I hope.'],
+  stars: ['There. The Shepherd. And the little one behind.', 'Clear skies. Finally.', 'Somebody move that cloud?', 'That one moved. That one should not move.'],
+  mine: ['Come on, you great lump.', 'There is copper in here. I can smell it.', 'One more swing. I say that every swing.'],
+  herbs: ['Feverfew. Lovely.', 'This one glows at night. Nobody believes me.', 'Pressed, dried, labelled. In that order.'],
+  linger: ['Just me and the wind.', 'A visitor! Sit, sit.', 'You do not see many people out here. That is rather the point.', 'Take your time. I have plenty.'],
+  stroll: ['Do not mind me. Just walking.', 'Round the mill and back. Doctor said so.', 'New path. No, old path. New leaves.'],
+  warm: ['Shove up a bit.', 'Put another log on.', 'That is the good spot, that is.', 'Listen to that fire talk.'],
+};
+
+/** Conversations between people who know each other. w: who; k: when (d by day, e in the evening, else always). Each turn is who of them speaks, and what. */
+export const TALKS = [
+  { w: ['ines', 'halvard'], t: [[0, 'You are bleeding.'], [1, 'It is sap.'], [0, 'Halvard. That is a red sap.'], [1, 'It is a very angry tree.'], [0, 'Come here. Hold still.']] },
+  { w: ['halvard', 'ines'], t: [[0, 'I brought you oak.'], [1, 'You brought me half an oak.'], [0, 'The wizard has the other half.'], [1, 'Of course the wizard has the other half.']] },
+  { w: ['ines', 'halvard'], k: 'e', t: [[0, 'Tilda asked where houses come from.'], [1, 'What did you say?'], [0, 'I said, from trees that behaved.'], [1, 'She has not cleaned her room, then.']] },
+  { w: ['tilda', 'ines'], t: [[0, 'Mama, can I have a hammer?'], [1, 'What for?'], [0, 'A secret.'], [1, 'You can have the small hammer. And no secrets on the roof.']] },
+  { w: ['tilda', 'halvard'], t: [[0, 'Papa, does the tree know?'], [1, 'Know what?'], [0, 'That you are going to chop it.'], [1, 'I always tell them first. It is only manners.']] },
+  { w: ['marta', 'rosalind'], t: [[0, 'You salted my dough.'], [1, 'It needed salt.'], [0, 'It is a sweet bun, Rosalind.'], [1, 'It is a better bun now.'], [0, 'It is. I hate that it is.']] },
+  { w: ['rosalind', 'marta'], t: [[0, 'Have you any crusts?'], [1, 'For the stew?'], [0, 'For the raccoon.'], [1, 'You are feeding the raccoon?'], [0, 'I am negotiating with the raccoon.']] },
+  { w: ['pip', 'marta'], t: [[0, 'Mum, I am starving.'], [1, 'You had two rolls.'], [0, 'That was me from this morning.'], [1, 'Take one. One! I can count, you know.']] },
+  { w: ['agnes', 'marta'], t: [[0, 'You work too hard, girl.'], [1, 'Somebody has to be up before the sun.'], [0, 'Your grandfather said that. He slept in his soup.'], [1, 'Sit down, Gran. Have a warm one.']] },
+  { w: ['pip', 'agnes'], t: [[0, 'Gran, were there wizards when you were small?'], [1, 'One. He could make an egg stand on its end.'], [0, 'Is that all?'], [1, 'It was a very quiet time, dear. We were very impressed by the egg.']] },
+  { w: ['agnes', 'bram'], t: [[0, 'You are in my seat.'], [1, 'It has been my seat for thirty years.'], [0, 'And mine for forty.'], [1, 'Then share it, you old goat.'], [0, 'Move your stick.']] },
+  { w: ['bram', 'agnes'], k: 'e', t: [[0, 'Do you remember the winter the river froze?'], [1, 'You fell in.'], [0, 'I was showing off.'], [1, 'I know. I was watching.']] },
+  { w: ['brannoc', 'dora'], t: [[0, 'What do you call this?'], [1, 'A hinge.'], [0, 'It is a spoon, Dora.'], [1, 'It is a hinge for soup.'], [0, 'Again. And smaller hits.']] },
+  { w: ['dora', 'brannoc'], t: [[0, 'When do I make a sword?'], [1, 'When you can make a nail.'], [0, 'I made a nail.'], [1, 'When you can make two that look related.']] },
+  { w: ['brannoc', 'ines'], t: [[0, 'Your nails. Two hundred.'], [1, 'I asked for one hundred.'], [0, 'I have met the wizard.'], [1, 'Two hundred it is.']] },
+  { w: ['ines', 'brannoc'], t: [[0, 'That bracket you made held.'], [1, 'Of course it held.'], [0, 'The house left. The bracket stayed.'], [1, 'That is a good bracket.']] },
+  { w: ['perrin', 'juno'], t: [[0, 'You came in early.'], [1, 'You came in late.'], [0, 'I was being expressive.'], [1, 'You were being late, expressively.']] },
+  { w: ['juno', 'perrin'], k: 'e', t: [[0, 'What rhymes with gravity?'], [1, 'Nothing. I have looked.'], [0, 'Cavity.'], [1, 'I am not singing about teeth, Juno.'], [0, 'It would be a first.']] },
+  { w: ['perrin', 'brannoc'], t: [[0, 'Could you hammer in time, uncle?'], [1, 'In time with what?'], [0, 'With me.'], [1, 'Play faster.']] },
+  { w: ['lucien', 'isolde'], t: [[0, 'I need a blue.'], [1, 'You have nine blues.'], [0, 'I have nine wrong blues.'], [1, 'Look at my shawl.'], [0, 'That! That is it! Do not wash it!']] },
+  { w: ['isolde', 'lucien'], k: 'e', t: [[0, 'You have paint in your beard.'], [1, 'I do not have a beard.'], [0, 'Then you have a beard of paint.'], [1, 'Is it a good colour?'], [0, 'It is, actually.']] },
+  { w: ['otto', 'lucien'], t: [[0, 'Papa, I painted a storm.'], [1, 'It is all black.'], [0, 'It is a good storm.'], [1, 'It is the best storm. Put your name on it.']] },
+  { w: ['otto', 'isolde'], t: [[0, 'Mama, can you make me a cape?'], [1, 'For the cold?'], [0, 'For flying.'], [1, 'You may have one for walking very fast.']] },
+  { w: ['odette', 'pell'], t: [[0, 'Did you water the far row?'], [1, 'The rain did it.'], [0, 'What rain?'], [1, 'The rain that only fell on the far row.'], [0, 'I must take that wizard a pie.']] },
+  { w: ['pell', 'odette'], t: [[0, 'That one is watching me.'], [1, 'It is a pumpkin, Pell.'], [0, 'It turned.'], [1, 'It is growing. Things turn when they grow.'], [0, 'I do not like it.']] },
+  { w: ['nell', 'odette'], t: [[0, 'Mama, the kite pulled me off the ground!'], [1, 'How far?'], [0, 'This much.'], [1, 'Then this much more supper for you. You need the weight.']] },
+  { w: ['fern', 'odette'], t: [[0, 'Found a puffball. Big as your head.'], [1, 'My head is not that big.'], [0, 'With the hat on.'], [1, 'Fry it in butter. Not the hat.']] },
+  { w: ['fern', 'pell'], t: [[0, 'Smell this.'], [1, 'Why do you always say that?'], [0, 'Because you always do it.'], [1, 'Oh, that is foul. What is it?'], [0, 'Lunch.']] },
+  { w: ['sefton', 'odette'], t: [[0, 'I made you a pot.'], [1, 'It leans.'], [0, 'It has character.'], [1, 'It has a hole.'], [0, 'It is a flower pot, Odette. They have a hole.']] },
+  { w: ['wren', 'gus'], t: [[0, 'Pa, one of the sheep is on the mill roof.'], [1, 'How?'], [0, 'You know how.'], [1, 'Is she stuck?'], [0, 'She seems happy.'], [1, 'Then leave her until supper.']] },
+  { w: ['gus', 'wren'], t: [[0, 'You have hay in your hair.'], [1, 'You have flour in yours.'], [0, 'That is not flour, love. That is age.'], [1, 'It suits you.']] },
+  { w: ['gus', 'marta'], t: [[0, 'Six sacks. Fine as snow.'], [1, 'It is lumpy.'], [0, 'It was a lumpy wind.'], [1, 'How can a wind be lumpy?'], [0, 'You were not there.']] },
+  { w: ['bram', 'gus'], t: [[0, 'In my day we turned that mill by hand.'], [1, 'No you did not, Pa.'], [0, 'No. But we thought about it.']] },
+  { w: ['ada', 'fenn'], t: [[0, 'You walked past me this morning.'], [1, 'I was running past you.'], [0, 'You are always running.'], [1, 'The letters do not walk.'], [0, 'Neither do sisters. Sit down five minutes.']] },
+  { w: ['fenn', 'ada'], k: 'e', t: [[0, 'A letter from the lighthouse.'], [1, 'What does it say?'], [0, 'It says, how are you, it is windy.'], [1, 'That is what it said last month.'], [0, 'It is a windy lighthouse.']] },
+  { w: ['kit', 'ada'], t: [[0, 'Can I light one? Just one lamp?'], [1, 'Can you reach?'], [0, 'If you lift me.'], [1, 'Tonight, then. The one by the well. That one is yours.']] },
+  { w: ['hettie', 'ada'], t: [[0, 'Is this your sock?'], [1, 'No.'], [0, 'It is somebody\'s sock.'], [1, 'It is a mystery, Hettie.'], [0, 'I have eleven mysteries. All left feet.']] },
+  { w: ['hettie', 'wim'], t: [[0, 'Your soles came off in the river.'], [1, 'You wash your boots in the river?'], [0, 'I stand in the river, Wim. With my boots on.'], [1, 'Then you do not want a cobbler. You want a boat builder.']] },
+  { w: ['wim', 'halvard'], t: [[0, 'What have you done to these?'], [1, 'Walked in them.'], [0, 'On what? Knives?'], [1, 'Mostly on trees.']] },
+  { w: ['isolde', 'wren'], t: [[0, 'I need the grey fleece.'], [1, 'The grey one bites.'], [0, 'The fleece bites?'], [1, 'What is inside the fleece bites.']] },
+  { w: ['omar', 'isolde'], t: [[0, 'Silk. From the far side of the sea.'], [1, 'That is cotton.'], [0, 'From the far side of the river, then.'], [1, 'How much?'], [0, 'You are a hard woman, Isolde.']] },
+  { w: ['omar', 'marta'], t: [[0, 'I will trade you a bell for a loaf.'], [1, 'What do I want with a bell?'], [0, 'Ring it when the bread is ready.'], [1, 'They already smell when the bread is ready.'], [0, 'A small loaf, then.']] },
+  { w: ['karim', 'leila'], t: [[0, 'Somebody will come today.'], [1, 'You said that yesterday.'], [0, 'And somebody came.'], [1, 'It was a goat, Karim.']] },
+  { w: ['leila', 'karim'], k: 'e', t: [[0, 'Listen. No wind at all.'], [1, 'Give it a minute.'], [0, 'I like the desert like this.'], [1, 'I like it when you are talking. It was very quiet before you.']] },
+  { w: ['moss', 'hob'], t: [[0, 'What is that in the pot?'], [1, 'You do not want to know.'], [0, 'It moved.'], [1, 'It is a lively stew.']] },
+  { w: ['dilly', 'moss'], t: [[0, 'Forty one!'], [1, 'Forty one frogs?'], [0, 'They are all called Gerald.'], [1, 'All of them?'], [0, 'It is easier.']] },
+  { w: ['hob', 'dilly'], t: [[0, 'No frogs at the table.'], [1, 'He is a guest.'], [0, 'Guests wipe their feet.'], [1, 'He does not have any shoes!']] },
+  { w: ['maren', 'ivo'], t: [[0, 'Any luck?'], [1, 'Plenty.'], [0, 'I mean fish.'], [1, 'Oh. No. No fish.']] },
+  { w: ['quill', 'bram'], t: [[0, 'I am teaching them about the old bridge.'], [1, 'I built the old bridge.'], [0, 'I told them it was a hundred years old.'], [1, 'Well. It feels like it.']] },
+  { w: ['kit', 'quill'], t: [[0, 'Sir, where does the magus sleep?'], [1, 'I do not believe he does.'], [0, 'Is that why he breaks things?'], [1, 'That is an excellent question, Kit.']] },
+  { w: ['tilda', 'quill'], t: [[0, 'Sir, if time goes backwards, do I have to do my sums again?'], [1, 'I am afraid so.'], [0, 'Then I want him to go forwards.'], [1, 'So do we all, Tilda.']] },
+  { w: ['quill', 'cosima'], t: [[0, 'The children ask how many stars there are.'], [1, 'Tell them, one fewer than last week.'], [0, 'What happened to it?'], [1, 'Ask your wizard.']] },
+  { w: ['bea', 'rosalind'], t: [[0, 'A jar, as promised.'], [1, 'Is that a bee in it?'], [0, 'She was reluctant to leave.'], [1, 'Aren\'t we all.']] },
+  { w: ['bea', 'wren'], t: [[0, 'Your sheep are in my clover.'], [1, 'Your clover is in my field.'], [0, 'The bees do not mind.'], [1, 'Neither does the grey one. She ate a bee.']] },
+  { w: ['rhys', 'ada'], k: 'e', t: [[0, 'All nine lit?'], [1, 'All nine.'], [0, 'I counted eight.'], [1, 'One of them is on a roof just now.'], [0, 'Ah. Him again.']] },
+  { w: ['rhys', 'halvard'], k: 'e', t: [[0, 'Heard wolves last night.'], [1, 'How many?'], [0, 'One wolf. Very enthusiastic.'], [1, 'I will leave the axe by the door.']] },
+  { w: ['rhys', 'marta'], t: [[0, 'Anything left from this morning?'], [1, 'You are the only man who eats breakfast at supper.'], [0, 'I am the only man awake to enjoy it.'], [1, 'Here. The burnt one. You like the burnt one.']] },
+  { w: ['aldo', 'tobin'], t: [[0, 'You are scaring my fish.'], [1, 'They are not your fish.'], [0, 'They live under my boat.'], [1, 'Then charge them rent.']] },
+  { w: ['aldo', 'gus'], t: [[0, 'River is up.'], [1, 'Is that good?'], [0, 'Good for me. Bad for your cellar.'], [1, 'I had better move the cheese.']] },
+  { w: ['aldo', 'hettie'], t: [[0, 'There is soap in the river again.'], [1, 'It is called clean, Aldo.'], [0, 'The trout are hiccuping.'], [1, 'Then they are clean trout.']] },
+  { w: ['pip', 'otto'], t: [[0, 'I bet you can not touch the wizard\'s robe.'], [1, 'I bet I can.'], [0, 'You will turn into a newt.'], [1, 'I would be a really good newt.']] },
+  { w: ['otto', 'pip'], t: [[0, 'I am going to be a storm.'], [1, 'You can not be a storm. You are scared of the dark.'], [0, 'I would be a daytime storm.']] },
+  { w: ['nell', 'tilda'], t: [[0, 'Do you want to hold the string?'], [1, 'Does it bite?'], [0, 'It pulls.'], [1, 'Oh! Oh, it is alive!'], [0, 'I told you.']] },
+  { w: ['kit', 'tilda'], t: [[0, 'What is in your pocket?'], [1, 'Nothing.'], [0, 'It croaked.'], [1, 'My pocket does that.']] },
+  { w: ['tilda', 'nell'], t: [[0, 'I am building a tower.'], [1, 'How high?'], [0, 'High enough to see if the mountains have a back.']] },
+  { w: ['fenn', 'marta'], t: [[0, 'Post! And I smelled rolls.'], [1, 'The post is not until noon.'], [0, 'The rolls are not either, usually.'], [1, 'Go on, then. Mind, they are hot.']] },
+  { w: ['fenn', 'gus'], t: [[0, 'Letter for you. It is from yourself.'], [1, 'I wrote to remind me of something.'], [0, 'What does it say?'], [1, 'It says, buy bread. I am the miller, Fenn.']] },
+  { w: ['sefton', 'rosalind'], t: [[0, 'Twelve bowls.'], [1, 'I lent out twelve yesterday.'], [0, 'And?'], [1, 'And then there was a hurricane.'], [0, 'Twelve more, then.']] },
+  { w: ['dora', 'juno'], t: [[0, 'I made you a string winder.'], [1, 'Is it a spoon?'], [0, 'It was a spoon.'], [1, 'It is perfect. It is a perfect spoon.']] },
+  { w: ['juno', 'isolde'], t: [[0, 'Can you mend a bow?'], [1, 'I mend cloth.'], [0, 'It is horsehair. That is nearly cloth.'], [1, 'That horse would disagree. Give it here.']] },
+  { w: ['wim', 'agnes'], t: [[0, 'Your slippers, dear lady.'], [1, 'They were brown.'], [0, 'They were tired. Now they are red.'], [1, 'At my age, Wim. Red slippers.'], [0, 'At any age.']] },
+  { w: ['lucien', 'bram'], t: [[0, 'Sit for me. An hour.'], [1, 'I sit all day.'], [0, 'Then you are a master of it.'], [1, 'Make me taller.'], [0, 'You are sitting down.'], [1, 'Taller, sitting down.']] },
+  { w: ['hettie', 'rosalind'], t: [[0, 'What is this stain?'], [1, 'Beetroot.'], [0, 'And this one?'], [1, 'Regret.']] },
+  { w: ['ada', 'rhys'], t: [[0, 'Did you sleep?'], [1, 'All morning.'], [0, 'You missed the wizard cutting a cloud.'], [1, 'I will catch the next one.']] },
+  { w: ['omar', 'fenn'], t: [[0, 'What is the news from the coast?'], [1, 'Salt, gulls, and a man who says the world is round.'], [0, 'Is it?'], [1, 'My feet say it is all uphill.']] },
+  { w: ['aldo', 'pip'], t: [[0, 'What have you got there, lad?'], [1, 'A stone that floats!'], [0, 'Let me see. That is a turtle.'], [1, 'Can I keep it?'], [0, 'I think it is keeping you.']] },
+];
+
+/** Gossip about things the magus has done. Several pairs know each of them. */
+export const NEWS = {
+  twister: [['Did you see that twister?', 'See it? I was in it.'], ['It took every leaf off the oak.', 'And put half of them in my kitchen.']], parting: [['Somebody cut the sky.', 'Neat work, too.']], firenado: [['A tornado. On fire.', 'I am moving to the coast.']], undo: [['Did yesterday happen twice?', 'Only the good part.']], bandits: [['Raccoons got the bins.', 'They wear masks. It is hardly a mystery.']], foodchain: [['The hills are hungry lately.', 'Somebody has to be.']],
+  meteor: [['A boulder fell out of the sky.', 'Fell? It was thrown.']], unfold: [['Somebody folded the orchard up.', 'And put it back facing the other way.']], greatwave: [['There was a sea in the square.', 'We do not have a sea.']], canal: [['The river has a branch now.', 'Saves me carrying buckets.']], aloft: [['The magus flies now.', 'As if the walking was not worry enough.']], horizon: [['There was a star. A black one.', 'It ate my barrel.']],
+  sheepdog: [['Good dog, that Burr.', 'Best of us, honestly.']], uprooted: [['Whole oak. Roots and all.', 'Halvard cried a little.']], weightless: [['I floated!', 'We know. We heard the screaming.']], waterspout: [['The river stood up.', 'Rivers should lie down.']], mill: [['Mill was spinning like mad.', 'Flour all the way to the canyon.']], landslip: [['Half the hill has moved.', 'Which half?']], halfhouse: [['There is a house with no top.', 'It gets lovely light now.']], thousandfold: [['My hat weighed as much as a cow.', 'It is a very ugly hat.']], starfall: [['Something fell. The whole valley jumped.', 'I spilled my soup upwards.']],
+};
+/** Who has the gossip: pairs that meet anyway. */
+export const GOSSIP = [['halvard', 'ines'], ['marta', 'rosalind'], ['gus', 'bram'], ['perrin', 'juno'], ['odette', 'pell'], ['brannoc', 'dora'], ['hettie', 'wim'], ['ada', 'fenn'], ['lucien', 'isolde'], ['agnes', 'rhys']];
+/** Which pairs tell which piece of news: three of them, in turn. */
+export const tellers = id => { const k = Object.keys(NEWS).indexOf(id); return [0, 3, 6].map(d => GOSSIP[(k * 7 + d) % GOSSIP.length]); };
+
+/** The lines out of a pool that belong to person number i. */
+export function mine(i, name, kid) {
+  const P = POOL[name] || POOL.wind, n = P.length, k = kid && (name === 'HELD' || name === 'AIR') ? 'KIDHELD' : kid && name === 'LAND' ? 'KIDLAND' : kid && name === 'RAIN' ? 'KIDRAIN' : null; if (k) return POOL[k]; const c = Math.min(n, 2), h = [...name].reduce((q, ch) => q * 31 + ch.charCodeAt(0) & 1023, 7); return Array.from({ length: c }, (_, j) => P[(i * 3 + h + j * Math.max(1, Math.floor(n / c))) % n]);
+}
+/** Everything a person may ever say, for the recordings. */
+export function everything() {
+  const out = [], add = (a, t) => out.push([a.id, t]); PEOPLE.forEach((a, i) => {
+    a.talk.forEach(t => add(a, t)); for (const p in POOL) { if (p === 'SOLD' && !a.day.some(d => d[1] === 'stall')) continue; if (p.startsWith('KID') && !(a.kid && p === 'KIDRAIN') || p === 'FARMRAIN' && !/farm|fisher|ranger|odette|fern/.test(a.id + a.job.toLowerCase())) continue; mine(i, p, a.kid).forEach(t => add(a, t)); }
+    for (const [, k, n] of a.day) for (const key of worksOf(a, k, n)) (WORK[key] || []).forEach(t => add(a, t)); (WORK[a.kid ? 'none' : 'warm'] || []).slice(i % 4, i % 4 + 1).forEach(t => add(a, t));
+  });
+  const by = Object.fromEntries(PEOPLE.map(a => [a.id, a])), who = n => by[n] || PEOPLE.find(a => a.name.toLowerCase() === n); for (const c of TALKS) for (const [k, t] of c.t) add(who(c.w[k]), t); for (const id in NEWS) for (const pr of tellers(id)) for (const ex of NEWS[id]) { add(who(pr[0]), ex[0]); add(who(pr[1]), ex[1]); }
+  const seen = new Set(); return out.filter(([a, t]) => { const k = a + '|' + t; return !seen.has(k) && seen.add(k); });
+}
+/** Which sets of lines go with a job. */
+export const worksOf = (a, k, n) => (k === 'stall' ? ['stall' + (n || 0)] : k === 'spots' ? ['spots' + a.id] : k === 'school' && a.kid ? ['schoolkid'] : k === 'fire' ? [] : [k]);
 
 export const PEOPLE = [ // name, job, home, look, hours
   { id: 'baker', name: 'Marta', job: 'Baker', home: 0, look: ['f', 'bun', 'none', '#e0a884', '#7a3c24', '#e8d8b8', '#7a4a5a', '#f4ecdc', '#a8482e', '#4a3028'], day: [[5.6, 'stall', 0], [12, 'lunch'], [13.2, 'stall', 0], [18, 'fire'], [21, 'home']], talk: ['Loaves came out before the wind did. Take one, if it stays put.', 'If you freeze the oven again, freeze it when the crust is golden.'] },
@@ -41,6 +214,21 @@ export const PEOPLE = [ // name, job, home, look, hours
   { id: 'ranger', name: 'Sable', job: 'Ranger', home: 'ranger', look: ['f', 'short', 'felt', '#8a5a40', '#1a1618', '#6a6a3a', '#4a4030', '#c87a3a', '#5a4a30', '#3a2a20'], day: [[5.6, 'watch'], [20.6, 'gazefire'], [23, 'home']], talk: ['From up here I can see every fire. Yours are the ones with shapes.', 'Lions on the plain, wolves in the snow. Neither has read the map.'] },
   { id: 'astro', name: 'Cosima', job: 'Astronomer', home: 'astro', look: ['f', 'long', 'none', '#e8c4a8', '#4a4a6a', '#3a4078', '#2a2c50', '#c8a84a', '#444', '#26243a'], day: [[5.4, 'home'], [13, 'orrery'], [18.6, 'stars']], talk: ['You moved the sun four degrees on Tuesday. I noticed. I notice everything.', 'A small black star near the ground is still a star. Please keep it small.'] },
   { id: 'miner', name: 'Dov', job: 'Miner', home: 'miner', look: ['m', 'beard', 'cap', '#c08060', '#5a4a44', '#8a7a5a', '#4a4450', '#5a4a3a', '#c8a03a', '#2c2628'], day: [[6.4, 'mine'], [12, 'rest'], [13, 'mine'], [18.8, 'hearth'], [21, 'home']], talk: ['You cut rock like butter. I cut rock like rock.', 'The hot pools fix a miner\'s back. Do not freeze them while I am in.'] },
+  // those who came to the valley later
+  { id: 'dora', name: 'Dora', job: 'Apprentice smith', home: 1, look: ['f', 'tail', 'scarf', '#a86a4a', '#2a1a16', '#6a5a4a', '#3a3440', '#7a4a30', '#c8402c', '#2c2428'], day: [[7.2, 'spots'], [12.1, 'lunch'], [13.1, 'spots'], [18.6, 'fire'], [21.7, 'home']], spots: [[23.2, 9.6, 21.4, 11.3, 'hammer', 2], [18.5, 12.5, 21.4, 11.3, 'sweep', 10], [24.6, 13.6, 21.4, 11.3, 'read', 14], [16, 9, 12, 4, 'carry', 12]], talk: ['Two more years and I get my own hammer. A proper one.', 'If you ever need a very bent nail, I have hundreds.'] },
+  { id: 'hettie', name: 'Hettie', job: 'Washerwoman', home: 6, look: ['f', 'bun', 'scarf', '#e0a884', '#a8542c', '#5a86a8', '#6a5a6a', '#f0e8dc', '#e8d8b0', '#4a3a30'], day: [[6.4, 'wash'], [12.2, 'lunch'], [13.3, 'wash'], [17, 'garden'], [18.4, 'fire'], [21.3, 'home']], talk: ['You could dry a whole line in a second with that fan. Just saying.', 'That hem has been through a swamp. Hand it over.'] },
+  { id: 'quill', name: 'Quill', job: 'Schoolmaster', home: 5, look: ['m', 'old', 'felt', '#d8a484', '#b8b0a4', '#4a5a4a', '#3a3a34', '#8a6a42', '#3a3440', '#2c2622'], day: [[8, 'school'], [12, 'lunch'], [13.2, 'school'], [15.6, 'stroll'], [18.3, 'fire'], [21, 'home']], talk: ['Come and speak to the class. Please do not demonstrate.', 'The young ones have stopped asking about dragons. They ask about you.'] },
+  { id: 'bea', name: 'Bea', job: 'Beekeeper', home: 4, look: ['f', 'curls', 'straw', '#8a5638', '#2a1c18', '#e8c04a', '#5a4a38', '#f0e8d0', '#d8c07a', '#3a2c22'], day: [[6.8, 'spots'], [12.1, 'lunch'], [13.2, 'spots'], [18.5, 'fire'], [21.2, 'home']], spots: [[26, 22, 28, 23, 'pick', 0], [31, 27, 33, 28, 'warm', 0], [23, 27, 24, 30, 'look', 0], [29, 19, 31, 20, 'read', 14]], talk: ['The bees like you. They told me. With their bottoms.', 'No smoke, no storms, no sudden suns. That is all they ask.'] },
+  { id: 'sefton', name: 'Sefton', job: 'Potter', home: 2, look: ['m', 'short', 'none', '#c08060', '#5a3a28', '#b8704a', '#5a5048', '#a8846a', '#444', '#3a2c26'], day: [[7.4, 'spots'], [12.3, 'lunch'], [13.4, 'spots'], [18.7, 'fire'], [21.6, 'home']], spots: [[-13, 9, -14, 10.4, 'stir', 0], [-15.4, 7, -17, 7, 'pick', 0], [-11.4, 12, -14, 10.4, 'read', 14], [-9, 6, -4, 2, 'carry', 12]], talk: ['A pot is only a hole with manners.', 'Your last visit broke forty bowls. I have never been so busy.'] },
+  { id: 'agnes', name: 'Agnes', job: 'Grandmother', home: 0, look: ['f', 'bun', 'none', '#d8a488', '#f0ece8', '#6a4a6a', '#4a3a4a', '#e0d4dc', '#444', '#3a2c30'], slow: 0.7, day: [[7.6, 'feed2'], [9.4, 'bench'], [12, 'lunch'], [13.6, 'bench'], [18, 'fire'], [20.2, 'home']], talk: ['Stand up straight, dear. You are a wizard, not a question mark.', 'I have seen three wizards. You are the loudest.'] },
+  { id: 'rhys', name: 'Rhys', job: 'Night watchman', home: 6, look: ['m', 'beard', 'cap', '#b87a5a', '#3a2c26', '#3a4a5a', '#2c3038', '#8a7a4a', '#2c3448', '#24201e'], big: 1.06, day: [[4.8, 'home'], [13, 'bench'], [15, 'stroll'], [18.2, 'fire'], [20.4, 'patrol']], talk: ['Everything that goes bump in the night, I say good evening to.', 'Nothing happens after dark. I make sure of it. Then you arrive.'] },
+  { id: 'juno', name: 'Juno', job: 'Fiddler', home: 1, look: ['f', 'long', 'felt', '#6a4230', '#181214', '#8a3a5a', '#3a3a5a', '#e8b84a', '#5a2c40', '#2c2028'], day: [[10, 'busk2'], [12.2, 'lunch'], [13.8, 'busk2'], [17.8, 'fire'], [23.2, 'home']], talk: ['I am writing a jig about you. It has a lot of crashing in it.', 'Give me a little thunder on the third beat, would you?'] },
+  { id: 'wim', name: 'Wim', job: 'Cobbler', home: 5, look: ['m', 'short', 'none', '#e0b498', '#8a8078', '#6a7a5a', '#5a4a3c', '#6a4028', '#444', '#5a3420'], day: [[7.8, 'stall', 2], [12.2, 'lunch'], [13.4, 'stall', 2], [17.4, 'stroll'], [18.8, 'fire'], [21.2, 'home']], talk: ['Bare feet or boots, a wizard should have arch support.', 'Those have seen some country. I can put a new heel on that.'] },
+  { id: 'omar', name: 'Omar', job: 'Pedlar', home: 3, look: ['m', 'curls', 'cap', '#7a4a32', '#1c1416', '#3f7a6a', '#4a3a50', '#d8a04a', '#a8402c', '#3a2a22'], day: [[7.6, 'stall', 3], [12.4, 'lunch'], [13.6, 'stall', 3], [17.2, 'stroll'], [18.6, 'fire'], [22, 'home']], talk: ['Everything here fell off the back of something. Mostly my back.', 'I crossed two deserts to get here, and then you moved one.'] },
+  { id: 'tilda', name: 'Tilda', job: 'Child', kid: 1, home: 3, look: ['f', 'tail', 'none', '#d89a78', '#a8542c', '#5a8a6a', '#4a4a5a', '#e8dcc0', '#444', '#4a3228'], day: [[8, 'school'], [12, 'lunch'], [13.2, 'school'], [15.6, 'tag'], [18, 'fire'], [19.8, 'home']], talk: ['I have a frog, a hammer and a plan.', 'If I am good, will you cut a hole in the moon?'] },
+  { id: 'kit', name: 'Kit', job: 'Child', kid: 1, home: 6, look: ['m', 'curls', 'none', '#8a5a40', '#2a1c18', '#c8502c', '#4a5a4a', '#e8c84a', '#444', '#3c2a22'], day: [[8, 'school'], [12, 'lunch'], [13.2, 'school'], [15.6, 'tag'], [18, 'fire'], [19.8, 'home']], talk: ['I ran all the way round the village. I would have won.', 'Can you make school go faster? You did it with the sun.'] },
+  { id: 'fern', name: 'Fern', job: 'Mushroom picker', home: 2, look: ['f', 'short', 'cap', '#c89070', '#6a3a24', '#7a4a3a', '#4a4a38', '#d8c8a0', '#8a3a2c', '#3a2a20'], day: [[6.2, 'forage'], [12.5, 'lunch'], [13.8, 'forage'], [18.9, 'fire'], [21.5, 'home']], talk: ['Never eat the red ones. Unless you want to see the music.', 'Rain on Monday, mushrooms on Wednesday. Could you arrange it?'] },
+  { id: 'aldo', name: 'Aldo', job: 'Ferryman', home: 6, look: ['m', 'old', 'straw', '#a86a4a', '#d8d0c4', '#4a6a7a', '#3a3a3c', '#d8c8a8', '#c8a458', '#2c2a28'], day: [[6, 'river'], [12.4, 'rest'], [13.6, 'river'], [18.6, 'fire'], [21, 'home']], talk: ['You part the river, I lose a day\'s work. I do not complain. I mention it.', 'Hop in. I have only ever sunk twice.'] },
   // the wide country beyond the valley
   { id: 'maren', name: 'Maren', job: 'Boat builder', home: 'maren', look: ['f', 'tail', 'cap', '#c88a68', '#6a3420', '#3f7a8a', '#4a4650', '#e8d8b8', '#a83a2c', '#3a2a24'], day: [[6.5, 'linger'], [21.5, 'home']], talk: ['Glasswater never freezes. You are not allowed to try.', 'A good boat is mostly patience and pitch.'] },
   { id: 'ivo', name: 'Ivo', job: 'Angler', home: 'ivo', look: ['m', 'old', 'straw', '#d8a07a', '#d8d0c4', '#7a6a4a', '#4a4a3c', '#e8dcc0', '#d8a848', '#33302c'], day: [[6.5, 'linger'], [21.5, 'home']], talk: ['Three hours, one fish. I would not change a minute.', 'The lake was here before the valley. It told me so.'] },

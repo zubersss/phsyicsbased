@@ -23,7 +23,7 @@ export class Particles {
       void main(){ ivec2 i=ivec2(gl_FragCoord.xy); vec4 a=texelFetch(t0,i,0); vec4 m=texelFetch(t2,i,0); o2=m; if(a.w<=0.){o0=vec4(0,-999,0,0);o1=vec4(0);return;} vec4 b=texelFetch(t1,i,0); vec3 p=a.xyz,v=b.xyz; int ty=int(b.w+.5); vec4 k=K[ty];
         float dt=uDt*timeRateAt(p), ad=abs(dt); vec4 ac=accelAt(p); vec3 w=windAt(p); float sd=m.w;
         if(ty==0||ty==15||ty==6) w+=vec3(sin(uTime*2.+sd*60.),sin(uTime*1.3+sd*30.)*.6,cos(uTime*1.7+sd*50.))*1.0;
-        if(ty==11) w+=vec3(sin(uTime*.9+sd*70.),sin(uTime*1.4+sd*31.)*.5,cos(uTime*.8+sd*43.))*.9; if(ty==14) w+=vec3(sin(uTime*.5+sd*70.),cos(uTime*.6+sd*31.),cos(uTime*.4+sd*43.))*.25;
+        if(ty==11) w+=vec3(sin(uTime*.9+sd*70.),sin(uTime*1.4+sd*31.)*.5,cos(uTime*.8+sd*43.))*.9+step(1.5,m.z)*vec3(sin(uTime*6.+sd*90.),sin(uTime*5.+sd*57.),cos(uTime*7.+sd*71.))*1.5; if(ty==14) w+=vec3(sin(uTime*.5+sd*70.),cos(uTime*.6+sd*31.),cos(uTime*.4+sd*43.))*.25;
         if(ty==2||ty==13) w+=(vec3(vnoise3(p*1.1+uTime),0.,vnoise3(p*1.1+9.-uTime))-vec3(.5,0,.5))*2.6;
         vec4 l=landAt(p.xz); float wy=l.g>-50.?l.g+uFlood:-99.; bool rest=false;
         if((ty==0||ty==15)&&p.y<l.r+.05&&p.y>l.r-.6){ rest=length(w.xz)<4.5&&w.y<2.&&ac.w>.5; if(rest){ v=vec3(0); p.y=l.r+.03; } }
@@ -57,6 +57,7 @@ export class Particles {
         else if(ty==8){ c=vec4(mix(vec3(1.,.74,.26),vec3(1.,.95,.7),hu)*3.2*(1.-n)*inn*(.7+.3*sin(uTime*7.+m.w*60.)),0.); }
         else if(ty==9){ c=vec4(mix(vec3(.42,.22,1.),vec3(1.,.42,.9),hu)*3.*(1.-n)*inn,0.); st=.02; }
         else if(ty==10){ c=vec4(mix(vec3(.25,.55,1.),vec3(.85,.5,1.),hu)*2.6*inn*out1,0.); st=.035; }
+        else if(ty==11&&hu>1.5){ c=vec4(S(200.,130.,30.)*(uKeyCol*.22+uAmbSky*.5),.95*inn*out1); } // a bee
         else if(ty==11){ c=vec4(vec3(.75,1.,.30)*7.*pow(.5+.5*sin(uTime*2.2+m.w*70.),3.)*inn*out1*max(uNight,.25),0.); }
         else if(ty==12){ c=vec4(mix(S(110.,100.,100.),S(214.,140.,90.),hu),out1); }
         else if(ty==13){ s*=(1.15-n*.6)*inn; c=vec4(1.,1.,1.,1.-n); }

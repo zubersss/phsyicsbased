@@ -1,0 +1,25 @@
+// The smallest things that fly: butterflies over the flowers, dragonflies by the water. They live around the wearer,
+// wander from bloom to bloom, are blown about by every wind he makes, and settle when it is over.
+import * as THREE from 'three';
+import { V3, TAU, rand, linArr, wrapAngle, clamp } from '../core/util.js';
+
+const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), s = V3(), w = V3(), HUES = ['#f2b53a', '#e8622a', '#6aa8e0', '#f4f0e4', '#c86ab0'];
+export class Small {
+  constructor(sim, n = 44) {
+    this.sim = sim; const V = sim.village; HUES.forEach((c, k) => V.batch('fly' + k, 20, b => { const a = linArr(c), d = linArr('#2a1c1a'), W = 0.052, two = (p, q2, r, t, col) => { b.quad(p, q2, r, t, col, 4); b.quad(t, r, q2, p, col, 4); }; for (const g of [1, -1]) { two(V3(0, 0, 0.028), V3(g * W, 0.012, 0.045), V3(g * W * 0.95, 0.012, 0.0), V3(0, 0, 0), a); two(V3(0, 0, 0.004), V3(g * W * 0.8, 0.008, -0.002), V3(g * W * 0.62, 0.006, -0.036), V3(0, 0, -0.018), a); two(V3(g * W * 0.8, 0.0135, 0.041), V3(g * W * 1.04, 0.013, 0.046), V3(g * W, 0.013, 0.0), V3(g * W * 0.84, 0.0135, 0.006), d); } b.at(0, 0, 0.004).box(0.006, 0.006, 0.05, '#2a1c1a'); }));
+    V.batch('drake', 14, b => { b.at(0, 0, -0.02).box(0.006, 0.006, 0.09, '#2a8a8a', 3); b.at(0, 0, 0.034).ball(0.009, '#1a5a5a', 3); const a = linArr('#cfe8ee'); for (const g of [1, -1]) for (const z of [0.014, -0.004]) { const k = [V3(0, 0.002, z), V3(g * 0.07, 0.006, z + 0.008), V3(g * 0.07, 0.006, z - 0.008), V3(0, 0.002, z - 0.008)]; b.quad(...k, a, 3); b.quad(...k.reverse(), a, 3); } });
+    this.list = Array.from({ length: n }, (_, i) => { const drake = i >= n - 12, b = V.B[drake ? 'drake' : 'fly' + i % HUES.length]; return { drake, b, s: b.slot(), p: V3(0, -500, 0), v: V3(), to: V3(), t: 0, yaw: 0, k: rand(), lt: rand() * 50, sit: 0, away: true }; }); this.at = 0;
+  }
+  /** Somewhere for one of them to be, near the wearer; false if this country has none. */
+  place(a) { const S = this.sim, T = S.terrain, F = S.focus; for (let i = 0; i < 4; i++) { const t = rand() * TAU, r = 6 + rand() * 26; let x = F.x + Math.cos(t) * r, z = F.z + Math.sin(t) * r; if (a.drake) { const n = T.nearWater(x, z); if (!n || Math.hypot(n[0] - F.x, n[1] - F.z) > 34) continue; [x, z] = n; x += (rand() - 0.5) * 4; z += (rand() - 0.5) * 4; } else if (T.depth(x, z) > 0 || T.biome(x, z)[0] + T.biome(x, z)[2] < 0.6) continue; a.p.set(x, Math.max(T.height(x, z), T.waterLevel(x, z)) + 0.5 + rand(), z); a.to.copy(a.p); a.v.set(0, 0, 0); return true; } return false; }
+  tick(dt) {
+    const S = this.sim, T = S.terrain, F = S.fields, day = S.sky.night < 0.35 && S.sky.rain < 0.3 && S.clock.rate > 0, P = S.focus, alt = P.y - T.height(P.x, P.z); if (dt <= 0) return;
+    for (const a of this.list) {
+      const D = a.p.distanceToSquared(P); if (a.away || D > 1700) { if (!a.away) { a.b.hide(a.s); a.away = true; } if (day && alt < 25 && rand() < dt * 0.8 && this.place(a)) a.away = false; continue; } if (!day && rand() < dt * 0.3) { a.b.hide(a.s); a.away = true; continue; }
+      const ts = F.list.length ? F.timeAt(a.p) : 1, h = dt * ts; a.lt += h; const wind = F.windAt(a.p, w).length(), near = D < 6 && S.player.v.length() > 1; a.t -= h; const g = Math.max(T.height(a.p.x, a.p.z), T.waterLevel(a.p.x, a.p.z));
+      if (a.sit > 0 && !near && wind < 7) a.sit -= h; else { if (a.sit > 0) { a.sit = 0; a.t = 0; } if (a.t < 0) { const r = a.drake ? 5 : 2.6, t = rand() * TAU; a.to.set(a.p.x + Math.cos(t) * r * rand() * 2 + (near ? (a.p.x - P.x) * 2 : 0), 0, a.p.z + Math.sin(t) * r * rand() * 2 + (near ? (a.p.z - P.z) * 2 : 0)); a.to.y = Math.max(T.height(a.to.x, a.to.z), T.waterLevel(a.to.x, a.to.z)) + (a.drake ? 0.4 + rand() * 0.8 : rand() < 0.4 ? 0.34 : 0.5 + rand() * 1.1); a.t = a.drake ? 0.5 + rand() * 1.8 : 1.2 + rand() * 2.4; }
+        const sp = a.drake ? 5 : 1.3, d = s.subVectors(a.to, a.p), l = d.length(); d.multiplyScalar(sp * clamp(l * (a.drake ? 2.5 : 1)) / Math.max(l, 0.01)); if (!a.drake) { d.y += Math.sin(a.lt * 11 + a.k * 30) * 0.75; d.x += Math.sin(a.lt * 3.7 + a.k * 9) * 0.6; d.z += Math.cos(a.lt * 3.1 + a.k * 17) * 0.6; } if (wind > 1) d.addScaledVector(w, clamp(wind / 9)); a.v.lerp(d, 1 - Math.exp(-h * (a.drake ? 7 : 5))); if (F.list.length) { const ac = F.accelAt(a.p, w); a.v.addScaledVector(w, h * 0.6); void ac; } a.p.addScaledVector(a.v, h); if (a.p.y < g + 0.05) { a.p.y = g + 0.05; a.v.y = Math.abs(a.v.y) * 0.3; } if (!a.drake && l < 0.25 && a.to.y - g < 0.36 && wind < 4 && rand() < h * 3) a.sit = 2 + rand() * 6; const hs = Math.hypot(a.v.x, a.v.z); if (hs > 0.15) a.yaw += wrapAngle(Math.atan2(a.v.x, a.v.z) - a.yaw) * Math.min(1, h * 9); }
+      const open = a.drake ? 0.8 + 0.2 * Math.sin(a.lt * 90) : a.sit > 0 ? 0.35 + 0.35 * Math.sin(a.lt * 1.6) : 0.18 + 0.82 * Math.abs(Math.sin(a.lt * 15 + a.k * 20)); const roll = wind > 9 ? a.lt * 9 : 0; m.compose(a.p, q.setFromEuler(e.set(a.sit > 0 ? -0.1 : -0.25, a.yaw, roll)), s.set(open * 1.25, a.drake ? 1 : 1 + (1 - open) * 3.4, 1.25)); a.b.set(a.s, m, a.k);
+    }
+  }
+}
