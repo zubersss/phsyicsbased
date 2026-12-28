@@ -12,6 +12,7 @@ import { Terrain, TerrainMesh, SPRINGS } from './world/terrain.js';
 import { Stage } from './world/stage.js';
 import { Vegetation } from './world/vegetation.js';
 import { FarForest } from './world/far.js';
+import { Ships } from './life/ships.js';
 import { Aloft } from './world/aloft.js';
 import { Litter } from './world/litter.js';
 import { Heft } from './world/heft.js';
@@ -76,7 +77,7 @@ class Game {
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); this.litter = new Litter(R, this.terrain, this); this.heft = new Heft(this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.whirl = new Whirl(this); this.fronts = new Fronts(this); this.player = new Player(this); this.powers = new Powers(this); this.weave = new Weave(this); });
     await step(0.86, 'Waking the animals', async () => { this.fired = await fired; this.fauna = new Fauna(this); this.fired = null; });
-    await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); this.ages = new Ages(this); this.small = new Small(this, this.quality === 'low' || this.quality === 'phone' ? 32 : 48); });
+    await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); this.ships = new Ships(this); this.ages = new Ages(this); this.small = new Small(this, this.quality === 'low' || this.quality === 'phone' ? 32 : 48); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.ground = (x, z) => Math.max(this.terrain.height(x, z), this.terrain.waterLevel(x, z));
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
@@ -153,7 +154,7 @@ class Game {
   travel(now) { const p = this.player.p; this.stage.follow(this.heart(), now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.litter.follow(p, now); this.water.follow(p, now); }
   /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
   life(dt, fast) {
-    this.small.tick(dt * Math.max(0, Math.min(2, fast))); if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
+    this.small.tick(dt * Math.max(0, Math.min(2, fast))); this.ships.tick(dt * clamp(fast, 0, 4)); if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
   }
   render() { this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
