@@ -78,7 +78,8 @@ export class Body {
     this.p = V3(); this.q = new THREE.Quaternion(); this.v = V3(); this.m = new THREE.Matrix4(); this.ts = 1; this.h = new Tape(); this.born = ph.clock.t; this.held = false; this.inWater = false; this.cool = 0;
     if (this.batch) this.slot = this.batch.slot(); const t = this.rb.translation(), r = this.rb.rotation(); this.p.set(t.x, t.y, t.z); this.q.set(r.x, r.y, r.z, r.w); this.anchor = { p: this.p.clone(), q: this.q.clone() }; this.draw();
   }
-  get mass() { return this.rb.mass() || 1; }
+  /** Kilograms. A body the solver has not stepped yet does not know its own weight, so its parts are asked. */
+  get mass() { const m = this.rb.mass(); if (m > 0) return m; if (this.kg) return this.kg; let s = 0; for (const c of this.cols || []) s += c.mass(); return (this.kg = s || 1); }
   /** Is it anywhere at all? One body without a place, or out past the stars, stops the solver for good, so it goes back to where it last was. */
   lost(t) {
     if (Math.abs(t.x) + Math.abs(t.y) + Math.abs(t.z) < 2e4) return false; const p = this.p, q = this.q, k = this.ok; if (!(Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) < 2e4)) p.set(...(k || [0, 60, 0])); if (!(q.lengthSq() > 0.5)) q.identity();
