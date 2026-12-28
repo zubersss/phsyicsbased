@@ -37,6 +37,8 @@ vec3 worldAt(vec2 uv,float d){vec4 p=uIVP*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz
 `;
 
 const WIDE = [[16, 54, 190], [16, 110, 300], [16, 170, 440]]; // half the width of the three shadow maps: on the ground, over the treetops, high up
+/** What is seen through a globe or a rope of water over the sea is the sea, not the sand at the bottom of it: these are drawn before the water's surface is. */
+const SEEN = `vec3 underSea(vec3 c,vec3 w){ float d=-4.-w.y; return d>.05?mix(c*vec3(.35,.75,.8),S(14.,74.,104.)*(uAmbSky*1.1+uKeyCol*.22),1.-exp(-d*.5)):c; }`;
 export class Renderer {
   constructor(canvas, shared, qualityName) {
     THREE.ColorManagement.enabled = false;
@@ -92,7 +94,7 @@ export class Renderer {
     return new THREE.ShaderMaterial({
       name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, depthTest: false, depthWrite: false, transparent: true, side, defines, ...pre,
       vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); vZ=gl_Position.w; }`,
-      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
+      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${SEEN}\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
     });
   }
   pass(name, frag, uniforms = {}, defines = {}) {
