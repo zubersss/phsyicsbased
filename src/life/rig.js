@@ -56,9 +56,9 @@ const CUT = /* glsl */`
 /** A crude stand-in for a shape, for shadows seen from a distance: points that share a small cube become one of them.
  *  It uses the same points, so it bends with the same bones. `same` tells apart parts that must not melt together. */
 export function crude(g, cell, same) {
-  const P = g.attributes.position.array, I = g.index ? g.index.array : null, n = I ? I.length : P.length / 3, rep = new Map(), to = new Int32Array(P.length / 3).fill(-1), seen = new Set(), out = [];
-  const at = i => { if (to[i] >= 0) return to[i]; const k = `${Math.round(P[i * 3] / cell)},${Math.round(P[i * 3 + 1] / cell)},${Math.round(P[i * 3 + 2] / cell)},${same ? same(i) : 0}`; let r = rep.get(k); if (r === undefined) rep.set(k, r = i); return (to[i] = r); };
-  for (let i = 0; i < n; i += 3) { const a = at(I ? I[i] : i), b = at(I ? I[i + 1] : i + 1), c = at(I ? I[i + 2] : i + 2); if (a === b || b === c || a === c) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), k = lo + ',' + (a + b + c - lo - hi) + ',' + hi; if (seen.has(k)) continue; seen.add(k); out.push(a, b, c); }
+  const P = g.attributes.position.array, I = g.index ? g.index.array : null, V = P.length / 3, n = I ? I.length : V, rep = new Map(), to = new Int32Array(V).fill(-1), seen = new Set(), out = [];
+  const at = i => { if (to[i] >= 0) return to[i]; const k = (((Math.round(P[i * 3] / cell) + 512) * 1024 + Math.round(P[i * 3 + 1] / cell) + 512) * 1024 + Math.round(P[i * 3 + 2] / cell) + 512) * 1024 + (same ? same(i) + 1 : 0); let r = rep.get(k); if (r === undefined) rep.set(k, r = i); return (to[i] = r); };
+  for (let i = 0; i < n; i += 3) { const a = at(I ? I[i] : i), b = at(I ? I[i + 1] : i + 1), c = at(I ? I[i + 2] : i + 2); if (a === b || b === c || a === c) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), k = (lo * V + a + b + c - lo - hi) * V + hi; if (seen.has(k)) continue; seen.add(k); out.push(a, b, c); }
   return out;
 }
 

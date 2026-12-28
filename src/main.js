@@ -34,6 +34,7 @@ import { Powers } from './player/powers.js';
 import { Magic } from './render/magic.js';
 import { Whirl } from './render/whirl.js';
 import { Fronts } from './world/front.js';
+import { Fired } from './life/fired.js';
 import { Fauna } from './life/fauna.js';
 import { Folk } from './life/folk.js';
 import { Small } from './life/small.js';
@@ -62,7 +63,7 @@ class Game {
     await step(0.28, 'Laying soil', () => { this.ground = new Ground(this.terrain); Object.assign(shared.uniforms, this.ground.uniforms); });
     await step(0.31, 'Gathering clouds', () => { this.sky = new Sky(shared, this.fields, this.clock); });
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
-    const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
+    const fired = Fired.load(); const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
     await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.ground.attach(this.R); this.stage.box(); this.R.paintAmount = store.get('oil', 0); const t = store.get('tune4', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
     const R = this.R;
@@ -74,7 +75,7 @@ class Game {
     await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.blade = new Blade(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); this.litter = new Litter(R, this.terrain, this); this.heft = new Heft(this); });
     await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.whirl = new Whirl(this); this.fronts = new Fronts(this); this.player = new Player(this); this.powers = new Powers(this); this.weave = new Weave(this); });
-    await step(0.86, 'Waking the animals', () => { this.fauna = new Fauna(this); });
+    await step(0.86, 'Waking the animals', async () => { this.fired = await fired; this.fauna = new Fauna(this); this.fired = null; });
     await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); this.ages = new Ages(this); this.small = new Small(this, this.quality === 'low' || this.quality === 'phone' ? 32 : 48); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.ground = (x, z) => Math.max(this.terrain.height(x, z), this.terrain.waterLevel(x, z));

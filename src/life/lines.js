@@ -36,6 +36,8 @@ export const POOL = {
   WELL: ['Cold as a stone, and twice as good.', 'Best water in the valley.', 'That is better.', 'Something is living in this well. I do not ask.', 'Ah. That hits the spot.', 'One for me, one for the flowers.'],
   BUY: ['One of those, please.', 'Is that a fresh one?', 'How much for the crooked one?', 'The usual, if you have it.', 'Just looking. All right, one.', 'Two. No, three. We have company.', 'Last one? I will take it.', 'What is good today?', 'I have coins and a turnip.', 'Same as Tuesday, please.'],
   SOLD: ['There you go, love.', 'Good choice.', 'For you? Half a coin less.', 'Mind how you carry that.', 'Come back tomorrow.', 'That one has been waiting for you.', 'And one for luck.', 'Pay me when the wizard sleeps.'],
+  FLY: ['There goes Verdigris again.', 'Mind the chimneys!', 'Look up! Look up!', 'I wonder what we look like from up there.', 'One day that wizard will forget to come down.', 'Show off.', 'My mother said it was not possible.', 'I hope my washing looks tidy from up there.', 'It must be freezing up there.', 'Straight up. Like a cork.'],
+  RUSH: ['Where is the fire?', 'Slow down, you will trip on that robe!', 'Somebody is in a hurry.', 'Mind the children!', 'Late for something?', 'My hat! What a draught!', 'Fast, for somebody in a robe.', 'Was that a wizard?'],
   LOVELY: ['Smell that? Leaves and bread.', 'I could look at those hills all day.', 'What a light.', 'You can hear the river from here.', 'Every tree a different colour. Every one.', 'I would not live anywhere else. Honestly.', 'Listen. Nothing is on fire.', 'My feet know this path by heart.'],
   NIGHT: ['Can not sleep. Too quiet.', 'That owl has opinions.', 'Look at the stars. All of them, for free.', 'Everyone is in bed. Everyone sensible.'],
 };
@@ -73,7 +75,7 @@ export const WORK = {
   forage: ['That one is supper. That one is a funeral.', 'Under the oak. Always under the oak.', 'Hello, you handsome thing.', 'Smells like rain and old books.', 'The boar got here first.'],
   river: ['Low water today.', 'She talks, this river. Mostly nonsense.', 'I have crossed it nine thousand times. It has never once been the same.', 'Fish are jumping. Means something. No idea what.'],
   patrol: ['All is well!', 'Two of the clock, and nothing on fire.', 'Who goes there? Oh. A hedgehog.', 'Quiet. I like quiet.', 'Doors shut, lamps lit. Good.'],
-  tag: ['Tag!', 'You are it!', 'Too slow!', 'Can not catch me!', 'No tagging back!', 'That does not count! I tripped!'],
+  tag: ['Tag!', 'You are it!', 'Too slow!', 'Can not catch me!', 'No tagging back!', 'That does not count! I tripped!', 'Got you! Got you!', 'My shoe came off! Wait!', 'The well is base! I said the well is base!', 'You have to count to ten!', 'I am faster than a goat!', 'Slow down! No, do not slow down!', 'Behind you!', 'I was only resting!', 'You run like Gus!', 'Not fair! You have longer legs!', 'Round the stump! Go round the stump!', 'I am the wolf now! Grrr!'],
   kite: ['Look how high! Look!', 'Do not let go. Do not let go.', 'It wants to go to the mountains.'],
   watch: ['Smoke in the village!', 'Clear to the east. Clear to the west.', 'I can see a bear from here. He can not see me. I hope.'],
   stars: ['There. The Shepherd. And the little one behind.', 'Clear skies. Finally.', 'Somebody move that cloud?', 'That one moved. That one should not move.'],
