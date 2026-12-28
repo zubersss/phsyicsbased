@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { V3, clamp, rand, rng, wrapAngle, TAU } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { coast } from '../world/shape.js';
+import { Hands } from './hands.js';
 
 const fw = V3(), up = V3(), _p = V3(), _e = new THREE.Euler(), FLEET = { ship: [5, 4.4, 5.5, 70, [420, 1300, 280, 1300], 7.4], smack: [7, 3.1, 2.6, 26, [330, 780, 215, 640], 4] }; // how many, how fast, how deep, how far off the shore, where, and to the bow
 export class Ships {
   constructor(sim) {
     this.S = sim; this.list = []; const R = this.r = rng(77); for (const [kind, [n, speed, deep, off, at, bow]] of Object.entries(FLEET)) for (let i = 0; i < n; i++) { const s = { kind, speed: speed * (0.85 + R() * 0.3), deep, off, at, bow, to: null, gone: 0, seed: R() }; const p = this.spot(s); if (!p) continue; s.to = this.next(s, p) || p; s.yaw = Math.atan2(s.to.x - p.x, s.to.z - p.z); this.launch(s, p); this.list.push(s); }
+    this.hands = new Hands(this);
     // the wake: foam laid on the water behind each of them
     const g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.a = new THREE.InstancedBufferAttribute(new Float32Array(this.list.length * 4), 4).setUsage(THREE.DynamicDrawUsage); this.b = new THREE.InstancedBufferAttribute(new Float32Array(this.list.length * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iA', this.a); g.setAttribute('iB', this.b); g.instanceCount = 0;
     this.wake = sim.R.addFx(g, sim.R.fx({
@@ -46,6 +48,6 @@ export class Ships {
       }
       if (afloat) n = this.foam(s, n, D, sp, wl, dt);
     }
-    this.g.instanceCount = n; this.wake.visible = n > 0; this.a.needsUpdate = this.b.needsUpdate = true;
+    this.hands.tick(dt); this.g.instanceCount = n; this.wake.visible = n > 0; this.a.needsUpdate = this.b.needsUpdate = true;
   }
 }

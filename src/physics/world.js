@@ -72,6 +72,8 @@ export class PropBatch {
   fill(l, n, hot) { if (l.mv) { const k = Math.max(hot, l.hot || 0); if (k) { l.mv.clearUpdateRanges(); l.mv.addUpdateRange(0, k); l.mv.needsUpdate = true; } l.hot = hot; } l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; } }
 }
 
+/** Stands in for the solver's half of a thing that has been removed. The history, a pocket or a power may still hold on to such a thing, and to ask the solver about a body it no longer has stops the whole engine. */
+const NIL = Object.freeze({ x: 0, y: 0, z: 0, w: 1 }), DEAD = new Proxy({}, { get: (_, k) => (k === 'mass' || k === 'numColliders' ? () => 0 : k === 'isEnabled' || k === 'isValid' ? () => false : () => NIL) });
 export class Body {
   constructor(ph, o) {
     Object.assign(this, { ph, name: 'thing', area: 0.6, drag: 1.1, vol: 0.3, tint: rand(), burn: 0, burning: false, flammable: false, metal: false, strength: 0, fixed: false, hp: Infinity, batch: null, slot: -1, scale: ONE, sync: null, sliceable: true, float: 1, enabled: true }, o);
@@ -145,7 +147,7 @@ export class Physics {
   add(desc, cols, o = {}) {
     const rb = this.world.createRigidBody(desc); cols = Array.isArray(cols) ? cols : [cols]; const b = new Body(this, { ...o, rb }); b.cols = cols.map(c => { c.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30); const k = this.world.createCollider(c, rb); this.byCol.set(k.handle, b); return k; }); this.list.push(b); return b;
   }
-  remove(b) { if (b.gone) return; if (b.enabled) this.stir(b); b.gone = true; this.lites.delete(b); for (const c of b.cols) this.byCol.delete(c.handle); this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
+  remove(b) { if (b.gone) return; if (b.enabled) this.stir(b); b.gone = true; this.lites.delete(b); for (const c of b.cols) this.byCol.delete(c.handle); b.kg = b.mass; this.world.removeRigidBody(b.rb); b.batch?.release(b.slot); b.onRemove?.(b); b.rb = DEAD; b.cols = []; for (const L of [this.list, this.shelf]) { const i = L.indexOf(b); if (i >= 0) L.splice(i, 1); } }
   /** Broken things leave the simulation but are kept, so any amount of rewinding can bring them back. */
   shelve(b, off) { const A = off ? this.list : this.shelf, B = off ? this.shelf : this.list, i = A.indexOf(b); if (i >= 0) A.splice(i, 1); if (!B.includes(b)) B.push(b); b.shelved = this.clock.t; if (this.shelf.length > 900) this.forget(x => !x.wall && !x.keep); }
   /** Let go of the oldest broken thing that fits, and of the history that needed it. */
