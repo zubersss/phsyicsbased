@@ -23,22 +23,26 @@ const TALL = { bush: 1.3, sapling: 2.2, titan: 28, cypress: 20, jungle: 20, tree
 const REACH = { low: 280, phone: 340, medium: 400, high: 440, ultra: 480 };
 const LINE = LAND / 25, BL = 50, BN = LAND / BL; // the planted land comes in squares of 25 m and is brought in by squares of 50
 const WOOD = { aspen: 1, snag: 2, elder: 2, pine: 3, sapling: 3, cactus: 4, titan: 5, cypress: 5, jungle: 5 };
+/** How burnt and how bare, in one number: a tree is told to the graphics chip in sixteen, and all of them are taken. */
+export const foliage = (burn, bare) => (burn || 0) + (bare > 0 ? 2 * Math.min(16, Math.round(bare * 16)) : 0);
+/** How firmly leaves sit. Needles and fronds hold on, aspen lets go at a breath. */
+const CLING = { aspen: 0.7, oak: 1, pine: 3.4, wind: 3, cypress: 2.4, titan: 2, jungle: 1.5, treefern: 1.8, acacia: 1.3 };
 /** Plants too small to be bodies: they bend and burn but never block. */
 export const SOFT = new Set(['bush', 'sapling', 'sage', 'cactus', 'reeds', 'brom']);
 
 const VERT = /* glsl */`
-  mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); vec3 base=vec3(iA.w,iB.w,iC.w); vec3 lp=position; vec4 T=iT; vHue=T.x; vBurn=T.y; vD=aD; vUv2=uv; vL=position;
+  mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); vec3 base=vec3(iA.w,iB.w,iC.w); vec3 lp=position; vec4 T=iT; vHue=T.x; vBurn=mod(T.y,2.); float bare=floor(T.y*.5+.001)/16.; vD=aD; vUv2=uv; vL=position;
   wpos=lp*rs+base; float scl=length(iB.xyz); wnor=normalize(normal*rs);
   vec3 upv=normalize(vec3(iA.y,iB.y,iC.y)); float stand=smoothstep(.6,.95,upv.y);
   vec3 w=windAt(base+vec3(0,uTall*.55*scl,0)); float tl=timeAt(base+vec3(0,2,0)); vec4 ac=accelAt(base+vec3(0,uTall*.5*scl,0));
   float h=aD.x, sp=length(w); vec3 bend=w*(.010+.004*sin(tl*(1.1+T.z)+T.z*40.))*uFlex+vec3(ac.x,0.,ac.z)*.02*uFlex; float bl=length(bend); bend*=min(1.,.5/max(bl,1e-3));
-  float lf=step(.5,aD.w); if(lf>.5) vD.y=length(normal); float am=min(sp*.012+.012,.34);
+  float lf=step(.5,aD.w); if(lf>.5) vD.y=length(normal); bool shorn=lf>.5&&bare>.01&&fract(aD.y*7.137+aD.z*3.71+aD.x*11.3+T.z*5.)<bare*1.02; float am=min(sp*.012+.012,.34);
   wpos+=stand*bend*h*h*uTall*scl*.55; wpos.y-=stand*dot(bend,bend)*h*h*uTall*.22*min(1.,scl);
   vec3 fl=vec3(sin(tl*(2.6+T.z)+aD.y*3.+wpos.x*.6),sin(tl*3.3+aD.y*5.),cos(tl*(2.2+T.z)+aD.y*4.+wpos.z*.6));
   wpos+=fl*am*(lf*1.15+aD.y*.02*(1.-lf)*step(.5,aD.y))*(.35+h)*min(1.,uTall*.2)*min(1.,scl*2.)*stand;
   // boughs carry their own weight: more of it and they hang, less and they rise
   { vec2 out2=wpos.xz-base.xz; wpos.y+=stand*(clamp(ac.y*.030,-1.,0.)*.42+(1.-ac.w)*.10)*min(dot(out2,out2)/max(uTall*scl*.42,.6),uTall*scl*.34)*step(1.5,uTall); }
-  wpos.y+=lf*max(ac.y,-8.)*.03*h;`;
+  wpos.y+=lf*max(ac.y,-8.)*.03*h; if(shorn) wpos=base;`; // a cluster of leaves the wind has taken is folded away to nothing
 
 // Pieces of a cut tree: every fragment outside the cutting planes is dropped, and where the eye then looks
 // into the hollow mesh, the cut face itself is worked out and drawn there: rings, sapwood and all.
@@ -59,7 +63,7 @@ const CUT_FACE = /* glsl */`
 
 export class Vegetation {
   constructor(R, terrain, atlas) {
-    this.R = R; this.T = terrain; this.burning = new Set(); this.changed = new Set();
+    this.R = R; this.T = terrain; this.burning = new Set(); this.changed = new Set(); this.shorn = new Set();
     const attrs = 'in vec2 aT; in vec4 aD; in vec4 iA,iB,iC,iT;'.replace('in vec2 aT; ', ''), vary = 'V vec4 vD; V vec2 vUv2; V float vHue; V float vBurn; V vec3 vL;';
     const uni = 'uniform float uTall,uFlex; uniform sampler2D tLeaf,tLeafN; uniform vec3 uPal[4]; uniform vec3 uBk[2]; uniform float uKind;';
     const surfs = {}; this.cutU = { tCut: { value: null } };
@@ -177,7 +181,7 @@ export class Vegetation {
     for (const S of [fallen, this.away]) for (const t of S) if (t.alive) { this.fit(t); cast(t); } this.send(L);
   }
   push(p, t) {
-    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = t.burn || 0;
+    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = foliage(t.burn, t.bare);
     if (!p.mv || !t.felled && !this.away.has(t)) return; const k = t.was, j = o / 2; if (k && drift(p.mv.array, j, w, 0, k, 0)) { p.hot = j + 8; p.at.push(j); } (t.was ||= new Float32Array(12)).set(w.subarray(0, 12)); // a tree on its way down says where it was a picture ago
   }
   send(L) {
@@ -196,6 +200,12 @@ export class Vegetation {
       if (t.burn >= 1 || t.burn <= 0) { this.burning.delete(t); if (t.burn >= 1) this.changed.add(t); }
     }
     for (const t of this.changed) { if (this.burning.has(t)) continue; if (t.kind === 'snag') { t.burn = 0; this.changed.delete(t); continue; } t.burn = Math.max(0, t.burn - dt * 0.004); if (t.burn === 0) this.changed.delete(t); }
+    for (const t of this.shorn) { t.bare = Math.max(0, t.bare - dt * 0.0022); if (!t.bare) this.shorn.delete(t); } // new leaves take some minutes
+  }
+  /** Take leaves off a tree: k is the share a passing wind would take from an oak. Says how much really came off. */
+  shear(t, k, sim) {
+    if (t.type !== 'tree' || t.soft || !t.alive || t.kind === 'snag' || t.kind === 'elder' || t.kind === 'cactus') return 0; const was = t.bare || 0, a = Math.min(1 - was, k / (CLING[t.kind] || 1) * (1 - was * 0.45)); if (a <= 0) return 0; t.bare = was + a; if (!this.shorn.has(t)) this.shorn.add(t);
+    if ((was * 8 | 0) !== (t.bare * 8 | 0) || !was) { t.touched = true; sim.phys.log(() => { t.bare = was; }); } return a;
   }
   ignite(t, sim, chance = 1) { if (!t.alive || t.burn > 0.05 || t.elder || this.burning.has(t) || Math.random() > chance || sim.ground.get(sim.ground.wet, t.x, t.z) > 0.4 || this.burning.size > 60) return false; t.burn = 0.03; t.touched = true; this.burning.add(t); return true; }
 }

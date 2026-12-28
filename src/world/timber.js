@@ -9,6 +9,7 @@ import { Tape } from '../physics/tape.js';
 import { chute, fall, horns, light as weightless, resume, rod } from '../physics/light.js';
 import { PT } from '../render/particles.js';
 import { EDGE } from './shape.js';
+import { foliage } from './vegetation.js';
 
 const edges = a => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); return g; };
 /** Leaves with, at every corner, the middle of the card it belongs to and how far that card reaches. */
@@ -157,7 +158,7 @@ export class Timber {
     for (const x of this.list) { const d = x.p.distanceTo(cam); _s.center.copy(x.p); _s.radius = x.rad; if (d > 320 || !frustum.intersectsSphere(_s) && d > 45 || x.rad < d * 0.003) continue;
       // Every piece is drawn as its whole tree, cut off where it was cut, so a wood full of pieces is many times the wood: they thin out with distance as standing trees do, the small ones sooner, and their shadows come from a plain one.
       const sp = V.species[x.t.sp], lod = x.t.lod || [36, 100], near = clamp(x.L / (x.t.H * 0.7), 0.5, 1), l = d < lod[0] * near ? 0 : d < lod[1] * near ? 1 : 2, B = this.batch(sp, x.t, l), Z = this.batch(sp, x.t, 3);
-      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); const w = x.was, h = x.t.hue ?? 0, at = x.G ? null : x.p; for (const [L, o] of [[B, w], [Z, null]]) { L[0].push(M, h, x.burn, x.t.seed, x.id, o, at, x.rad); if (x.leafy) L[1]?.push(M, h, x.burn, x.t.seed, x.id, o, at, x.rad); } const e = M.elements, k = x.was ||= new Float32Array(12); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) k[r * 4 + c] = e[c * 4 + r]; }
+      const s = x.t.s, M = x.G ? _n.copy(x.G).multiply(_m.compose(x.p, x.q, ONE)) : _n.compose(x.p, x.q, ONE); M.multiply(_m.makeTranslation(-x.c.x, -x.c.y, -x.c.z)).multiply(_m.makeScale(s, s, s)); const w = x.was, h = x.t.hue ?? 0, at = x.G ? null : x.p; for (const [L, o] of [[B, w], [Z, null]]) { const fo = foliage(x.burn, x.t.bare); L[0].push(M, h, fo, x.t.seed, x.id, o, at, x.rad); if (x.leafy) L[1]?.push(M, h, fo, x.t.seed, x.id, o, at, x.rad); } const e = M.elements, k = x.was ||= new Float32Array(12); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) k[r * 4 + c] = e[c * 4 + r]; }
     for (const B of this.batches.values()) for (const p of B) p?.end(); this.sim.destroy.woods.draw(cam);
   }
 }
