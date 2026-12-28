@@ -5,7 +5,7 @@ import { V3, clamp } from '../core/util.js';
 
 const w = V3(), a = V3(), p = V3();
 export class Cloth {
-  static caps = new Float32Array(72);
+  static caps = new Float32Array(88);
   /** rest(c, r) gives the rest position of column c, row r in the wearer's frame (row 0 is pinned). */
   constructor(cols, rows, rest, o = {}) {
     Object.assign(this, { cols, rows, drag: 0.9, up: 2, stiff: 0.9, thick: 0.02 }, o); const n = cols * rows; this.x = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.rest = new Float32Array(n * 3); this.len = new Float32Array(n); this.k = [];
@@ -34,14 +34,14 @@ export class Cloth {
       let nx = 0, ny = 0, nz = 0; if (A > 0.5) { const c0 = i % cols, l = (c0 ? i - 1 : i) * 3, q = (c0 < cols - 1 ? i + 1 : i) * 3, u = (i - cols) * 3, ax = x[q] - x[l], ay = x[q + 1] - x[l + 1], az = x[q + 2] - x[l + 2], bx = x[j] - x[u], by = x[j + 1] - x[u + 1], bz = x[j + 2] - x[u + 2]; nx = ay * bz - az * by; ny = az * bx - ax * bz; nz = ax * by - ay * bx; const f = i / n, e = A * f * (0.4 + f) * (Math.sin(W1 - f * 8.5 + c * 7) + 0.55 * Math.sin(W1 * 1.63 - f * 13 - c * 15 + 1.3) + 0.35 * Math.sin(W1 * 0.47 + c * 23)) / (Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6); nx *= e; ny *= e; nz *= e; }
       x[j] += vx * h + (gx + nx) * hh + carry.x; x[j + 1] += vy * h + (gy + ny) * hh + carry.y; x[j + 2] += vz * h + (gz + nz) * hh + carry.z; v[j] += carry.x; v[j + 1] += carry.y; v[j + 2] += carry.z;
     }
-    const N3 = n * 3, C3 = cols * 3, thick = this.thick, B = Cloth.caps, nc = caps.length; for (let c = 0; c < nc; c++) { const q = caps[c], o = c * 9, ex = q[3] - q[0], ey = q[4] - q[1], ez = q[5] - q[2]; B[o] = q[0]; B[o + 1] = q[1]; B[o + 2] = q[2]; B[o + 3] = ex; B[o + 4] = ey; B[o + 5] = ez; B[o + 6] = 1 / (ex * ex + ey * ey + ez * ez + 1e-9); B[o + 7] = q[6] + thick; B[o + 8] = q[7] - q[6]; }
+    const N3 = n * 3, C3 = cols * 3, thick = this.thick, B = Cloth.caps, nc = caps.length; for (let c = 0; c < nc; c++) { const q = caps[c], o = c * 11, ex = q[3] - q[0], ey = q[4] - q[1], ez = q[5] - q[2]; B[o] = q[0]; B[o + 1] = q[1]; B[o + 2] = q[2]; B[o + 3] = ex; B[o + 4] = ey; B[o + 5] = ez; B[o + 6] = 1 / (ex * ex + ey * ey + ez * ez + 1e-9); B[o + 7] = q[6] + thick; B[o + 8] = q[7] - q[6]; const rm = Math.max(q[6], q[7]) + thick; B[o + 9] = Math.min(q[1], q[4]) - rm; B[o + 10] = Math.max(q[1], q[4]) + rm; }
     const { ki, kj, kl, ka, kb } = this, M = ki.length, fy = floorY + 0.015;
     for (let it = 0; it < 3; it++) {
       for (let q = 0; q < M; q++) { const i = ki[q], j = kj[q], dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9, e = (d - kl[q]) / d, s = e * ka[q], t = e * kb[q]; x[i] += dx * s; x[i + 1] += dy * s; x[i + 2] += dz * s; x[j] -= dx * t; x[j + 1] -= dy * t; x[j + 2] -= dz * t; }
       if (it === 1) continue; // the body is felt before and after: cloth cannot get far in one pass
       for (let j = C3, b = 0, i = cols; j < N3; j += 3, i++, b = b + 3 === C3 ? 0 : b + 3) {
         let X = x[j], Y = x[j + 1], Z = x[j + 2], dx = X - x[b], dy = Y - x[b + 1], dz = Z - x[b + 2]; const d = dx * dx + dy * dy + dz * dz, mx = len[i] * 1.03; if (d > mx * mx) { const s = mx / Math.sqrt(d); X = x[b] + dx * s; Y = x[b + 1] + dy * s; Z = x[b + 2] + dz * s; } { const hi = x[b + 1] - len[i] * 0.12 + 0.05; if (Y > hi) { Y += (hi - Y) * 0.6; v[j + 1] += (Y - v[j + 1]) * 0.5; } }
-        for (let o = 0; o < nc * 9; o += 9) { const ax = X - B[o], ay = Y - B[o + 1], az = Z - B[o + 2], ex = B[o + 3], ey = B[o + 4], ez = B[o + 5]; let t = (ax * ex + ay * ey + az * ez) * B[o + 6]; t = t < 0 ? 0 : t > 1 ? 1 : t; dx = ax - ex * t; dy = ay - ey * t; dz = az - ez * t; const r = B[o + 7] + B[o + 8] * t, q = dx * dx + dy * dy + dz * dz; if (q < r * r) { const s = r / Math.sqrt(q + 1e-9) - 1; X += dx * s; Y += dy * s; Z += dz * s; v[j] += (X - v[j]) * 0.36; v[j + 1] += (Y - v[j + 1]) * 0.1; v[j + 2] += (Z - v[j + 2]) * 0.36; } }
+        for (let o = 0; o < nc * 11; o += 11) { if (Y < B[o + 9] || Y > B[o + 10]) continue; const ax = X - B[o], ay = Y - B[o + 1], az = Z - B[o + 2], ex = B[o + 3], ey = B[o + 4], ez = B[o + 5]; let t = (ax * ex + ay * ey + az * ez) * B[o + 6]; t = t < 0 ? 0 : t > 1 ? 1 : t; dx = ax - ex * t; dy = ay - ey * t; dz = az - ez * t; const r = B[o + 7] + B[o + 8] * t, q = dx * dx + dy * dy + dz * dz; if (q < r * r) { const s = r / Math.sqrt(q + 1e-9) - 1; X += dx * s; Y += dy * s; Z += dz * s; v[j] += (X - v[j]) * 0.36; v[j + 1] += (Y - v[j + 1]) * 0.1; v[j + 2] += (Z - v[j + 2]) * 0.36; } }
         if (Y < fy) { Y = fy; v[j] += (X - v[j]) * 0.75; v[j + 2] += (Z - v[j + 2]) * 0.75; } x[j] = X; x[j + 1] = Y; x[j + 2] = Z;
       }
     }
