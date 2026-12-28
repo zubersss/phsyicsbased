@@ -122,7 +122,7 @@ export class TerrainMesh {
         { vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float d=dot(px,r1); vec3 k=sign(d)*(dFdx(g.h)*r1+dFdy(g.h)*r2)*g.bump*cl*smoothstep(uFar2*2.3,60.,dist); float kl=length(k); k*=min(1.,1.5*abs(d)/max(kl,1e-6)); N=normalize(abs(d)*N-k); }
         // the materials that lie here, each let through where it stands higher than its neighbour
         // from the air the eye would find the repeat of the tiles, so there they are laid out fourteen times as large, and a little bent
-        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); { float hi=smoothstep(110.,250.,dist)*smoothstep(.12,.40,(uCam.y-vW.y)/dist); if(hi>0.&&ign(gl_FragCoord.xy+fract(uTime)*61.)<hi){ uv=uv*.072+(vec2(vnoise(vW.xz*.017),vnoise(vW.zx*.017+17.))-.5)*.8; dx*=.072; dy*=.072; } } float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
+        vec2 uv=vW.xz*.5, dx=dFdx(uv), dy=dFdy(uv); { float hi=smoothstep(110.,250.,dist)*smoothstep(.12,.40,(uCam.y-vW.y)/dist); if(hi>0.&&fract(ign(gl_FragCoord.xy)+.61803*mod(uFrame,32.))<hi){ uv=uv*.072+(vec2(vnoise(vW.xz*.017),vnoise(vW.zx*.017+17.))-.5)*.8; dx*=.072; dy*=.072; } } float nr=1.; Mt m=Mt(vec3(1),.5,vec2(0),.9,1.);
         if(g.rock<.98){ vec2 u2=vec2(uv.x*.809+uv.y*.588,uv.y*.809-uv.x*.588)*.62; vec2 ex=vec2(dx.x*.809+dx.y*.588,dx.y*.809-dx.x*.588)*.62, ey=vec2(dy.x*.809+dy.y*.588,dy.y*.809-dy.x*.588)*.62;
           m=matG(L_TURF,uv,dx,dy); if(bi.y>.4) m.c=mix(vec3(dot(m.c,vec3(.33))),m.c,.4);
           if(g.m.x>.02) m=over(m,matG(L_LITTER,u2*1.5,ex*1.5,ey*1.5),g.m.x);

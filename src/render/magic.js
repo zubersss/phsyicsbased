@@ -40,7 +40,7 @@ export class Magic {
     // --- tornado funnels: a short march through a turning column of dust, rope at the foot, anvil at the top
     { const cap = 3, src = new THREE.CylinderGeometry(1, 1, 1, 20, 1), g = this.gF = new THREE.InstancedBufferGeometry(); g.index = src.index; g.setAttribute('position', src.attributes.position); this.fA = dyn(g, 'iA', cap, 4); this.fB = dyn(g, 'iB', cap, 4); this.fC = dyn(g, 'iC', cap, 4); g.instanceCount = 0;
       const m = R.fx({
-        name: 'funnel', soft: false, side: THREE.BackSide, defines: { FSTEP: sim.mobile ? 13 : 20 }, attrs: 'in vec4 iA,iB,iC;', vary: 'flat V vec4 vA,vB,vC; flat V float vT;', vert: 'wpos=iA.xyz+vec3(position.x,0.,position.z)*(iA.w*3.2+abs(iB.z)*3.+abs(iB.w)*3.)+vec3(0.,(position.y+.5)*iB.x*1.06-.5,0.); vA=iA; vB=iB; vC=iC; vT=timeAt(iA.xyz);',
+        name: 'funnel', soft: false, side: THREE.BackSide, defines: { FSTEP: sim.mobile ? 15 : 22 }, attrs: 'in vec4 iA,iB,iC;', vary: 'flat V vec4 vA,vB,vC; flat V float vT;', vert: 'wpos=iA.xyz+vec3(position.x,0.,position.z)*(iA.w*3.2+abs(iB.z)*3.+abs(iB.w)*3.)+vec3(0.,(position.y+.5)*iB.x*1.06-.5,0.); vA=iA; vB=iB; vC=iC; vT=timeAt(iA.xyz);',
         fns: /* glsl */`
           vec2 axis(float h,float H,float R,vec4 b){ float t=vT*.8; return vec2(sin(t+h*3.4),cos(t*.83+h*2.7))*R*.42*h*(1.-h*.35)+vec2(sin(t*2.3+h*9.),cos(t*2.1+h*8.))*R*.10*h+b.zw*h*h*3.; }
           float rad(float h,float R){ return R*(.13+.62*h*h+.20*h+1.15*pow(h,6.)); }
@@ -55,7 +55,7 @@ export class Magic {
         frag: /* glsl */`
           vec3 C=vA.xyz; float R=vA.w, H=vB.x, k=vB.y, W=R*3.2+abs(vB.z)*3.+abs(vB.w)*3.; vec3 ro=uCam-C, rd=normalize(vW-uCam); float A=dot(rd.xz,rd.xz)+1e-6, Bq=dot(ro.xz,rd.xz), hh=clamp((ro.y+rd.y*max(-Bq/A,0.))/H,0.,1.), lv=smoothstep(.3,.6,abs(rd.y)); W=mix(max(rad(hh,R)*1.75+.6,R*1.75*exp(-hh*H/(R*.9+2.))),W,lv); vec2 rc=ro.xz-axis(hh,H,R,vB)*(1.-lv); Bq=dot(rc,rd.xz); W=max(W,R*3.1*smoothstep(1.2,.2,hh*H/(R*.55+1.5))); float D=Bq*Bq-A*(dot(rc,rc)-W*W); if(D<0.) discard; D=sqrt(D); float t0=max((-Bq-D)/A,0.), t1=(-Bq+D)/A;
           float y0=(-.5-ro.y)/rd.y, y1=(H*1.05-ro.y)/rd.y; t0=max(t0,min(y0,y1)); t1=min(t1,max(y0,y1)); float zc=vZ/length(vW-uCam); t1=min(t1,sz/zc); if(t1<=t0) discard;
-          float st=(t1-t0)/float(FSTEP), t=t0+st*ign(gl_FragCoord.xy+fract(uTime)*61.), T=1.; vec3 L=vec3(0.); vec3 kd=normalize(uKeyDir+vec3(0.,.15,0.)); float ds=1.5/max(sqrt(R),1.2);
+          float st=(t1-t0)/float(FSTEP), t=t0+st*(.25+.5*fract(ign(gl_FragCoord.xy)+.61803*mod(uFrame,32.))), T=1.; vec3 L=vec3(0.); vec3 kd=normalize(uKeyDir+vec3(0.,.15,0.)); float ds=1.5/max(sqrt(R),1.2);
           for(int i=0;i<FSTEP;i++){ vec3 p=ro+rd*t; vec2 d=dens(p,H,R,vB); float dd=(d.x*2.6+d.y*.8)*k; if(dd>.012){ vec2 e=dens(p+kd*R*.30,H,R,vB); float h=p.y/H, q0=length(p.xz-axis(h,H,R,vB))/rad(h,R), sh=exp(-(e.x*4.2+e.y*1.6)*2.2)*smoothstep(.1,.95,q0+.35*dot(normalize(vec3(p.xz-axis(h,H,R,vB),.01).xy),normalize(kd.xz))); vec3 c=vC.rgb*vC.rgb*mix(.80,1.15,h)*(uAmbSky*(.22+.36*h)*(.45+.55*smoothstep(.2,1.,q0))+uKeyCol*(.015+.95*sh)+uFlash*vec3(.8,.85,1.2)); { float we=max(-vC.a,0.)*exp(-h*5.); c=mix(c,vec3(.86,.93,.97)*(uAmbSky*.55+uKeyCol*(.12+.72*sh)+uFlash),we); } c=mix(c,vec3(2.2,.62,.10)*(1.3+2.6*d.x)*exp(-h*1.6),max(vC.a,0.)); float a=1.-exp(-dd*st*ds); L+=T*a*c; T*=1.-a; if(T<.02) break; } t+=st; }
           float al=1.-T; vec4 f=fogAt(C+vec3(0.,H*.3,0.)); L=mix(L,f.rgb*al,f.a*.6); o=vec4(L,al);`,
       }); this.meshF = R.addFx(g, m, { order: 22 }); }

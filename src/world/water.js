@@ -46,7 +46,7 @@ export class Water {
         // reflection: trace the depth buffer, then the height field, then the sky
         vec3 R0=reflect(rd,n); R0.y=abs(R0.y)+.015; R0=normalize(R0); vec3 rc=skyGrad(R0); { vec2 q=vW.xz+R0.xz*min((uCloud.y+30.-vW.y)/R0.y,1600.); float cl=smoothstep(.18,.6,texture(tCloudMap,q/uCloud.x+.5).r); rc=mix(rc,mix(uSkyMid*.7+uKeyCol*.10,uSkyHor,.3),cl*.6*smoothstep(.02,.2,R0.y)); }
         #if SSR
-        { float s=.25+ign(gl_FragCoord.xy+uTime*60.)*.5, hit=0.; vec3 hc=vec3(0); for(int i=0;i<STEPS;i++){ vec3 p=vW+R0*s; vec4 cp=uVP*vec4(p,1.); vec2 u=cp.xy/cp.w*.5+.5; if(cp.w<.1||any(greaterThan(abs(u-.5),vec2(.499)))) break; float dz=cp.w-texture(tLin,u).r; if(dz>0.&&dz<.4+s*.22){ hc=texture(tScene,u).rgb; vec2 ed=smoothstep(.5,.40,abs(u-.5)); hit=ed.x*ed.y; break; } s*=1.24; s+=.12; }
+        { float s=.25+fract(ign(gl_FragCoord.xy)+.61803*mod(uFrame,32.))*.5, hit=0.; vec3 hc=vec3(0); for(int i=0;i<STEPS;i++){ vec3 p=vW+R0*s; vec4 cp=uVP*vec4(p,1.); vec2 u=cp.xy/cp.w*.5+.5; if(cp.w<.1||any(greaterThan(abs(u-.5),vec2(.499)))) break; float dz=cp.w-texture(tLin,u).r; if(dz>0.&&dz<.4+s*.22){ hc=texture(tScene,u).rgb; vec2 ed=smoothstep(.5,.40,abs(u-.5)); hit=ed.x*ed.y; break; } s*=1.24; s+=.12; }
           if(hit<.99){ float q=3.; for(int i=0;i<12;i++){ vec3 p=vW+R0*q; vec2 gv=textureLod(tGrove,p.xz/LAND+.5,1.).rg; float lh=landAt(p.xz).r; if(lh>vW.y&&lh+gv.x*gv.y*46.>p.y){ vec4 f=fogAt(p); vec4 b=bioAt(p.xz); vec3 lc=(S(120.,96.,44.)*b.x+S(196.,122.,72.)*b.y+S(110.,80.,60.)*b.z+S(190.,206.,226.)*b.w)*(uAmbSky*.6+uKeyCol*.18); rc=mix(mix(lc,f.rgb,f.a),rc,.15); break; } q*=1.42; } }
           rc=mix(rc,hc,hit); }
         #endif
