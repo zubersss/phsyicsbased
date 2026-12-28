@@ -1,8 +1,10 @@
 // Shaping the animals out of clay takes seconds, so it is done beforehand (node tools/bake/beasts.mjs) and what comes
-// out of the kiln is packed into one file. Where that file is missing or can't be read, they are shaped on the spot.
+// out of the kiln is packed into one
+// picture, like the land. Where that file is missing or can't be read, they are shaped on the spot.
 import * as THREE from 'three';
 import { Clay } from './clay.js';
 import { Sculpt } from './rig.js';
+import { unpack } from '../core/png.js';
 
 const ox = (a, i, o, q) => { let x = q[i * 2] / 127, y = q[i * 2 + 1] / 127; const z = 1 - Math.abs(x) - Math.abs(y), t = Math.max(-z, 0); x += x >= 0 ? -t : t; y += y >= 0 ? -t : t; const l = 1 / Math.hypot(x, y, z); a[o] = x * l; a[o + 1] = y * l; a[o + 2] = z * l; };
 /** What `lay` in tools/bake/beasts.mjs wrote, read back. */
@@ -15,9 +17,9 @@ function lift(buf, at, h) {
   const g = new THREE.BufferGeometry(), A = (k, a, s) => g.setAttribute(k, new THREE.BufferAttribute(a, s)); A('position', p, 3); A('normal', nn, 3); A('aCol', c, 3); A('aB', b, 4); A('aV', v, 2); A('aF', f, 4); g.setIndex(new THREE.BufferAttribute(ix, 1)); return [g, at];
 }
 export class Fired {
-  static async load(url = 'assets/beasts.bin') {
+  static async load(url = 'assets/beasts.png') {
     try {
-      const r = await fetch(new URL(url, document.baseURI)); if (!r.ok) return null; let buf = await r.arrayBuffer(); const u = new Uint8Array(buf); if (u[0] === 31 && u[1] === 139) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      const r = await fetch(new URL(url, document.baseURI)); if (!r.ok) return null; const buf = (await unpack(await r.arrayBuffer())).data.buffer;
       const n = new Uint32Array(buf, 0, 1)[0], o = new Fired(); o.buf = buf; o.at = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); o.from = Math.ceil((4 + n) / 4) * 4; return o;
     } catch { return null; }
   }

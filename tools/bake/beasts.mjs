@@ -1,7 +1,7 @@
 // Shapes every animal once and packs the result: node --import ./tools/bake/three.mjs tools/bake/beasts.mjs
 // Run it again whenever species.js, clay.js or the shapes in rig.js change.
 import { writeFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { deflateSync, crc32 } from 'node:zlib';
 import { SPECIES } from '../../src/life/species.js';
 import { Sculpt } from '../../src/life/rig.js';
 
@@ -17,5 +17,7 @@ function lay(S) {
 }
 const index = {}, geom = Sculpt.prototype.geom; let L; Sculpt.prototype.geom = function () { L.push(lay(this)); return geom.call(this); };
 for (const k in SPECIES) { L = index[k] = []; SPECIES[k](); }
-const head = Buffer.from(JSON.stringify(index)), first = Math.ceil((4 + head.length) / 4) * 4, h = Buffer.alloc(first); h.writeUInt32LE(head.length, 0); head.copy(h, 4); const all = gzipSync(Buffer.concat([h, ...parts]), { level: 9 });
-writeFileSync(new URL('../../assets/beasts.bin', import.meta.url), all); console.log(Object.keys(index).length, 'kinds,', (at / 1e6).toFixed(1), 'MB,', (all.length / 1e6).toFixed(1), 'MB packed');
+const head = Buffer.from(JSON.stringify(index)), first = Math.ceil((4 + head.length) / 4) * 4, h = Buffer.alloc(first); h.writeUInt32LE(head.length, 0); head.copy(h, 4); const raw = Buffer.concat([h, ...parts]), w = 4096, rows = Math.ceil(raw.length / w), px = Buffer.alloc(rows * (w + 1)); for (let y = 0; y < rows; y++) raw.copy(px, y * (w + 1) + 1, y * w, Math.min(raw.length, (y + 1) * w));
+const bit = (t, d) => { const b = Buffer.alloc(d.length + 12); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, d.length + 8)), d.length + 8); return b; }, ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(rows, 4); ih[8] = 8;
+const all = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bit('IHDR', ih), bit('IDAT', deflateSync(px, { level: 9 })), bit('IEND', Buffer.alloc(0))]);
+writeFileSync(new URL('../../assets/beasts.png', import.meta.url), all); console.log(Object.keys(index).length, 'kinds,', (at / 1e6).toFixed(1), 'MB,', (all.length / 1e6).toFixed(1), 'MB packed');
