@@ -102,19 +102,19 @@ export class Crowd {
   /** Someone sculpted in Blender: the same skeleton rows, with baked sheets and a colour of one's own for each slot. */
   static sculpted(R, tex, nb, model) {
     return R.surface({
-      name: 'villager', attrs: 'in vec3 aB; in vec3 aM; in vec2 aRow;', uni: 'uniform highp sampler2D tBone; uniform float uNb; uniform sampler2D tCol,tMix,tNor;', vary: 'V vec3 vP; V vec2 vU; flat V vec3 vM; flat V vec3 vC; V vec3 vR0; V vec3 vR1; V vec3 vR2; flat V vec4 vI; V vec3 vCl; flat V float vBk;', uniforms: { tBone: { value: tex }, uNb: { value: nb }, ...model.tex }, side: THREE.DoubleSide,
+      name: 'villager', attrs: 'in vec3 aB; in vec3 aM; in vec2 aRow;', uni: 'uniform highp sampler2D tBone; uniform float uNb; uniform sampler2D tCol,tMix,tNor;', vary: 'V vec3 vP; V vec2 vU; flat V vec3 vM; flat V vec3 vC; V vec3 vR0; V vec3 vR1; V vec3 vR2; flat V vec4 vI; V vec3 vCl; flat V float vBk; flat V float vTk;', uniforms: { tBone: { value: tex }, uNb: { value: nb }, ...model.tex }, side: THREE.DoubleSide,
       alpha: 'if(vCl.x<0.) discard; if(vCl.y>0.){ float dq=vnoise(vW.xz*9.+vW.y*7.)*.6+vnoise(vW.zy*23.+vW.x*11.)*.4; if(dq<vCl.y*1.25-.12) discard; }',
       vert: /* glsl */`
-        int gi=int(aRow.x+.5), b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
+        int gi=int(aRow.x+.5), b0=int(aB.x+.5)*3, b1=int(aB.y+.5)*3, B=int(uNb+.5)*3; vec4 p=vec4(position,1.), ds=texelFetch(tBone,ivec2(B+10,gi),0); vTk=ds.w; p.y-=ds.w*.013*smoothstep(1.525,1.500,p.y)*smoothstep(1.40,1.45,p.y)*smoothstep(.015,.075,p.z); vec4 x0=texelFetch(tBone,ivec2(b0,gi),0),y0=texelFetch(tBone,ivec2(b0+1,gi),0),z0=texelFetch(tBone,ivec2(b0+2,gi),0);
         if(aB.z>0.){ x0=mix(x0,texelFetch(tBone,ivec2(b1,gi),0),aB.z); y0=mix(y0,texelFetch(tBone,ivec2(b1+1,gi),0),aB.z); z0=mix(z0,texelFetch(tBone,ivec2(b1+2,gi),0),aB.z); }
         wpos=vec3(dot(x0,p),dot(y0,p),dot(z0,p)); vR0=x0.xyz; vR1=y0.xyz; vR2=z0.xyz; vec4 I=texelFetch(tBone,ivec2(B,gi),0), S=texelFetch(tBone,ivec2(B+1,gi),0); int gv=int(aM.y+.5), grp=gv/16, id=gv%16; float pick=grp==0?S.x:grp==1?S.y:grp==2?S.z:S.w; if(id>0&&int(pick+.5)!=id) wpos=vec3(0.,-500.,0.);
-        int sl=int(aM.z+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb*1.12:vec3(1); vP=position; vU=uv; vM=aM; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0), ds=texelFetch(tBone,ivec2(B+10,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y); vBk=ds.z;`,
+        int sl=int(aM.z+.5); vC=sl>0?texelFetch(tBone,ivec2(B+1+sl,gi),0).rgb*1.12:vec3(1); vP=position; vU=uv; vM=aM; vI=I; vec4 pl=texelFetch(tBone,ivec2(B+9,gi),0); vCl=vec3(dot(pl.xyz,wpos)+pl.w,ds.x,ds.y); vBk=ds.z;`,
       was: 'wold=wpos-texelFetch(tBone,ivec2(B+11,gi),0).xyz;',
       frag: /* glsl */`
         vec3 on=texture(tNor,vU,uMip.x).xyz*2.-1., mx=texture(tMix,vU,uMip.x).xyz, c0=texture(tCol,vU,uMip.x).xyz; N=normalize(vec3(dot(vR0,on),dot(vR1,on),dot(vR2,on))); int mt=int(vM.x+.5); float rough=mx.x, near=smoothstep(8.,3.,distance(uCam,vW)); metal=mx.y; ao=mx.z; vec3 eyeV=normalize(uCam-vW);
         albedo=c0*c0*vC; if(mt==5){ albedo=vBk>.5?vC*.62:c0*c0; rough=vBk>.5?.6:.06; emis=vI.w; }
         if(near>0.&&(mt==4||mt==12||mt==9)){ Mt w=side3(mt==4?L_WEAVE:mt==9?L_THATCH:L_LEATHER,vP,normalize(on),mt==4?5.:4.,near*.7,N); albedo*=mix(vec3(1),w.c,near*.7); rough=mix(rough,clamp(rough+(w.r-.7)*.5,.05,1.),near); }
-        gloss=1.-rough; float fr=pow(1.-abs(dot(eyeV,N)),3.); if(mt==4){ albedo*=1.+fr*.8; trans=.10; } else if(mt==13) trans=.22; else if(mt==8) trans=.2; else if(mt==9) trans=.3;
+        if(vTk>.02&&mt==13&&vP.z>.08){ float o=length(vec2(vP.x/.0165,(vP.y-1.5155)/(.0025+.0065*vTk))); albedo=mix(vec3(.05,.012,.012),albedo,smoothstep(.75,1.05,o)); } gloss=1.-rough; float fr=pow(1.-abs(dot(eyeV,N)),3.); if(mt==4){ albedo*=1.+fr*.8; trans=.10; } else if(mt==13) trans=.22; else if(mt==8) trans=.2; else if(mt==9) trans=.3;
         vec4 st=stateAt(vW.xz); albedo*=1.-.28*st.z*(1.-metal); gloss=max(gloss,st.z*.3); albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25); if(vI.y>.01||vI.z>.01) metal=0.;
         ${CUT}`,
     });
