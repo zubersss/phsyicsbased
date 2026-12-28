@@ -7,7 +7,7 @@ import { PT } from '../render/particles.js';
 const nn = V3(), up = V3(), fw = V3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), k = new THREE.Matrix4(), W = [[0.72, 0.78], [-0.72, 0.78], [0.72, -0.72], [-0.72, -0.72]], R = 0.38, LOW = -0.3;
 export class Cart {
   constructor(F) {
-    const S = F.sim, s = F.sites, T = S.terrain; this.F = F; this.S = S; this.yard = V3(s.well.x - 9, 0, s.well.z + 11); this.yard.y = T.height(this.yard.x, this.yard.z) + 0.72; this.roll = 0; this.k = 0; this.wait = 0; this.path = null; this.loose = [];
+    const S = F.sim, s = F.sites, T = S.terrain; this.F = F; this.S = S; this.task = 'round'; this.pose = 'sit'; this.shy = true; this.yard = V3(s.well.x - 9, 0, s.well.z + 11); this.yard.y = T.height(this.yard.x, this.yard.z) + 0.72; this.roll = 0; this.k = 0; this.wait = 0; this.path = null; this.loose = [];
     this.stops = [V3(s.well.x + 1, 0, s.well.z + 10), V3(s.well.x + 9, 0, s.well.z - 3), s.saw, s.homes[3].door, s.dock.p, s.homes[5].door, s.field, s.homes[1].door, s.forge.p].map(p => V3(p.x, 0, p.z));
     this.b = S.props.spawn('cart', this.yard, { ry: 1.2, props: { keep: true } }); this.wb = S.props.b.wheel; this.ws = W.map(() => this.wb.slot()); this.horse = S.fauna.list.find(a => a.kind === 'horse' && !a.young); this.on = false; this.draw(0);
   }
