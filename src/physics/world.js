@@ -58,12 +58,12 @@ export class PropBatch {
   push(m, t0, t1, t2, t3, was = null, c = null, r = 0) { if (this.n >= this.cap) return; const s = this.n++, o = s * 16; this.set(s, m, t0, t1, t2, t3); if (c) { const B = this.ball ||= new Float32Array(this.cap * 4); B[s * 4] = c.x; B[s * 4 + 1] = c.y; B[s * 4 + 2] = c.z; B[s * 4 + 3] = r; } else if (this.ball) this.ball[s * 4 + 3] = 0; if (was) this.was.set(was, o); else for (let i = o; i < o + 12; i++) this.was[i] = this.data[i]; }
   end() { }
   see(R) { if (this.view) this.sort(this.view, R, false); }
-  cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true); }
-  sort(l, R, shade) {
+  cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true, [0, 0.05, 0.16][c]); }
+  sort(l, R, shade, least = 0) { // least: what is smaller than this throws no shadow that would fill a point of the map
     const a = this.data, e = (this.now ? this.n : this.max) * 16, M = this.mid, old = this.was, Q = this.now ? this.ball : null, far = shade ? null : this.dim, b0 = l.buf.array, D0 = shade ? null : l.mv.array, b1 = far?.buf.array, D1 = far?.mv.array, eye = R.cam?.position, reach = R.fineTo || 26; let n0 = 0, h0 = 0, n1 = 0, h1 = 0;
     for (let o = 0; o < e; o += 16) {
       const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
-      let r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (Q) { const j = o / 4; if (Q[j + 3]) { x = Q[j]; y = Q[j + 1]; z = Q[j + 2]; r = Q[j + 3]; } } if (!(shade ? R.casts(x, y, z, r, this.crown) : R.sees(x, y, z, r))) continue; // a part of a thing is where that part is, not where the whole would be
+      let r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (Q) { const j = o / 4; if (Q[j + 3]) { x = Q[j]; y = Q[j + 1]; z = Q[j + 2]; r = Q[j + 3]; } } if (r < least || !(shade ? R.casts(x, y, z, r, this.crown) : R.sees(x, y, z, r))) continue; if (eye && !shade && r < 1) { const u = x - eye.x, v = y - eye.y, w = z - eye.z; if (r * r < (u * u + v * v + w * w) * 3e-6) continue; } // smaller than a point of the picture: // a part of a thing is where that part is, not where the whole would be
       if (far && eye) { const u = x - eye.x, v = y - eye.y, w = z - eye.z, d = reach + r; if (u * u + v * v + w * w > d * d) { for (let i = 0; i < 16; i++) b1[n1 + i] = a[o + i]; n1 += 16; if (drift(D1, n1 / 2 - 8, a, o, old, o)) h1 = n1 / 2; continue; } }
       for (let i = 0; i < 16; i++) b0[n0 + i] = a[o + i]; n0 += 16; if (D0 && drift(D0, n0 / 2 - 8, a, o, old, o)) h0 = n0 / 2;
     }
