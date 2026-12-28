@@ -13,10 +13,10 @@ export class Aloft {
     this.wisps = R.addFx(g, R.fx({
       name: 'wisps', attrs: 'in vec4 iA,iB;', vuni: 'uniform vec3 uKeyDir;', vary: 'V vec2 vQ; flat V vec4 vB; V vec2 vS;', fns: 'float puff(vec2 q,vec4 b){ vec2 p=q*vec2(2.3,1.7)+b.x*37.+vec2(uTime*.012,0.); float n=vnoise(p)*.55+vnoise(p*2.3+7.)*.28+vnoise(p*5.1+3.)*.17; return (n-.5)*1.9+.24-.86*dot(q,q); }',
       vert: /* glsl */`
-        vec3 c=iA.xyz, f=normalize(c-uCam), s=normalize(cross(f,abs(f.y)>.98?vec3(0,0,1):vec3(0,1,0))), u=cross(s,f); vQ=position.xy; vB=iB; float a=iB.x*1.2-.6; s=s*cos(a)+u*sin(a); u=cross(s,f);
-        wpos=c+(s*position.x*1.5+u*position.y)*iA.w; vS=vec2(dot(uKeyDir,s),dot(uKeyDir,u));`,
+        vec3 c=iA.xyz, f=normalize(c-uCam), s=normalize(cross(f,abs(f.y)>.98?vec3(0,0,1):vec3(0,1,0))), u=cross(s,f); vQ=position.xy; vB=iB; float a=iB.x*.6-.3; s=s*cos(a)+u*sin(a); u=cross(s,f);
+        wpos=c+(s*position.x*2.1+u*position.y)*iA.w; vS=vec2(dot(uKeyDir,s),dot(uKeyDir,u));`,
       frag: /* glsl */`
-        float d=puff(vQ,vB); if(d<=0.) discard; float a=smoothstep(0.,.55,d)*.66*vB.w*smoothstep(26.,120.,vZ)*smoothstep(0.,26.,sz-vZ); if(a<.004) discard;
+        float d=puff(vQ,vB); if(d<=0.) discard; float a=smoothstep(0.,.75,d)*.55*vB.w*smoothstep(26.,120.,vZ)*smoothstep(0.,26.,sz-vZ); if(a<.004) discard;
         float lit=sat(.55+(d-puff(vQ+vS*.16,vB))*2.6); vec3 c=uAmbSky*1.15+uKeyCol*(.10+.30*lit)*mix(1.,.3,uStorm); c=mix(c,vec3(dot(c,vec3(.3,.55,.15))),.55)*1.05; vec4 f=fogAt(vW); c=mix(c,f.rgb,f.a*.7); o=vec4(c,1.)*a;`,
     }), { order: 6 }); this.wisps.visible = false;
     // cranes: a body and two wings of two joints each
@@ -36,7 +36,7 @@ export class Aloft {
   update(cam, t, dt) {
     const T = this.T, up = cam.y - T.height(cam.x, cam.z), k = this.k += (clamp((up - 80) / 90) - this.k) * Math.min(1, dt * 1.5), on = k > 0.01; this.wisps.visible = on; this.birds.visible = on; if (!on) { this.home = null; return; }
     const dx = t * 2.2, X = Math.floor((cam.x - dx) / CELL), Z = Math.floor(cam.z / CELL); let n = 0;
-    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const a = X + i, b = Z + j, h = hash(a, b, 1); if (h < 0.42 || n >= MOST) continue; const x = (a + 0.15 + 0.7 * hash(a, b, 2)) * CELL + dx, z = (b + 0.15 + 0.7 * hash(a, b, 3)) * CELL, r = 34 + 46 * hash(a, b, 4), y = Math.max(T.height(x, z), 0) + 70 + r * 0.6 + 60 * hash(a, b, 5), d = Math.hypot(x - cam.x, z - cam.z); if (!this.R.sees(x, y, z, r * 1.8)) continue;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const a = X + i, b = Z + j, h = hash(a, b, 1); if (h < 0.42 || n >= MOST) continue; const x = (a + 0.15 + 0.7 * hash(a, b, 2)) * CELL + dx, z = (b + 0.15 + 0.7 * hash(a, b, 3)) * CELL, r = 46 + 74 * hash(a, b, 4), y = Math.max(T.height(x, z), 0) + 70 + r * 0.6 + 60 * hash(a, b, 5), d = Math.hypot(x - cam.x, z - cam.z); if (!this.R.sees(x, y, z, r * 1.8)) continue;
       this.a.array.set([x, y, z, r], n * 4); this.b.array.set([hash(a, b, 6), 0, 0, k * clamp((CELL * 1.9 - d) / 160)], n++ * 4); }
     this.g.instanceCount = n; this.wisps.visible = n > 0; this.a.needsUpdate = this.b.needsUpdate = true;
     const o = this.home ||= cam.clone(); o.lerp(cam, Math.min(1, dt * 0.35)); const w = t * 0.085, r = 78, x = o.x + Math.cos(w) * r, z = o.z + Math.sin(w) * r, floor = Math.max(T.height(x, z), 0) + 34, y = Math.max(floor, o.y - 62 + Math.sin(t * 0.11) * 9);

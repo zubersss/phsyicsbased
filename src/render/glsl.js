@@ -127,7 +127,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
     vec3 ae=mix(mix(S(142.,72.,40.),S(196.,112.,66.),t),mix(S(196.,112.,72.),S(236.,176.,122.),st1),k1); ae=mix(ae,mix(S(120.,56.,46.),S(186.,98.,72.),st1),k2);
     vec3 am=mix(mix(S(28.,26.,20.),S(66.,54.,36.),t),mix(S(78.,58.,38.),S(140.,108.,70.),t),k1); am=mix(am,mix(S(112.,96.,74.),S(168.,150.,118.),st1),k2);
     vec3 aw=mix(mix(S(206.,220.,240.),S(246.,250.,255.),t),mix(S(134.,178.,214.),S(196.,226.,244.),st1),k1); aw=mix(aw,mix(S(58.,68.,92.),S(128.,140.,164.),t),k2);
-    vec3 e=af*bio.x+ae*bio.y+am*bio.z+aw*bio.w; float stn=step(.78,q.x)*(1.-bio.w*(1.-k2)); vec3 sc=mix(S(88.,78.,70.),S(164.,150.,132.),q.x*4.5-3.5); sc=mix(sc,S(206.,140.,96.),bio.y*.7); e=mix(e,sc,stn*smoothstep(.34,.62,q.y+(t-.5)*.2)*.8); e*=mix(.72,1.06,min(q.y,.3+.7*q2.y)); e*=1.-.30*smoothstep(.4,3.5,-dg.x)*(1.-bio.w*.6);
+    vec3 e=af*bio.x+ae*bio.y+am*bio.z+aw*bio.w; float stn=step(.78,q.x)*(1.-bio.w*(1.-k2)); vec3 sc=mix(S(88.,78.,70.),S(164.,150.,132.),q.x*4.5-3.5); sc=mix(sc,S(206.,140.,96.),bio.y*.7); e=mix(e,sc,stn*smoothstep(.34,.62,q.y+(t-.5)*.2)*.8); e*=mix(.72,1.06,min(q.y,.3+.7*q2.y)); e*=1.-.30*smoothstep(.4,3.5,-dg.x)*(1.-bio.w*.6); e*=1.-.62*smoothstep(1.2,4.5,-dg.x)*smoothstep(80.,230.,distance(p,uCam));
     g.m=mix(g.m,vec4(0.,1.,0.,0.),ex*(1.-k3)); g.rock=max(g.rock*(1.-ex),ex*k3); g.snow=mix(g.snow,bio.w*(1.-k2),ex);
     g.c=mix(g.c,e,ex); g.h=mix(g.h,q.y*.075*(.4+stn)+q2.y*.028,ex); g.grass*=1.-smoothstep(.10,.30,dg.y); g.gloss*=1.-ex; g.bump=mix(g.bump,1.,ex); } }
   // living state: x burnt, y burning, z wet, w fresh snow
@@ -145,7 +145,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
 export const ATMOS = /* glsl */`
 uniform vec3 uSunDir,uSunCol,uKeyDir,uKeyCol,uSkyTop,uSkyMid,uSkyHor,uFogA,uFogB,uAmbSky,uAmbGnd;
 uniform vec4 uFogP; // density, base height, height falloff, maximum
-uniform float uNight,uStorm,uFlash;
+uniform float uNight,uStorm,uFlash,uVale;
 uniform vec3 uFlashDir;
 vec3 skyGrad(vec3 d){
   float h=max(d.y,0.), s=max(dot(d,uSunDir),0.);
@@ -162,6 +162,8 @@ vec4 fogAt(vec3 p){
   float s=pow(max(dot(dir,uSunDir),0.),5.);
   vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.06),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);
+  // from high up, the mist that lies in the low country: banks of it along the rivers and in the marsh, drifting
+  float hi=smoothstep(55.,170.,uCam.y-uFogP.y)*uVale; if(hi>.01&&p.y<40.){ vec2 q=(p.xz-uWindOff*.8)*.0052; float n=vnoise(q)*.58+vnoise(q*2.6+5.)*.28+vnoise(q*6.3+vec2(uTime*.015,3.))*.14, k=smoothstep(.50,.74,n)*smoothstep(38.,7.,p.y+(n-.5)*20.)*smoothstep(-.5,3.,p.y)*hi; k*=1.-smoothstep(900.,1500.,d); c=mix(c,mix(uFogA,uAmbSky*1.1+uKeyCol*.22,.6),k/(k+f+.001)); f+=(1.-f)*k*.8; }
   return vec4(c,f);
 }
 `;

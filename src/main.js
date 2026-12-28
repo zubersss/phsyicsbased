@@ -144,7 +144,9 @@ class Game {
     at?.cpu('Particles'); this.lamps(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); this.magic.update(dt); this.whirl.tick(dt, clamp(clock.rate, -7, 7)); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
   /** Bring the land along: the stage, the forest and the fine surface of the water follow the wearer. */
-  travel(now) { const p = this.player.p; this.stage.follow(p, now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.litter.follow(p, now); this.water.follow(p, now); }
+  /** Where the living part of the land should lie: round the wearer, and from high up further out, where they are looking. */
+  heart() { const P = this.player, p = P.p, up = p.y - this.terrain.height(p.x, p.z), k = clamp((up - 60) / 140) * Math.min(230, up / Math.tan(Math.max(0.25, -P.cp))), q = this._heart ||= p.clone(); this.stage.slack = 60 + 55 * clamp((up - 60) / 140); return q.set(p.x + Math.sin(P.cy) * k, p.y, p.z + Math.cos(P.cy) * k); }
+  travel(now) { const p = this.player.p; this.stage.follow(this.heart(), now); this.veg.gather(p, now ? 1e9 : 1); if (!this.far.ready) this.far.bake(now ? 1e9 : 3); this.far.tick(); this.litter.follow(p, now); this.water.follow(p, now); }
   /** Creatures and people live through fast time in ordinary steps, as many as the frame can afford. */
   life(dt, fast) {
     if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
