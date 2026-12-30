@@ -433,7 +433,7 @@ export class Renderer {
       void main(){
         ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(uRes)-1, zc=c; float zd=texelFetch(tD,c,0).r; const ivec2 X[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); for(int i=0;i<4;i++){ ivec2 k=clamp(c+X[i],ivec2(0),mx); float z=texelFetch(tD,k,0).r; if(z<zd){zd=z;zc=k;} }
         vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); float go=zd<1.?length(texelFetch(tOwn,zc,0).xy*uRes):0.; bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.95-.05) n=0.; // something moved out of the way
-        if(!off&&go<.35&&texelFetch(tWas,clamp(ivec2(pu*uRes),ivec2(0),mx),0).w>.6) n=0.; // nor is the rim it dragged along with it any part of what lay behind
+        if(!off&&uStir>.5&&go<.35&&texelFetch(tWas,clamp(ivec2(pu*uRes),ivec2(0),mx),0).w>.6) n=0.; // nor is the rim it dragged along with it any part of what lay behind
         o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,go); }`, { ...U('tD', 'tPrevZ', 'tOwn', 'tWas'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
     this.pTaa = this.pass('taa', `${COMMON} in vec2 uv0; uniform sampler2D tI,tHist,tM; uniform vec2 uIn,uJit,uRes; out vec4 o;
       vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,-.5*c.r+c.g-.5*c.b);} vec3 iY(vec3 c){float t=c.x-c.z*.5;float b=t-c.y*.5;return vec3(b+c.y,c.z+t,b);}
