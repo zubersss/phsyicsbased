@@ -165,11 +165,11 @@ export class Renderer {
     v.lit = [0, 1].map(() => { const t = this.target(w, h, { count: 2 }); t.textures[1].format = THREE.RedFormat; t.textures[1].type = THREE.FloatType; t.textures[1].minFilter = t.textures[1].magFilter = N; return t; });
     v.scene = this.target(w, h, { count: 2 }); { const t = v.scene.textures[1]; t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.NearestFilter; } const hw = w >> 1, hh = h >> 1;
     v.gi = [0, 1].map(() => this.target(hw, hh)); v.giB = [0, 1].map(() => this.target(hw, hh)); v.vol = [0, 1, 2, 3].map(() => this.target(w >> 2, h >> 2));
-    v.ldr = this.target(w, h, { type: THREE.UnsignedByteType }); v.move = this.target(w, h, { minFilter: N, magFilter: N });
+    v.ldr = this.target(w, h, { type: THREE.UnsignedByteType }); v.move = [0, 1].map(() => this.target(w, h, { minFilter: N, magFilter: N }));
     v.bloom = []; for (let i = 0, a = hw, b = hh; i < this.q.bloom; i++) { v.bloom.push([this.target(a, b), this.target(a, b)]); a >>= 1; b >>= 1; if (a < 4 || b < 4) break; }
     const cw = Math.max(2, Math.ceil(w * this.q.cloudRes / 2) * 2), ch = Math.max(2, Math.ceil(h * this.q.cloudRes / 2) * 2); v.cloud = [0, 1].map(() => this.target(cw, ch)); v.cloudQ = this.target(cw / 2, ch / 2); return v;
   }
-  disposeView(v) { for (const x of [v.g, v.scene, v.ldr, v.move, ...v.cloud, v.cloudQ, ...v.lit, ...v.gi, ...v.giB, ...v.vol, ...v.bloom.flat()]) x?.dispose(); v.depth.dispose(); }
+  disposeView(v) { for (const x of [v.g, v.scene, v.ldr, ...v.move, ...v.cloud, v.cloudQ, ...v.lit, ...v.gi, ...v.giB, ...v.vol, ...v.bloom.flat()]) x?.dispose(); v.depth.dispose(); }
   /** The picture is built at (ow, oh), the screen's own pixels as far as the quality tier allows. */
   resize(w, h, dpr) {
     this.css = [w, h, dpr]; const k = Math.min(dpr, Math.sqrt(this.q.out * 1e6 / (w * h))), ow = Math.max(16, Math.round(w * k)), oh = Math.max(16, Math.round(h * k));
@@ -429,11 +429,12 @@ export class Renderer {
     // Temporal super-resolution. The scene is drawn small and nudged by part of a pixel each frame; this gathers
     // those samples into a full-size picture that follows the world as the camera moves.
     // First, at the small size: where each pixel was a frame ago, and how many frames of memory it may believe (none if it was out of sight).
-    this.pMove = this.pass('motion', `${H} uniform sampler2D tD,tPrevZ,tOwn; uniform vec2 uJit; uniform float uReset; out vec4 o;
+    this.pMove = this.pass('motion', `${H} uniform sampler2D tD,tPrevZ,tOwn,tWas; uniform vec2 uJit; uniform float uReset; out vec4 o;
       void main(){
         ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(uRes)-1, zc=c; float zd=texelFetch(tD,c,0).r; const ivec2 X[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); for(int i=0;i<4;i++){ ivec2 k=clamp(c+X[i],ivec2(0),mx); float z=texelFetch(tD,k,0).r; if(z<zd){zd=z;zc=k;} }
-        vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.95-.05) n=0.; // something moved out of the way
-        o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,1.); }`, { ...U('tD', 'tPrevZ', 'tOwn'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
+        vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); float go=zd<1.?length(texelFetch(tOwn,zc,0).xy*uRes):0.; bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.95-.05) n=0.; // something moved out of the way
+        if(!off&&go<.35&&texelFetch(tWas,clamp(ivec2(pu*uRes),ivec2(0),mx),0).w>.6) n=0.; // nor is the rim it dragged along with it any part of what lay behind
+        o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,go); }`, { ...U('tD', 'tPrevZ', 'tOwn', 'tWas'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
     this.pTaa = this.pass('taa', `${COMMON} in vec2 uv0; uniform sampler2D tI,tHist,tM; uniform vec2 uIn,uJit,uRes; out vec4 o;
       vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,-.5*c.r+c.g-.5*c.b);} vec3 iY(vec3 c){float t=c.x-c.z*.5;float b=t-c.y*.5;return vec3(b+c.y,c.z+t,b);}
       const ivec2 T9[9]=ivec2[9](ivec2(0),ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1),ivec2(1,1),ivec2(-1,1),ivec2(1,-1),ivec2(-1,-1));
@@ -578,8 +579,8 @@ export class Renderer {
     const c = this.pComp.uniforms; c.tI.value = v.scene.textures[0]; c.tQk.value = v.scene.textures[1]; c.tVo.value = v.vol[3].texture; c.tBl.value = src; { const e = this.expo, i = this.frame & 1, x = this.pExp.uniforms; x.tI.value = v.scene.texture; x.tOld.value = e[1 - i].texture; x.uK.value = this.reset > 1 ? 1 : 0.035; this.fs(this.pExp, e[i]); c.tEx.value = e[i].texture; } c.tLn.value = cur.textures[1]; c.uAsp.value = v.w / v.h; this.fs(this.pComp, v.ldr);
     at?.gpu('Sharpening'); // gather into the full-size picture
     const t = this.pTaa.uniforms, m = this.pMove.uniforms, ho = this.hist[this.frame & 1];
-    m.tOwn.value = v.g.textures[2]; m.tD.value = v.depth; m.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; m.uJit.value.set(J[0], J[1]); m.uReset.value = this.reset > 0 ? 1 : 0; this.fs(this.pMove, v.move);
-    u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tM.value = v.move.texture; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); this.fs(this.pTaa, ho); let last = ho;
+    m.tOwn.value = v.g.textures[2]; m.tD.value = v.depth; m.tPrevZ.value = this.fresh > 0 ? cur.textures[1] : prv.textures[1]; m.uJit.value.set(J[0], J[1]); m.uReset.value = this.reset > 0 ? 1 : 0; const mo = v.move[this.frame & 1]; m.tWas.value = v.move[(this.frame + 1) & 1].texture; this.fs(this.pMove, mo);
+    u.uRes.value.set(this.ow, this.oh); t.tI.value = v.ldr.texture; t.tHist.value = this.hist[(this.frame + 1) & 1].texture; t.tM.value = mo.texture; t.uIn.value.set(v.w, v.h); t.uJit.value.set(J[0], J[1]); this.fs(this.pTaa, ho); let last = ho;
     if (this.pPaint && this.paintAmount > 0.01) { const p = this.pPaint.uniforms; p.tI.value = last.texture; p.tLn.value = cur.textures[1]; p.uAmt.value = this.paintAmount; this.fs(this.pPaint, this.painted); last = this.painted; }
     this.pFinal.uniforms.tI.value = last.texture; this.pFinal.uniforms.uAmt.value = this.paintAmount; this.fs(this.pFinal, null); at?.gpu(null);
     this.prev.copy(u.uVP.value); this.prevNJ.copy(this.nj); cam.projectionMatrix.elements[8] += J[0] * 2 / v.w; cam.projectionMatrix.elements[9] += J[1] * 2 / v.h; cam.matrixWorldAutoUpdate = true; if (this.reset > 0) this.reset--; if (this.fresh > 0) this.fresh--;
