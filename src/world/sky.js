@@ -12,7 +12,7 @@ const PAL = [
     dusk: P(['#4a4f8c', '#d08a86', '#ffc874', '#ffb45c', '#84689c', '#eab08c', '#8a80c0', '#6e5230'], [0.0066, 16, 0.010, 0.95], [1.1, 0.38]),
   },
   { // Emberstone: teal sky, cream light, orange rock
-    day: P(['#2f7f86', '#8fc4a6', '#fbeeb4', '#ffd08c', '#6fa69c', '#efe2ac', '#78a8b4', '#8c5a34'], [0.0032, 14, 0.012, 0.9], [1.0, 0.36]),
+    day: P(['#2b7096', '#97cbc6', '#fbeeb8', '#ffd08c', '#7aa8a8', '#efe2ac', '#78a8b4', '#8c5a34'], [0.0032, 14, 0.012, 0.9], [1.0, 0.36]),
     dusk: P(['#2a5f78', '#e0a078', '#ffd070', '#ffbd78', '#94788c', '#eeb48a', '#7a8cb4', '#805040'], [0.0036, 14, 0.012, 0.92], [1.02, 0.38]),
   },
   { // Mossmere: teal fog with peach light coming through it

@@ -47,7 +47,7 @@ export class Whirl {
         else if(ty==2){ s=(.35+.9*aR.z)*big*1.5; Y=v; X=normalize(cross(v,p-uCam)); Y*=2.6; col=vec4(mix(S(214.,150.,96.),S(236.,190.,134.),aR.y),.20+.16*aR.w); }
         else if(ty==3){ float dr=step(.35,aR.y); s=mix(.75*big,(.03+.05*aR.z)*big,dr); if(dr>.5){ Y=normalize(v+vec3(0.,-.3,0.)); X=normalize(cross(Y,p-uCam)); Y*=5.; } col=vec4(vec3(.80,.94,1.),mix(.16,.75,dr)); }
         else if(ty==4){ float fl=step(.4,aR.y); s=mix(1.1*big,(.035+.04*aR.z)*big,fl); col=vec4(.92,.96,1.,mix(.18,.9,fl)); }
-        else if(ty==5){ s=(.35+.5*aR.z)*mix(1.,big,.5); X=T1; Y=T2*.26; col=vec4(mix(S(140.,96.,62.),S(190.,140.,96.),aR.y),1.); if(aR.x>.7) { col.rgb=S(176.,74.,46.); Y=T2*.6; } }
+        else if(ty==5){ s=(.22+.62*aR.z*aR.z)*mix(1.,big,.5); X=T1; Y=T2*(.12+.16*aR.y); col=vec4(mix(S(96.,74.,58.),S(158.,128.,100.),aR.w),1.); if(aR.x>.80) { s*=.55; col.rgb=mix(S(128.,72.,56.),S(108.,84.,76.),aR.y); Y=T2*.7; } }
         else if(ty==6){ s=(.10+.30*aR.z*aR.z)*big; X=T1; Y=normalize(T2+Ty*.3); col=vec4(mix(S(112.,100.,96.),S(176.,150.,130.),aR.y),1.); }
         else { s=(.03+.03*aR.z)*big; Y=v; X=normalize(cross(v,p-uCam)); Y*=3.; col=vec4(mix(vec3(9.,3.6,.8),vec3(6.,1.2,.2),aR.y)*(.5+.5*sin(uTime*17.+a0*9.)),0.); }
         s*=smoothstep(0.,1.,k)*vis; float d=distance(p,uCam); s*=(1.+max(0.,d-40.)*.006)*smoothstep(.8,4.,d); // what is far off would otherwise be thinner than a point of the picture
@@ -72,7 +72,7 @@ export class Whirl {
   take(W, what, a, hue) { if (!W) return; const L = W.load; if (what === 'leaf' && hue !== undefined && a > 0) { const t = a / (L.leaf + a + 1e-4); W.hue += (hue - W.hue) * t; } L[what] = Math.min(1, L[what] + a); }
   sum(W) { let s = 0; for (const k of STUFF) s += W.load[k]; return s; }
   /** The colour of the air that carries all this. */
-  tint(W, out) { const L = W.load, C = { leaf: [0.52, 0.40, 0.26], twig: [0.42, 0.36, 0.30], sand: [0.90, 0.64, 0.42], water: [0.66, 0.80, 0.86], snow: [0.90, 0.95, 1.0], plank: [0.48, 0.42, 0.36], stone: [0.50, 0.46, 0.44], ember: [1, 0.36, 0.06] }; let s = 0.18; out.set(0.58, 0.56, 0.52).multiplyScalar(s); for (const k of STUFF) { const w = L[k] * (k === 'leaf' || k === 'twig' ? 0.35 : 1); out.x += C[k][0] * w; out.y += C[k][1] * w; out.z += C[k][2] * w; s += w; } return out.multiplyScalar(1 / s); }
+  tint(W, out) { const L = W.load, C = { leaf: [0.46, 0.40, 0.33], twig: [0.42, 0.38, 0.34], sand: [0.90, 0.64, 0.42], water: [0.66, 0.80, 0.86], snow: [0.90, 0.95, 1.0], plank: [0.47, 0.42, 0.38], stone: [0.50, 0.47, 0.45], ember: [1, 0.36, 0.06] }; let s = 0.18; out.set(0.58, 0.56, 0.52).multiplyScalar(s); for (const k of STUFF) { const w = L[k] * (k === 'leaf' || k === 'twig' ? 0.35 : 1); out.x += C[k][0] * w; out.y += C[k][1] * w; out.z += C[k][2] * w; s += w; } return out.multiplyScalar(1 / s); }
   tick(dt, rate) {
     const u = this.u; let n = 0, most = 0; this.list = this.list.filter(W => !W.f.dead); for (const W of this.list) {
       const f = W.f, h = dt * rate * this.sim.fields.timeAt(f.p), R = W.r ?? f.r, H = W.h ?? (f.param > 5 ? f.param : R); W.spin += h * W.rate * 11 / Math.sqrt(Math.max(1.5, R)) * (0.55 + f.s * 0.008); W.lift += h * W.rate * 0.16 * (0.6 + f.s * 0.006); W.k = damp(W.k, f.k, 6, dt);
