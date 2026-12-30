@@ -58,8 +58,8 @@ class Game {
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
-    const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST, fine: mobile && store.get('rated', null)?.fine }; this.canvas = canvas; this.shared = shared;
-    const rated = mobile ? store.get('rated', null) : null; this.quality = params.get('q') || store.get('quality', null) || rated?.q || (mobile ? strong() ? 'phone' : 'low' : 'medium');
+    const canvas = document.getElementById('view'), shared = { uniforms: { uTime: { value: 0 } }, debug: TEST, fine: mobile && store.get('rated2', null)?.fine }; this.canvas = canvas; this.shared = shared;
+    const rated = mobile ? store.get('rated2', null) : null; this.quality = params.get('q') || store.get('quality', null) || rated?.q || (mobile ? strong() ? 'phone' : 'low' : 'medium');
     if (!QUALITY[this.quality]) this.quality = 'medium';
     this.fields = new Fields(this.clock); Object.assign(shared.uniforms, this.fields.uniforms);
     this.terrain = new Terrain(); await this.terrain.load(p => ui.progress(0.04 + p * 0.22, 'Raising the hills')); Object.assign(shared.uniforms, this.terrain.uniforms);
@@ -69,7 +69,7 @@ class Game {
     let atlas; await step(0.34, 'Laying out bark and stone', async () => { const [{ tMatA, tMatB }, light] = await Promise.all([loadMaterials(), loadLight()]); Object.assign(shared.uniforms, { tMatA, tMatB, ...light }); });
     const fired = Fired.load(); const magus = loadMagus(this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); magus.catch(() => {}); const folk = loadModel('folk', this.quality === 'low' || this.quality === 'phone' ? 1024 : 2048); folk.catch(() => {});
     await step(0.38, 'Pressing leaves', async () => { shared.uniforms.tStroke = { value: strokeTexture() }; shared.uniforms.tNoise = { value: noiseTable() }; const [leaves, slopes] = await leafAtlas(); atlas = leaves; shared.uniforms.tLeafN = { value: slopes }; });
-    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.bend = this.bend; this.ground.attach(this.R); this.stage.box(); this.R.paintAmount = store.get('oil', 0); const t = store.get('tune4', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
+    await step(0.42, 'Grinding lenses', () => { this.R = new Renderer(canvas, shared, this.quality); this.R.focus = this.focus; this.R.bend = this.bend; this.ground.attach(this.R); this.stage.box(); this.R.paintAmount = store.get('oil', 0); const t = store.get('tune5', null); if (t?.q === this.quality && !TEST) this.R.dyn = clamp(+t.d || 1, this.softest(), this.sharpest()); });
     const R = this.R;
     await step(0.47, 'Painting the ground', () => { this.tmesh = new TerrainMesh(R, this.terrain); });
     await step(0.52, 'Growing the forest', () => { this.veg = new Vegetation(R, this.terrain, atlas); this.far = new FarForest(R, this.terrain, this.veg); this.aloft = new Aloft(R, this.terrain); });
@@ -89,7 +89,7 @@ class Game {
     await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, this.blade.clod.main, this.blade.clod.shadow, this.destroy.woods.surf.main, this.destroy.woods.surf.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
     await step(0.99, 'Letting the light in', () => { R.rehearse(); this.blade.limber(); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
     if (mobile && !rated && (params.has('rate') || !TEST && !params.has('q') && !store.get('quality', null))) await step(0.99, 'Measuring this phone', () => this.rate());
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.keep(); this.paused = true; if (!document.hidden && rated) store.set('rated', null); ui.lost(); }); // iOS takes the picture from a game in the background when it needs the memory
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.keep(); this.paused = true; if (!document.hidden && rated) store.set('rated2', null); ui.lost(); }); // iOS takes the picture from a game in the background when it needs the memory
     ui.ready(); this.last = performance.now(); if (!params.has('still')) requestAnimationFrame(t => this.loop(t));
   }
   resize() { this.dirty = 3; const w = this.wide = this.canvas.clientWidth || innerWidth, h = this.tall = this.canvas.clientHeight || innerHeight; this.ui.edges(); this.R.resize(w, h, devicePixelRatio || 1); }
@@ -107,7 +107,7 @@ class Game {
     if (q === 'low' && ms < gap * 0.3) await climb('phone');
     if (q === 'phone' && ms < gap * 0.45) await climb('ultra') || await climb('high');
     if (q === 'ultra' && ms < gap * 0.38) await climb('ultra', true);
-    if (ms > gap * 0.7) d = clamp(Math.sqrt(gap * 0.65 / ms), this.softest(), 1); R.dyn = d; this.resize(); store.set('rated', { q, fine, seen }); store.set('tune4', { q, d }); return seen;
+    if (ms > gap * 0.7) d = clamp(Math.sqrt(gap * 0.65 / ms), this.softest(), 1); R.dyn = d; this.resize(); store.set('rated2', { q, fine, seen }); store.set('tune5', { q, d }); return seen;
   }
   setQuality(q) { this.quality = q; store.set('quality', q); this.R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); this.R.reset = 2; this.dirty = 3; }
 
@@ -119,17 +119,17 @@ class Game {
     const a = performance.now(); this.update(dt); this.render(); this.adapt(raw, performance.now() - a);
   }
   /** The most detail worth drawing: past a full-size picture there is nothing left to see. */
-  sharpest() { return mobile && this.quality === 'phone' ? 1.2 : 1; }
+  sharpest() { return mobile && this.quality === 'low' ? 1 : 1.3; }
   /** And the least: below this the eye sees the pixels before it sees the pace. */
   softest() { return this.quality === 'low' ? 0.5 : 0.65; }
-  tune(d) { store.set('tune4', { q: this.quality, d }); this.trial = this.firm = this.ceil = this.wins = this.win = null; if (this.R.dyn !== d) { this.R.dyn = d; this.resize(); } }
+  tune(d) { store.set('tune5', { q: this.quality, d }); this.trial = this.firm = this.ceil = this.wins = this.win = null; if (this.R.dyn !== d) { this.R.dyn = d; this.resize(); } }
   /** Hold the frame rate by trading resolution, then quality tier. It looks at late frames and at how long each chip was busy,
    *  gives way at once, and climbs back only when there was time to spare for a while. */
   adapt(raw, cpu) {
     if (raw > 0.5) return; const s = this.stats, R = this.R, W = this.win ||= { t: 0, n: 0, late: 0, cpu: 0 }, cap = this.fps, gap = 1000 / (cap || (mobile ? 30 : 48)); s.ms = lerp(s.ms, raw * 1000, 0.06); s.fps = 1000 / s.ms; if (W.n % 6 === 0) R.stopwatch();
     W.t += raw; W.n++; W.cpu += cpu; if (raw * 1000 > gap * 1.22) W.late++; if (W.t < 1.5) return; const ms = W.t * 1000 / W.n, late = W.late / W.n, busy = W.cpu / W.n, gpu = R.gpuMs; this.win = null; s.cpu = busy; s.gpu = gpu;
-    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; if (mobile) store.set('rated', { ...store.get('rated', {}), q }); R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.trial = this.ceil = null; }; let d = R.dyn; const least = this.softest(), T = this.trial;
-    if (T && ++T.n > 1) { this.trial = null; if (ms > T.ms * 0.97 && late > 0.12) { this.ceil = null; R.dyn = T.d; this.resize(); store.set('tune4', { q: this.quality, d: T.d }); this.firm = 40; return; } } // fewer pixels made it no faster, so have them back
+    const auto = !store.get('quality', null), names = Object.keys(QUALITY), at = names.indexOf(this.quality), tier = q => { this.quality = q; if (mobile) store.set('rated2', { ...store.get('rated2', {}), q }); R.setQuality(q); this.water.setQuality(); this.fx.setQuality(); R.reset = 2; this.wins = 0; this.trial = this.ceil = null; }; let d = R.dyn; const least = this.softest(), T = this.trial;
+    if (T && ++T.n > 1) { this.trial = null; if (ms > T.ms * 0.97 && late > 0.12) { this.ceil = null; R.dyn = T.d; this.resize(); store.set('tune5', { q: this.quality, d: T.d }); this.firm = 40; return; } } // fewer pixels made it no faster, so have them back
     if (this.firm > 0) this.firm--;
     if (this.ceil && (this.ceil.t -= 1) <= 0) this.ceil = null;
     if (late > 0.12 && ms > gap * 1.06) { this.wins = 0; if (busy > gap * 0.9 && gpu < gap * 0.75) return; // the processor is behind, and fewer pixels would not help it
@@ -137,7 +137,7 @@ class Game {
       if (this.firm > 0 || this.trial || d <= least) return; this.trial = { d: R.dyn, ms, n: 0 }; this.ceil = { d: d - 0.04, t: 30 }; d *= clamp(Math.sqrt(gap * 0.92 / ms), 0.8, 0.96);
     } else if (late < 0.04 && (cap ? gpu < gap * 0.62 : ms < gap * 0.86)) { this.slow = 0; if (++this.wins > 2) { this.wins = 0; if (d < 1 || cap && gpu < gap * 0.5) d += 0.05; else if (mobile && this.quality === 'low' && !this.rose && auto && gpu < gap * 0.4) { this.rose = true; tier('phone'); return; } }
     } else this.wins = 0;
-    d = clamp(d, least, this.ceil ? Math.max(least, this.ceil.d) : this.sharpest()); if (Math.abs(d - R.dyn) > 0.025) { R.dyn = d; this.resize(); store.set('tune4', { q: this.quality, d }); }
+    d = clamp(d, least, this.ceil ? Math.max(least, this.ceil.d) : this.sharpest()); if (Math.abs(d - R.dyn) > 0.025) { R.dyn = d; this.resize(); store.set('tune5', { q: this.quality, d }); }
   }
 
   update(dt) {

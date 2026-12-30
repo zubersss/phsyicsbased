@@ -9,6 +9,8 @@ import { PT } from '../render/particles.js';
 
 const C = RAPIER.ColliderDesc, ONE = V3(1, 1, 1), _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const FRAME = /^(post|plate|brace|half|rafter|barge|beam|ppost|pbeam|corbel|dwall)/, TILE = /^(tiles|cap|awn|dtile|hood)/, HANG = { shutter: 0.75, leaf: 0.7, sash: 0.35, hood: 0.5, rail: 0.7 };
+/** Still nailed where it was built, and not merely lying still on the ground. */
+const up = b => b.fixed && !b.dozing;
 /** How far out from firm ground each kind of part will still hold, in metres of lever, more or less. */
 const reach = n => (FRAME.test(n) ? 1.95 : TILE.test(n) ? 1.35 : /^(fill|low|top|gab|block|cblock|ccap|step|jamb)/.test(n) ? 1.15 : 1.5);
 
@@ -63,6 +65,8 @@ export class Crumble {
   }
   tie(a, b) { const at = this.touch(a.nb, b.nb); if (at) { a.nails.push([b, at]); b.nails.push([a, at]); } }
   /** Something in this house has gone; ask again soon what stands. */
+  /** Would it stand if it were put back now? A house is built again from the ground up. */
+  stands(b) { return b.of === undefined || !b.nb || b.nb.lo.y < 0.24 || !!b.nails?.some(([q]) => up(q) && q.enabled && !q.gone && !q.going && (q.of === undefined || q.cost < 50)); }
   shake(H) { this.hot.add(H); H.heat = Math.min(H.heat ?? 1, 0.06); }
 
   /** How much of a broken panel still bears, 0 to 1: a house does not care whose posts hold it. */
@@ -71,18 +75,18 @@ export class Crumble {
   /** The load of every nailed part finds its way down, and what finds none is told to go. */
   settle(H) {
     const S = this.S, L = H.nails; let any = false; for (const o of L) { o.cost = o.nb.lo.y < 0.24 ? 0 : 1e3; o.lean = null; }
-    for (const o of L) if (!o.going && o.fixed) for (const [q, at] of o.nails) if (q.of === undefined && q.at && q.enabled && q.fixed && !q.failing) { const dy = o.nb.mid.y - at.y, c = 0.3 + (dy < -0.25 ? -dy * 0.45 : 0) + Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) * 0.35; if (c < o.cost) { o.cost = c; o.lean = q; } }
-    for (let k = 0, more = true; more && k < 14; k++) { more = false; for (const o of L) { if (o.going || !o.fixed || o.gone) continue; for (const [q, at] of o.nails) { if (q.of === undefined || q.going || !q.fixed || q.gone || !q.enabled || q.cost > 50) continue; const dy = o.nb.mid.y - at.y, out = Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) + Math.hypot(q.nb.mid.x - at.x, q.nb.mid.z - at.z) * 0.5; let c = q.cost + 0.06 + out * 0.33 + (q.frame ? 0 : 0.55); if (dy < -0.2) c += (o.stone ? 9 : o.dusty ? 0.9 : 0.42) * -dy; else if (at.y < q.nb.mid.y - 0.2) c += 0.35 * (q.nb.mid.y - at.y); if (c < o.cost - 0.01) { o.cost = c; o.lean = q; more = true; } } } }
-    for (const o of L) { if (o.going || !o.fixed || o.gone || !o.enabled || o.held) continue; const far = reach(o.part); if (o.cost <= far) continue; any = true; o.dangle = o.cost < 50; this.give(o, o.cost > 50 ? 0.04 + rand() * 0.5 : 0.25 + rand() * 1.7); } void S; return any;
+    for (const o of L) if (!o.going && up(o)) for (const [q, at] of o.nails) if (q.of === undefined && q.at && q.enabled && up(q) && !q.failing) { const dy = o.nb.mid.y - at.y, c = 0.3 + (dy < -0.25 ? -dy * 0.45 : 0) + Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) * 0.35; if (c < o.cost) { o.cost = c; o.lean = q; } }
+    for (let k = 0, more = true; more && k < 14; k++) { more = false; for (const o of L) { if (o.going || !up(o) || o.gone) continue; for (const [q, at] of o.nails) { if (q.of === undefined || q.going || !up(q) || q.gone || !q.enabled || q.cost > 50) continue; const dy = o.nb.mid.y - at.y, out = Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) + Math.hypot(q.nb.mid.x - at.x, q.nb.mid.z - at.z) * 0.5; let c = q.cost + 0.06 + out * 0.33 + (q.frame ? 0 : 0.55); if (dy < -0.2) c += (o.stone ? 9 : o.dusty ? 0.9 : 0.42) * -dy; else if (at.y < q.nb.mid.y - 0.2) c += 0.35 * (q.nb.mid.y - at.y); if (c < o.cost - 0.01) { o.cost = c; o.lean = q; more = true; } } } }
+    for (const o of L) { if (o.going || !up(o) || o.gone || !o.enabled || o.held) continue; const far = reach(o.part); if (o.cost <= far) continue; any = true; o.dangle = o.cost < 50; this.give(o, o.cost > 50 ? 0.04 + rand() * 0.5 : 0.25 + rand() * 1.7); } void S; return any;
   }
   /** Part o has nothing left to stand on. It creaks for t seconds, and goes. */
   give(o, t) {
-    const S = this.S, H = o.H; o.going = true; const t0 = t; S.tasks.push(h => { if (o.gone || !o.fixed || !o.enabled || S.clock.rate < 0) { o.going = false; return false; } t -= h * S.fields.timeAt(o.p); if (t > 0) { if (t0 > 0.6 && rand() < h * 3) S.fx.emit(PT.DUST, o.p, V3(0, -0.5, 0), 1.4, 0.2, 0.3); return true; } this.go(o); void H; return false; });
+    const S = this.S, H = o.H; o.going = true; const t0 = t; S.tasks.push(h => { if (o.gone || !up(o) || !o.enabled || S.clock.rate < 0) { o.going = false; return false; } t -= h * S.fields.timeAt(o.p); if (t > 0) { if (t0 > 0.6 && rand() < h * 3) S.fx.emit(PT.DUST, o.p, V3(0, -0.5, 0), 1.4, 0.2, 0.3); return true; } this.go(o); void H; return false; });
   }
   go(o) {
     this.gone = (this.gone || 0) + 1;
     const S = this.S, H = o.H, W = S.destroy.woods; let to = null, at = null; const p = HANG[o.part] ?? (o.frame && (o.L || 0) > 0.9 ? 0.5 : /^(board|deck|rafter|barge)/.test(o.part) ? 0.45 : /^(fill|tiles)/.test(o.part) ? 0.1 : 0.05), most = S.mobile ? 9 : 22;
-    if (this.hung < most && rand() < p * (o.dangle ? 1.5 : 1)) for (const [q, a] of o.nails) if (q.fixed && q.enabled && !q.gone && !q.going && !q.failing && (q.of === undefined || q.frame) && (!at || a.y > at.y)) { to = q; at = a; }
+    if (this.hung < most && rand() < p * (o.dangle ? 1.5 : 1)) for (const [q, a] of o.nails) if (up(q) && q.enabled && !q.gone && !q.going && !q.failing && (q.of === undefined || q.frame) && (!at || a.y > at.y)) { to = q; at = a; }
     const M = _m.copy(o.m).multiply(o.nb.inv), P = at && at.clone().applyMatrix4(M), out = V3(o.p.x - H.x, 0, o.p.z - H.z); if (out.lengthSq() < 0.01) out.set(1, 0, 0); out.normalize(); o.going = false; o.release(); if (o.fixed) return; o.loosed = S.clock.t;
     if (to) { const d = V3(o.p.x - P.x, 0, o.p.z - P.z); if (d.length() < 0.15) d.copy(out); d.normalize(); o.rb.setAngularDamping(0.7); this.hung++; this.hangs = (this.hangs || 0) + 1; W.hinge(o, to, P, d, 0.25 + rand() * 0.5, 2.9, () => { this.hung--; if (!o.gone) o.rb.setAngularDamping(0.35); }, 9 + rand() * rand() * 70); if (rand() < 0.5) S.audio?.at('creak', o.p, 0.5, 0.25); return; }
     if (o.roofed && /^(tiles|cap|awn|dtile|rafter|barge)/.test(o.part)) { const n = V3(0, 1, 0).applyQuaternion(o.q), d = V3(n.x, 0, n.z); if (d.lengthSq() > 0.02) { d.normalize(); d.y = -Math.hypot(n.x, n.z) / Math.max(0.3, n.y); d.normalize(); } else d.set(0, -1, 0); for (const c of o.cols) c.setFriction(0.12); S.tasks.push(h => { if (o.gone || o.dozing) return false; if (S.clock.t - o.loosed < 2.5) return true; for (const c of o.cols) c.setFriction(0.6); return false; }); o.setVel(d.multiplyScalar(0.9 + rand()).addScaledVector(n, 0.45)); if (rand() < 0.4) S.audio?.at('twig', o.p, 0.5); return; }

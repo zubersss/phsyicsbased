@@ -14,13 +14,13 @@ import { V3, clamp } from '../core/util.js';
 /** `scale` is the share of output pixels traced each frame; `out` caps the output in megapixels. */
 export const QUALITY = {
   low: { scale: 0.5, out: 1.1, shadow: 1024, gi: 0, giSteps: 0, vol: 8, clouds: 12, cloudRes: 0.4, paint: 0, grass: 0.4, bloom: 4, cascades: 2, particles: 128, water: 8, ssr: 0, contact: 0 },
-  phone: { scale: 0.72, out: 2, shadow: 2048, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 1, bloom: 5, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
+  phone: { scale: 0.74, out: 2.6, shadow: 2048, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 1, bloom: 5, cascades: 3, particles: 192, water: 11, ssr: 1, contact: 6 },
   medium: { scale: 0.67, out: 2.4, shadow: 1536, gi: 1, giSteps: 7, vol: 14, clouds: 18, cloudRes: 0.5, paint: 1, grass: 0.8, bloom: 5, cascades: 3, particles: 192, water: 14, ssr: 1, contact: 6 },
   high: { scale: 0.72, out: 2.8, shadow: 2048, gi: 1, giSteps: 9, vol: 14, clouds: 34, cloudRes: 0.5, paint: 2, grass: 1, bloom: 6, cascades: 3, particles: 224, water: 16, ssr: 1, contact: 8 },
   ultra: { scale: 0.8, out: 4.2, shadow: 2048, gi: 1, giSteps: 12, vol: 18, clouds: 44, cloudRes: 0.5, paint: 3, grass: 1.1, bloom: 6, cascades: 3, particles: 256, water: 20, ssr: 1, contact: 9 },
 };
 /** A phone's screen is small: past this many pixels nobody can see the difference, and everybody can feel the heat. */
-const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = (n, fine) => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: fine ? 3.3 : 2.1, scale: n === 'ultra' ? 0.8 : 0.75 } : QUALITY[n];
+const HAND = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, tier = (n, fine) => HAND && (n === 'ultra' || n === 'high') ? { ...QUALITY[n], out: fine ? 3.3 : 2.6, scale: n === 'ultra' ? 0.84 : 0.8 } : QUALITY[n];
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 const JIT = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 const HF = THREE.HalfFloatType, NEAR = 0.12, FAR = 3600;
@@ -233,6 +233,7 @@ export class Renderer {
           c+=a*mix(vec3(.06,.95,.50),vec3(.50,.16,.95),smoothstep(.15,.85,f)); }
         return c*smoothstep(.06,.26,d.y)*uAurora*(1.-uStorm)*.34; }
       float roll(vec2 x){ return smoothstep(.3,.72,textureLod(tVol,vec3(x*.0021+uCloudT*.0011,.31),0.).r*.7+textureLod(tVol,vec3(x*.0066-uCloudT*.0017,.77),0.).r*.3); }
+      float pouch(vec2 x){ return smoothstep(.34,.70,textureLod(tVol,vec3(x*.0105+uCloudT*.0009,.53),0.).r); } // the bags that hang from the belly of a storm
       // a thunderhead: towers of cauliflower that boil up out of the deck where the air is charged, and at the ceiling of
       // the weather spread out into an anvil, smooth above, ragged and drawn downwind at its edge
       float tower(vec3 p,float fine){
@@ -242,7 +243,7 @@ export class Renderer {
         float g=textureLod(tVol,p*.0019+vec3(.5,-uCloudT*.0009,.1),0.).r, x=(c-th)*2.1-(1.-g)*mix(.95,.16,anv)-(1.-n)*mix(.80,.34,anv)-(1.-b)*.36+mix(.88,.42,anv); x-=smoothstep(.93,1.,u)*2.+smoothstep(.80,.70,u)*anv*.8; if(x<=-.04) return 0.; if(fine>.5) x-=(.62-textureLod(tVol,p*.031,0.).r)*.30*(1.-smoothstep(0.,.5,x));
         return x<=0.?0.:smoothstep(0.,mix(.10,.5,anv),x)*mix(1.5,.75,anv); }
       float deck(vec3 p,float fine,vec4 m){ float ch=m.g;
-        float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y); if(h<0.||h>1.) return 0.; if(ch>.08){ h-=ch*.34*roll(p.xz); if(h<0.) return 0.; } // a storm hangs in rolls and rags
+        float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y); if(h<0.||h>1.) return 0.; if(ch>.08){ h-=ch*(.30*roll(p.xz)+.16*(1.-pouch(p.xz))); if(h<0.) return 0.; } // a storm hangs in rolls and rags
         float cov=m.r; if(cov<.06) return 0.;
         float prof=smoothstep(0.,.10,h)*smoothstep(1.,.30+.35*ch,h/max(.24,min(1.,cov*1.3))), top=cov*1.42*prof; if(top<.02) return 0.;
         vec3 q=p*.0040+vec3(uCloudT*.0006,0,uCloudT*.0004); float n=textureLod(tVol,q,0.).r, b=textureLod(tVol,q*2.9+.4,0.).r, x=top-(1.-n*.62-b*.30)*(1.02-ch*.38); x-=smoothstep(.30,.0,h)*(1.-n)*.62*(1.-ch); // the underside is as uneven as the top
@@ -262,7 +263,7 @@ export class Renderer {
             // light that has bounced inside the cloud: each bounce sees a thinner cloud and forgets where the sun was
             float li=exp(-sh*.050)*ph*1.15+exp(-sh*.015)*.46+exp(-sh*.0042)*.24; li*=1.-.35*exp(-s*3.)*(1.-fw);
             float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y);
-            vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); am*=mix(1.,ch>.08?mix(.20,.92,pow(roll(p.xz),1.6)):.5,sat(ch*1.2));
+            vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); am*=mix(1.,ch>.08?mix(.10,.95,pow(roll(p.xz)*.55+pouch(p.xz)*.45,1.7)):.5,sat(ch*1.2));
             vec3 kc=uKeyCol*mix(1.,1./(1.-.72*uStorm),hi), c=mix(kc,vec3(dot(kc,vec3(.3,.6,.1))),.38)*li*.64*(1.-ch*.75)+am*mix(1.05,.62,hi); c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
             c+=vec3(.25,.75,.5)*sat(ch-.55)*.05;
             L+=T*(1.-a)*c; mt+=t*T*(1.-a); mw+=T*(1.-a); T*=a; if(T<.02){T=0.;break;} }
@@ -317,9 +318,10 @@ export class Renderer {
         c+=ggx(Nn,V,uKeyDir,ro,F0)*sun*3.14159;
         vec4 gi=uGI>.5?texture(tGI,uv0):vec4(0,0,0,.92); float occ=mix(1.,gi.a,.95); vec4 pb=probeAt(P,Nn,normalize(reflect(rd,Nn)+vec3(0,.15,0))); float so=sat(pow(nv+occ,exp2(-8.*ro-1.))-1.+occ)*pb.a;
         vec3 mo=max(vec3(occ),((al*2.04-.33)*occ*occ+(al*-4.8+.64)*occ+(al*2.76+.69))*occ); // pale things bounce light inside their own creases
+        float lw=smoothstep(.10,.55,tr); { float w=lw*.62; pb.rgb=mix(pb.rgb,dot(pb.rgb,vec3(.3,.5,.2))*vec3(1.10,1.02,.80),w); } // inside a crown the light has been through leaves, and is no longer blue
         c+=df*(pb.rgb*mo*1.05+gi.rgb*1.5);
-        c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv);
-        c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.7; // fuzz and leaf edges catch the sky
+        c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv)*(1.-.72*lw);
+        c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.45; // fuzz and leaf edges catch the sky
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
         float wl=landLow(P.xz).g+uFlood; if(uEbn>0) wl-=ebbAt(P.xz);
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
@@ -414,7 +416,7 @@ export class Renderer {
     this.pMove = this.pass('motion', `${H} uniform sampler2D tD,tPrevZ,tOwn; uniform vec2 uJit; uniform float uReset; out vec4 o;
       void main(){
         ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(uRes)-1, zc=c; float zd=texelFetch(tD,c,0).r; const ivec2 X[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); for(int i=0;i<4;i++){ ivec2 k=clamp(c+X[i],ivec2(0),mx); float z=texelFetch(tD,k,0).r; if(z<zd){zd=z;zc=k;} }
-        vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.93-.1) n=2.; // something moved out of the way
+        vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.95-.05) n=0.; // something moved out of the way
         o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,1.); }`, { ...U('tD', 'tPrevZ', 'tOwn'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
     this.pTaa = this.pass('taa', `${COMMON} in vec2 uv0; uniform sampler2D tI,tHist,tM; uniform vec2 uIn,uJit,uRes; out vec4 o;
       vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,-.5*c.r+c.g-.5*c.b);} vec3 iY(vec3 c){float t=c.x-c.z*.5;float b=t-c.y*.5;return vec3(b+c.y,c.z+t,b);}
@@ -424,16 +426,17 @@ export class Renderer {
       void main(){
         vec2 q=uv0*uIn+uJit; ivec2 mx=ivec2(uIn)-1, c=clamp(ivec2(floor(q)),ivec2(0),mx); vec4 mv=texelFetch(tM,c,0); vec2 pu=uv0+mv.xy; bool off=mv.z<0.||any(greaterThan(abs(pu-.5),vec2(.5))); vec4 hh=off?vec4(0):hist(pu); float n=off?0.:min(hh.a*64.,mv.z);
         // with little to remember, take this frame's samples more broadly: a touch softer, but smooth, where it used to be steps and grain
-        float ripe=sat(n*.125), broad=mix(1.0,2.29,ripe); vec3 sum=vec3(0),m1=vec3(0),m2=vec3(0); float w=0.,wm=0.,cl=9.,qk=0.; int N=ripe<1.?9:5; // a pixel that knows itself well needs only its closest neighbours
+        float ripe=sat(n*.125), broad=mix(1.0,2.29,ripe); vec3 sum=vec3(0),m1=vec3(0),m2=vec3(0); float w=0.,wm=0.,cl=9.,qk=0.; const int N=9;
         for(int j=0;j<N;j++){ ivec2 i=c+T9[j]; vec4 s4=texelFetch(tI,clamp(i,ivec2(0),mx),0); vec3 s=Y(s4.rgb); vec2 d=vec2(i)+.5-q; float dd=dot(d,d), k=exp(-broad*dd), g=exp(-.6*dd); qk=max(qk,s4.a*k); sum+=s*k; w+=k; cl=min(cl,dd); m1+=s*g; m2+=s*s*g; wm+=g; }
-        vec3 cur=sum/w; float near=mix(1.,exp(-2.29*cl),ripe); m1/=wm; vec3 e=max(sqrt(max(m2/wm-m1*m1,0.))*(ripe<1.?1.5:1.7),vec3(.004)), h=off?cur:Y(hh.rgb), k=clamp(h,m1-e,m1+e);
-        float clip=sat(length(h-k)*7.); n=mix(n,min(n,3.),clip); float move=sat(length(mv.xy*uRes)*.12);
+        vec3 cur=sum/w; float near=mix(1.,exp(-2.29*cl),ripe); m1/=wm; vec3 e=max(sqrt(max(m2/wm-m1*m1,0.))*mix(2.5,1.5,sat(length(mv.xy*uRes)*.6)),vec3(.004)), h=off?cur:Y(hh.rgb), k=clamp(h,m1-e,m1+e);
+        float still=1.-sat(length(mv.xy*uRes)*.6), clip=sat(length(h-k)*mix(6.,3.,still)); n=mix(n,min(n,mix(4.,10.,still)),clip); float move=sat(length(mv.xy*uRes)*.12);
         // qk: small quick things, such as leaves, sparks, spray and threads of light, are taken as they are
         float al=mix(near*.16+.012,near*.22+.03,move); al=max(al,near/(n+1.)); al=max(al,qk*.72); if(n<.5) al=1.; vec3 r=mix(k,cur,clamp(al,0.,1.)); if(bad(r)) r=cur;
         o=vec4(max(iY(r),0.),min(n+1.,63.)/64.); }`, { ...U('tI', 'tHist', 'tM'), uIn: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() } });
     this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec4 T4(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0);} vec3 T(ivec2 k){return T4(k).rgb;}
       void main(){
         vec4 m4=T4(ivec2(0)); vec3 m=m4.rgb,a=T(ivec2(0,-1)),b=T(ivec2(-1,0)),c=T(ivec2(1,0)),d=T(ivec2(0,1)); vec3 lo=min(m,min(min(a,b),min(c,d))),hi=max(m,max(max(a,b),max(c,d)));
+        float ripe=smoothstep(.02,.14,m4.a); if(ripe<1.){ vec3 e=T(ivec2(1,1))+T(ivec2(-1,1))+T(ivec2(1,-1))+T(ivec2(-1,-1)); m=mix((m*2.+(a+b+c+d)*1.5+e)/12.,m,ripe); } // what has only just come into sight is a little soft for a moment, never speckled
         vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.23,uSharp)*mix(.3,1.,smoothstep(.03,.2,m4.a)); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.); { int R=max(3,int(uRes.y/150.)); vec3 e=(T(ivec2(R,R))+T(ivec2(-R,R))+T(ivec2(R,-R))+T(ivec2(-R,-R)))*.25; float l=dot(m,vec3(.3,.6,.1)), g=dot(e,vec3(.3,.6,.1)); col=clamp(col*(1.+clamp((l-g)*.42,-.07,.07)*uSharp),0.,1.); } // a little relief: what is lighter than its surroundings, lighter still
         if(uAmt>.01){ vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; } o=vec4(col+(ign(gl_FragCoord.xy)-.5)*.004,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.9 } });
   }

@@ -87,14 +87,18 @@ export class Vegetation {
       const leaf = R.surface({
         name: cut ? 'cut-leaf' : 'leaf', ...X, ...(cut ? { attrs: attrs + ' in vec4 aC;', vert: CUT_VERT + CARD_VERT } : {}), uniforms: u, side: THREE.DoubleSide, // a crown covers its own shadow many times over, so its shadow asks one question only
         alphaS: `${cut ? CUT_ALPHA : ''}if(texture(tLeaf,vUv2).a<.14+.6*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))||vBurn>.35&&h31(floor(vL*3.))<smoothstep(.35,.95,vBurn)) discard;`,
-        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.27+.26*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); } float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;
+        alpha: /* glsl */`${cut ? CUT_ALPHA : ''}vec4 tx=texture(tLeaf,vUv2); float cut=.45; { vec2 q1=dFdx(vUv2)*2048.,q2=dFdy(vUv2)*2048.; float ml=.5*log2(max(dot(q1,q1),dot(q2,q2))); cut=mix(.45,.27+.26*fract(ign(gl_FragCoord.xy)+LEAFT),clamp(ml*.45-.3,0.,1.)); }
+#ifndef SHADOW
+float fd=distance(vW,uCam), fk=smoothstep(5.,22.,fd), lf=.5; if(fk>0.&&tx.a>.08){ float lk=1.-smoothstep(70.,150.,fd); lf=mix(vnoise3(vL*4.2+3.),vnoise3(vL*10.5),.35+.3*lk); lf=sat((lf-.5)*2.1+.5); cut+=(lf-.42)*.58*fk; }
+#endif
+float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) discard;
 #ifndef SHADOW
 { vec3 fq=cross(dFdx(vW),dFdy(vW)); if(abs(dot(fq,normalize(vW-uCam)))<length(fq)*(.2+.07*fract(ign(gl_FragCoord.xy+17.)+LEAFT))) discard; } // a card of leaves seen edge-on is a splinter: let it dissolve
 #endif`,
         frag: /* glsl */`
           float hue0=fract(vHue*.5)*2.; float hu=clamp(hue0+(vD.z-.5)*.36+(tx.g-.5)*.8,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
           { vec2 ln=texture(tLeafN,vUv2).rg*2.-1.; N=bump(N,vW,dFdx(vUv2),dFdy(vUv2),vec2(ln.x,-ln.y)*(vD.w>1.5?1.15:.8)); } gloss=.34*(1.-tx.b);
-          c*=.42+tx.r*.95; c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&fract(ign(gl_FragCoord.xy)+LEAFT)>dc/1.4) discard;
+          c*=.42+tx.r*.95; c*=mix(1.,1.50-lf*1.02,fk*.9); /* far off, a painted card stands for a whole bough: give it leaves again */ c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&fract(ign(gl_FragCoord.xy)+LEAFT)>dc/1.4) discard;
           ao=vD.y*sat(.42+tx.r*1.15); albedo=c*(.72+.4*vD.x)*(.62+.42*vD.y); trans=.85*(1.-tx.b); if(vD.w>1.5) trans=.35;
           if(vD.w>3.5){ if(tx.g>.9) albedo=(hue0<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
           else if(vD.w>2.5){ albedo=mix(S(54.,72.,64.),S(134.,152.,130.),tx.r); trans=.38; }
@@ -116,7 +120,7 @@ export class Vegetation {
       frag: ROCK_FRAG,
     });
     this.rockTypes = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => { const a = i > 5 ? buildColumn(500 + i * 3) : buildRock(100 + i * 7, 3, i > 3 ? 1.15 : 0.72), b = i > 5 ? a : buildRock(100 + i * 7, 1, i > 3 ? 1.15 : 0.72), mk = (g, o, c) => { const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(c * 16), 16).setUsage(THREE.DynamicDrawUsage), q = new THREE.InstancedBufferGeometry(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]);['iA', 'iB', 'iC', 'iT'].forEach((n, j) => q.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, j * 4))); q.instanceCount = 0; return { buf, gs: [q], ms: [R.add(q, this.rockSurf, o)], cap: c, mv: o.main === false ? null : drifting(q, c), at: [], hot: 0 }; }; return { hull: a.hull, geom: a.geom, lods: [mk(a.geom, { shadow: false }, 160), mk(b.geom, { shadow: false }, 400)], sh: [0, 1, 2].map(c => mk(c ? b.geom : a.geom, { main: false, cascades: [c] }, 300)) }; });
-    this.haste = { low: 1.6, phone: 1.3, medium: 1.2, high: 1.12, ultra: 1.05 }[R.qname] || 1; this.reach = REACH[R.qname] || 400; this.keen = KEEN[R.qname] || 1; this.grid = new Map(); this.blocks = new Map(); this.away = new Set(); this.fallen = new Set(); this.known = new Map(); this.live = new Set(); this.want = [];
+    this.haste = { low: 1.6, phone: 1.45, medium: 1.35, high: 1.12, ultra: 1.05 }[R.qname] || 1; this.reach = REACH[R.qname] || 400; this.keen = KEEN[R.qname] || 1; this.grid = new Map(); this.blocks = new Map(); this.away = new Set(); this.fallen = new Set(); this.known = new Map(); this.live = new Set(); this.want = [];
     { const D = terrain.things, n = LINE * LINE, F = this.first = new Uint32Array(n + 1); for (let i = 0; i < n; i++) F[i + 1] = F[i] + D[i * 2] * 256 + D[i * 2 + 1]; this.count = F[n]; }
     const flat = f => [...this.species, ...this.rockTypes].flatMap(f); this.views = flat(s => s.lods); this.shades = [0, 1, 2].map(c => flat(s => [s.sh[c]])); this.order = []; this.turn = 0;
   }
@@ -171,7 +175,7 @@ export class Vegetation {
     const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, veil = this.R.veil, fallen = this.fallen, up = Math.max(0, cam.y - (this.T || this.terrain).height(cam.x, cam.z) - 25);
     const bent = this.R.bend?.on ? this.R.bend : null, show = (t, part) => {
       let dx = t.cx - cam.x, dz = t.cz - cam.z; if (bent) { _s.set(t.cx, t.cy, t.cz); bent.out(_s, _s); dx = _s.x - cam.x; dz = _s.z - cam.z; } const d = Math.sqrt(dx * dx + dz * dz); if (t.type === 'rock') { if (d > (60 + t.s * 260) * this.keen || d > this.reach || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr)) return; this.push(this.rockTypes[t.ty].lods[d < 14 + t.s * 16 ? 0 : 1], t); return; }
-      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr * 0.8)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] * 1.1 ? 1 : 2], t);
+      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr * 0.8)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
     };
     for (const b of this.order) { const k = side(b.x, b.y, b.z, b.r); if (k && !veil.hides(b.x, b.y + b.r, b.z, b.r)) for (const t of b.list) if (t.alive && !(t.felled && fallen.has(t))) show(t, k < 2); }
     for (const S of [fallen, away]) for (const t of S) if (t.alive) { this.fit(t); show(t, true); } this.send(this.views);
