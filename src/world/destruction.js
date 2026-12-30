@@ -13,8 +13,10 @@ import { defoliate } from '../player/twister.js';
 
 const C = RAPIER.ColliderDesc, UP = V3(0, 1, 0);
 import { bust } from './house.js';
+import { Fracture } from './fracture.js';
 export class Destruction {
   constructor(sim) {
+    this.fracture = new Fracture(sim); sim.phys.batter = (p, r, k) => this.fracture.batter(p, r, k);
     sim.phys.smash = (b, v, k) => this.breakBody(b, { p: b.p.clone().addScaledVector(v, -1.2 / v.length()), v: v.clone().setLength(Math.min(26, k * 0.35)) });
     this.sim = sim; this.felled = sim.veg.fallen; this.regrow = []; const { phys, veg } = sim; this.byCol = new Map();
     veg.hold = t => t.type === 'rock' ? this.seat(t) : this.stand(t); veg.free = t => this.unhold(t); void phys; veg.gather(sim.focus, 1e9); this.timber = new Timber(sim); this.woods = new Woods(this);
