@@ -140,6 +140,10 @@ export class Renderer {
     const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; if (matrix) m.matrixWorld = matrix; this.fxScene.add(m); return m;
   }
   /** Queue a point light for this frame. `air` is how much of it the mist catches. */
+  /** While space is bent, blocks of land are gathered generously; each thing in them is then asked for where it is really seen. q is moved there. */
+  bentIn(q, r) {
+    const B = this.bend, w = this.eye; B.out(q, q); const c = Math.max(0, B.cc - 1) * r, d = B.d; r += 1; for (let i = 0; i < 24; i += 4) if (w[i] * q.x + w[i + 1] * q.y + w[i + 2] * q.z + w[i + 3] < -r - c * Math.abs(w[i] * d.x + w[i + 2] * d.z)) return false; return true; // drawn out, a thing is longer only along the way
+  }
   light(p, radius, r, g, b, air = 1) { if (this.bend?.on) { const k = this.bend.dim(p); r *= k; g *= k; b *= k; p = this.bend.out(p); } this.lights.push({ x: p.x, y: p.y, z: p.z, radius, r, g, b, air, d: 0 }); }
 
   /** Extra declarations for effects that light themselves in the vertex shader. */
@@ -234,12 +238,13 @@ export class Renderer {
         return c*smoothstep(.06,.26,d.y)*uAurora*(1.-uStorm)*.34; }
       float roll(vec2 x){ return smoothstep(.3,.72,textureLod(tVol,vec3(x*.0021+uCloudT*.0011,.31),0.).r*.7+textureLod(tVol,vec3(x*.0066-uCloudT*.0017,.77),0.).r*.3); }
       float pouch(vec2 x){ return smoothstep(.34,.70,textureLod(tVol,vec3(x*.0105+uCloudT*.0009,.53),0.).r); } // the bags that hang from the belly of a storm
+      float belly(vec2 x){ x+=(vec2(textureLod(tVol,vec3(x*.0031,.11),0.).r,textureLod(tVol,vec3(x*.0031,.63),0.).r)-.5)*95.; return roll(x)*.45+pouch(x)*.38+textureLod(tVol,vec3(x*.026,.21),0.).r*.24; }
       // a thunderhead: towers of cauliflower that boil up out of the deck where the air is charged, and at the ceiling of
       // the weather spread out into an anvil, smooth above, ragged and drawn downwind at its edge
       float tower(vec3 p,float fine){
         float H=p.y-uCloud.y-30., u=H/(uTower*860.); if(H<0.||u>1.) return 0.; vec2 dn=uCloudW; float anv=smoothstep(.68,.84,u);
         vec3 q=p*.00115+vec3(uCloudT*.0002,-uCloudT*.0011,0.); vec3 w=vec3(textureLod(tVol,q,0.).r,textureLod(tVol,q+.37,0.).r,0.)-.5; vec2 at=p.xz+w.xy*mix(170.,60.,anv)-dn*anv*(90.+300.*(u-.68));
-        float c=textureLod(tCloudMap,at/uCloud.x+.5,0.).g; if(c<.07) return 0.; float th=mix(mix(.34,.80,smoothstep(.06,.66,u)),.13,anv), n=textureLod(tVol,p*.0034+vec3(0,-uCloudT*.0015,0),0.).r, b=textureLod(tVol,p*.0098+vec3(.2,-uCloudT*.003,.6),0.).r;
+        float c=textureLod(tCloudMap,at/uCloud.x+.5,0.).g; if(c<.07) return 0.; float th=mix(mix(.32,.66,smoothstep(.06,.66,u)),.22,anv), n=textureLod(tVol,p*.0034+vec3(0,-uCloudT*.0015,0),0.).r, b=textureLod(tVol,p*.0098+vec3(.2,-uCloudT*.003,.6),0.).r;
         float g=textureLod(tVol,p*.0019+vec3(.5,-uCloudT*.0009,.1),0.).r, x=(c-th)*2.1-(1.-g)*mix(.95,.16,anv)-(1.-n)*mix(.80,.34,anv)-(1.-b)*.36+mix(.88,.42,anv); x-=smoothstep(.93,1.,u)*2.+smoothstep(.80,.70,u)*anv*.8; if(x<=-.04) return 0.; if(fine>.5) x-=(.62-textureLod(tVol,p*.031,0.).r)*.30*(1.-smoothstep(0.,.5,x));
         return x<=0.?0.:smoothstep(0.,mix(.10,.5,anv),x)*mix(1.5,.75,anv); }
       float deck(vec3 p,float fine,vec4 m){ float ch=m.g;
@@ -263,25 +268,27 @@ export class Renderer {
             // light that has bounced inside the cloud: each bounce sees a thinner cloud and forgets where the sun was
             float li=exp(-sh*.050)*ph*1.15+exp(-sh*.015)*.46+exp(-sh*.0042)*.24; li*=1.-.35*exp(-s*3.)*(1.-fw);
             float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y);
-            vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); am*=mix(1.,ch>.08?mix(.10,.95,pow(roll(p.xz)*.55+pouch(p.xz)*.45,1.7)):.5,sat(ch*1.2));
+            vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); if(ch>.08){ vec2 lw=normalize(uKeyDir.xz+1e-3); float b0=belly(p.xz), b1=belly(p.xz+lw*22.), w=sat(ch*1.4); am=mix(am,dot(am,vec3(.3,.5,.2))*vec3(.97,.98,1.08),w*.85); am*=mix(1.,clamp(.12+.52*b0*b0+(b0-b1)*1.15,.07,1.),w); } // heavy grey, not blue; each bag is lit from the side the light is on
             vec3 kc=uKeyCol*mix(1.,1./(1.-.72*uStorm),hi), c=mix(kc,vec3(dot(kc,vec3(.3,.6,.1))),.38)*li*.64*(1.-ch*.75)+am*mix(1.05,.62,hi); c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
-            c+=vec3(.25,.75,.5)*sat(ch-.55)*.05;
+            c+=vec3(.42,.5,.56)*sat(ch-.55)*.03;
             L+=T*(1.-a)*c; mt+=t*T*(1.-a); mw+=T*(1.-a); T*=a; if(T<.02){T=0.;break;} }
           else if(ds<st&&++gap>2) ds=st;
           t+=ds; }
         if(mw>0.){ float dist=mt/mw, f=1.-exp(-pow(dist*mix(.00056,.00030,uTower),1.6)); L=mix(L,skyGrad(d)*(1.-T),f); }
         // rain hangs under it in grey curtains, and a storm that is still far off is known by them
-        if(uTower>.02&&tb>260.){ float od=0., e=min(tb,3400.), dt=(e-220.)/7.; for(int i=0;i<7;i++){ vec3 p=uCam+d*(220.+dt*(float(i)+jt)); vec2 x=p.xz+(uCloud.y-p.y)*uCloudW*.22; float r=smoothstep(.42,.85,textureLod(tCloudMap,x/uCloud.x+.5,0.).g); if(r>0.) od+=r*(.25+1.5*smoothstep(.38,.72,textureLod(tVol,vec3(x*.0042,uCloudT*.004+p.y*.0002),0.).r))*dt; } float R=exp(-od*.0024*uTower); vec3 rc=mix(uAmbSky*.62,uSkyHor*.34,.45)+uFlash*vec3(.3,.34,.5)*.5; L=L*R+rc*(1.-R); T*=R; }
+        if(uTower>.02&&tb>260.){ float od=0., e=min(tb,3400.), dt=(e-220.)/10., az=atan(d.x,d.z)+dot(uCloudW,vec2(d.z,-d.x))*d.y*.3; for(int i=0;i<10;i++){ vec3 p=uCam+d*(220.+dt*(float(i)+.5)); vec2 x=p.xz+(uCloud.y-p.y)*uCloudW*.22; float r=smoothstep(.42,.85,textureLod(tCloudMap,x/uCloud.x+.5,0.).g); if(r>0.) od+=r*dt; } od*=.35+1.3*smoothstep(.36,.70,textureLod(tVol,vec3(az*2.4,uCloudT*.006,.3),0.).r*.65+textureLod(tVol,vec3(az*7.1,uCloudT*.011,.8),0.).r*.35); // streaked by where one looks, not by where a step falls: nothing to flicker
+          float R=exp(-od*.0024*uTower*smoothstep(.015,.075,d.y)); vec3 rc=mix(uAmbSky*.62,uSkyHor*.34,.45)+uFlash*vec3(.3,.34,.5)*.5; L=L*R+rc*(1.-R); T*=R; }
         o=vec4(L+au*T,T); if(bad(o)) o=vec4(0,0,0,1);
       }`, { ...U('tD'), uOff: { value: new THREE.Vector2() }, uCS: { value: new THREE.Vector2() } }, { CSTEPS: q.clouds });
     this.pCloudR = this.pass('cloud-gather', `${H}
       uniform sampler2D tI,tHist; uniform vec3 uCloud; uniform vec2 uOff; uniform float uReset,uFlash; out vec4 o;
       void main(){
-        vec3 d=normalize(worldAt(uv0,1.)-uCam); if(d.y<.005){o=vec4(0,0,0,1);return;} ivec2 px=ivec2(gl_FragCoord.xy), q=px/2, mx=textureSize(tI,0)-1; vec4 up=texture(tI,((gl_FragCoord.xy-.5-uOff)*.5+.5)/vec2(textureSize(tI,0))), lo=up, hi=up;
-        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec4 c=texelFetch(tI,clamp(q+ivec2(x,y),ivec2(0),mx),0); lo=min(lo,c); hi=max(hi,c); }
+        vec3 d=normalize(worldAt(uv0,1.)-uCam); if(d.y<.005){o=vec4(0,0,0,1);return;} ivec2 px=ivec2(gl_FragCoord.xy), q=px/2, mx=textureSize(tI,0)-1; vec4 up=texture(tI,((gl_FragCoord.xy-.5-uOff)*.5+.5)/vec2(textureSize(tI,0))), lo=up, hi=up, av=vec4(0);
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec4 c=texelFetch(tI,clamp(q+ivec2(x,y),ivec2(0),mx),0); lo=min(lo,c); hi=max(hi,c); av+=c; }
+        { vec4 k=hi-lo; up=mix(up,av/9.,smoothstep(.34,.10,max(max(k.r,k.g),max(k.b,k.a)))); } // where a cloud is soft its steps are smoothed away; a hard rim stays as it is
         float t=(mix(uCloud.y,uCloud.z,.3)-uCam.y)/d.y; t=t>0.?clamp(t,40.,3000.):600.; vec4 pc=uPVP*vec4(uCam+d*t,1.); vec2 pu=pc.xy/pc.w*.5+.5;
         if(uReset>.5||pc.w<.1||any(greaterThan(abs(pu-.5),vec2(.5)))){o=up;return;}
-        vec4 h=clamp(texture(tHist,pu),lo-.03,hi+.03); bool own=px-q*2==ivec2(uOff); o=mix(h,up,uFlash>.05?.7:own?.34:.03); }`, { ...U('tI', 'tHist'), uOff: { value: new THREE.Vector2() }, uReset: { value: 0 } });
+        vec4 h=clamp(texture(tHist,pu),lo-.03,hi+.03); bool own=px-q*2==ivec2(uOff); o=mix(h,up,uFlash>.05?.7:own?.22:.03); }`, { ...U('tI', 'tHist'), uOff: { value: new THREE.Vector2() }, uReset: { value: 0 } });
 
     this.pLight = this.pass('lighting', `${H}${ATMOS}${SHADOWS}
       uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI;
@@ -344,7 +351,7 @@ export class Renderer {
       uniform sampler2D tLn,tHist; uniform float uMist,uReset,uQuick; out vec4 o; uniform int uLn; uniform vec4 uLp[24],uLc[24];
       void main(){
         float z=texture(tLn,uv0).r; vec3 d=worldAt(uv0,.5)-uCam; d=normalize(d); vec4 c0=uVP*vec4(uCam+d,1.); float len=min(z/max(c0.w,.05),150.);
-        float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.58, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.078+.034; vec3 L=vec3(0); float a=0., tr=1.; // lit air also hides the lit air behind it
+        float st=len/float(VSTEPS), t=st*ign(gl_FragCoord.xy+5.588*mod(uFrame,32.)); float mu=dot(d,uKeyDir), g=.5, ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.068+.034; vec3 L=vec3(0); float a=0., tr=1.; // lit air also hides the lit air behind it
         for(int i=0;i<VSTEPS;i++){ vec3 p=uCam+d*t, q; float s=1.; int c=cascadeOf(p,q,.485,1); if(c>=0){ s=shTap(c,vec3(q.xy,q.z-.001)); if(c==2){ q=abs(q-.5); s=mix(s,1.,smoothstep(.34,.47,max(q.x,max(q.y,q.z)))); } } if(c!=1) s*=lee(p); /* the map ends softly, or its rim is drawn across the sky */ s*=cloudShade(p);
           float n=.55+.9*vnoise3(vec3(p.x*.09-uWindOff.x*.05,p.y*.14,p.z*.09-uWindOff.y*.05)); float de=uMist*n*exp(-max(p.y-uFogP.y,0.)*.028);
           a+=s*tr*de*st; tr*=exp(-de*st*.85); t+=st; }
@@ -517,7 +524,7 @@ export class Renderer {
   }
   setCam(cam, w, h) {
     const u = this.u; if (cam === this.cam) { cam.matrixWorldAutoUpdate = true; cam.updateMatrixWorld(true); } cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    u.uCam.value.setFromMatrixPosition(cam.matrixWorld); u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uIVP.value.copy(u.uVP.value).invert(); u.uRes.value.set(w, h); this.frustum.setFromProjectionMatrix(u.uVP.value); if (this.bend?.on) { const m = this.bend.reach(); for (const p of this.frustum.planes) p.constant += m; } this.veil.off = !!this.bend?.on;
+    u.uCam.value.setFromMatrixPosition(cam.matrixWorld); u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uIVP.value.copy(u.uVP.value).invert(); u.uRes.value.set(w, h); this.frustum.setFromProjectionMatrix(u.uVP.value); if (this.bend?.on) { const m = this.bend.reach(), w = this.eye ||= new Float64Array(24); this.frustum.planes.forEach((p, i) => { w[i * 4] = p.normal.x; w[i * 4 + 1] = p.normal.y; w[i * 4 + 2] = p.normal.z; w[i * 4 + 3] = p.constant; p.constant += m; }); } this.veil.off = !!this.bend?.on;
     cam.matrixWorldAutoUpdate = false;
   }
   geometryPass(v, cam) { this.begin(this.scene, cam, v.g); }

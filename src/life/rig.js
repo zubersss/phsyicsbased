@@ -93,7 +93,8 @@ export class Crowd {
         ${fur ? /* glsl */`
         float rk=fh(fc+5.1); albedo=vC*mix(.42,1.28,hh)*(.72+.56*rk)*(.8+.4*cl2); N=normalize(N+vSd*(r1-.5)*.9+vec3(0.,.15,0.)); trans=.3; gloss=.0;` : /* glsl */`
         N=normalize(N+(s.gba-.5)*.22);
-        if(vFl.w>.0009){ vec3 f=normalize(vFl.xyz), sdm=normalize(cross(vNo,f)); vec2 q=vec2(dot(vP,sdm)*mix(16.,7.,sat(vFl.w*18.)),dot(vP,f)*2.6); vec4 h1=texture(tStroke,q),h2=texture(tStroke,q*2.7+.37); float st=h1.r*.6+h2.r*.4; albedo=vC*(.52+.92*st); N=normalize(N+vSd*((h1.g-.5)*.9+(h2.g-.5)*.6)); trans=.16; }
+        if(vFl.w>.0009){ vec3 f=normalize(vFl.xyz), sdm=normalize(cross(vNo,f)); vec2 q=vec2(dot(vP,sdm)*mix(16.,7.,sat(vFl.w*18.)),dot(vP,f)*2.6); vec4 h1=texture(tStroke,q),h2=texture(tStroke,q*2.7+.37); float nr=smoothstep(11.,2.5,distance(uCam,vW)), st=mix(h1.r,h1.r*.6+h2.r*.4,nr); albedo=vC*(1.+(st-.5)*mix(.26,.80,nr)); N=normalize(N+vSd*((h1.g-.5)*.9+(h2.g-.5)*.6)*mix(.25,.9,nr)); trans=.16; } // hair by hair from close by; from further off a coat, not a sprinkle of dots
+        if(vM>4.5){ float lm=dot(vC,vec3(.33)), w=max(fwidth(lm)*.7,.02), k=smoothstep(.33-w,.33+w,lm); albedo*=mix(vec3(.030,.026,.028),vec3(.80,.77,.71),k)/max(vC,vec3(.02)); trans=.1; } else
         if(vM>.5&&vM<1.5){ albedo=vC*.5; gloss=.9; emis=vI.w; if(vBk>.5){ albedo=vec3(.10,.06,.045); gloss=0.; emis=0.; } } else if(vM>1.5&&vM<2.5){ gloss=.7; } else if(vM>2.5&&vM<3.5){ trans=.55; } else if(vM>3.5){ trans=.42; gloss=.12; }`}
         float fr=pow(1.-abs(dot(eyeV,N)),3.); albedo*=1.+fr*.7; albedo=mix(albedo,vec3(.03),vI.y); albedo=mix(albedo,mix(albedo,vec3(1.,.8,.45),.55),vI.z); emis=max(emis,vI.z*.25);
         ${fur ? CUT.replace(/if\(!gl_FrontFacing\)\{.*?gloss=0\.; \}/s, '') : CUT}`,

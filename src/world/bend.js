@@ -17,14 +17,14 @@ export class Bend {
   get c() { const k = this.k; return k >= 0 ? lerp(1, Math.max(0.03, Math.min(0.9, this.near / this.L)), 1 - (1 - k) * (1 - k)) : 1 + 7 * k * k; }
   /** Lay it out from where he stands to a place. */
   open(from, to) {
-    const T = this.sim.terrain, d = V3(to.x - from.x, 0, to.z - from.z), L = d.length(); if (L < 9) return false; d.multiplyScalar(1 / L); this.on = true; this.k = this.want = 0; this.going = false; this.o.copy(from); this.d.copy(d); this.L = L - S0 - 3; this.to = to.clone(); this.W = clamp(9 + L * 0.10, 11, 40); this.near = clamp(5 + this.W * 0.42, 6, 20); this.y = T.height(from.x, from.z); this.ch.set(0, 0, 0); this.shift = 0; this.passed = false; this.t = 0;
+    const T = this.sim.terrain, d = V3(to.x - from.x, 0, to.z - from.z), L = d.length(); if (L < 9) return false; d.multiplyScalar(1 / L); this.on = true; this.k = this.want = 0; this.going = false; this.o.copy(from); this.d.copy(d); this.L = L - S0 - 3; this.to = to.clone(); this.W = clamp(9 + L * 0.10, 11, 40); this.near = Math.min(clamp(5 + this.W * 0.42, 6, 20), this.L * 0.4); this.y = T.height(from.x, from.z); this.ch.set(0, 0, 0); this.shift = 0; this.passed = false; this.t = 0;
     for (let i = 0; i <= G; i++) { const s = S0 + this.L * i / G, x = from.x + d.x * s, z = from.z + d.z * s; this.g[i] = Math.max(T.height(x, z), T.waterLevel(x, z)) - this.y; } for (let i = 1; i < G; i++) this.g[i] = (this.g[i - 1] + 2 * this.g[i] + this.g[i + 1]) / 4; this.g[0] = 0; return true;
   }
   /** Where along it and how far beside it a point lies. */
   st(p) { const x = p.x - this.o.x, z = p.z - this.o.z; this.s = x * this.d.x + z * this.d.z; this.l = x * this.d.z - z * this.d.x; return this; }
   far() { const c = this.c; return c < 1 ? Math.max(30, 2.3 * (1 - c) * this.L) : Math.max(30, 1.7 * (c - 1) * this.L); }
   move(s, l, out) { // what the map adds: along, up, aside
-    const f = 1 - smooth(this.W, this.W * 2.5, Math.abs(l)); out.set(0, 0, 0); if (f <= 0 || s <= S0) return out; const u = clamp((s - S0) / this.L), t = (s - S0 - this.L) / this.M, rel = t <= 0 ? 1 : 1 - smooth(0, 1, t), g = u * G, i = Math.min(G - 1, g | 0); out.x = (this.cc - 1) * this.L * u * rel * f; out.y = -lerp(this.g[i], this.g[i + 1], g - i) * rel * f * this.flat; out.z = Math.sign(l || 1) * this.part * f * smooth(0, 0.06, u) * (1 - smooth(0.94, 1.02, u)) * Math.exp(-l * l / 12); return out;
+    const f = 1 - smooth(this.W, this.W * 2.5, Math.abs(l)); out.set(0, 0, 0); if (f <= 0 || s <= S0) return out; const u = clamp((s - S0) / this.L), t = (s - S0 - this.L) / this.M, rel = t <= 0 ? 1 : 1 - smooth(0, 1, t), g = u * G, i = Math.min(G - 1, g | 0); out.x = (this.cc - 1) * this.L * u * rel * f; out.y = -lerp(this.g[i], this.g[i + 1], g - i) * rel * f * this.flat; out.z = l / Math.sqrt(l * l + 1.6) * this.part * f * smooth(0, 0.06, u) * (1 - smooth(0.94, 1.02, u)) * Math.exp(-l * l / 12); return out;
   }
   set() { this.cc = this.c; this.M = this.far(); this.flat = this.k > 0 ? smooth(0, 0.6, this.k) : 0; this.part = this.k > 0 ? 2.6 * smooth(0.1, 0.6, this.k) : 0; }
   out(p, r = V3()) { if (!this.on) return r.copy(p); this.st(p); const m = this.move(this.s, this.l, _m), d = this.d; return r.set(p.x + d.x * m.x + d.z * m.z + this.ch.x, p.y + m.y + this.ch.y, p.z + d.z * m.x - d.x * m.z + this.ch.z); }
@@ -61,7 +61,7 @@ const _m = V3(), _q = V3(), _r = V3();
 export const BEND_GLSL = /* glsl */`
 uniform vec4 uFd0,uFd1,uFd2,uRig; uniform vec3 uFd3; uniform float uFdg[${G + 1}];
 /** Where a place is seen while space is folded or drawn out between here and there. */
-vec3 bendAt(vec3 p){ if(uFd2.w<.5) return p; vec2 q=p.xz-uFd0.xy, d=uFd0.zw, sd=vec2(d.y,-d.x); float s=dot(q,d)-uFd1.x, l=dot(q,sd), f=1.-smoothstep(uFd1.w,uFd1.w*2.5,abs(l)); if(f>0.&&s>0.){ float u=min(s/uFd1.y,1.), t=(s-uFd1.y)/uFd2.x, rel=t<=0.?1.:1.-smoothstep(0.,1.,t), g=u*${G}.; int i=min(int(g),${G - 1}); float pr=mix(uFdg[i],uFdg[i+1],g-float(i)); p.xz+=d*((uFd1.z-1.)*uFd1.y*u*rel*f)+sd*((l<0.?-1.:1.)*uFd2.y*f*smoothstep(0.,.06,u)*(1.-smoothstep(.94,1.02,s/uFd1.y))*exp(-l*l/12.)); p.y-=pr*rel*f*uFd2.z; } return p+uFd3; }
+vec3 bendAt(vec3 p){ if(uFd2.w<.5) return p; vec2 q=p.xz-uFd0.xy, d=uFd0.zw, sd=vec2(d.y,-d.x); float s=dot(q,d)-uFd1.x, l=dot(q,sd), f=1.-smoothstep(uFd1.w,uFd1.w*2.5,abs(l)); if(f>0.&&s>0.){ float u=min(s/uFd1.y,1.), t=(s-uFd1.y)/uFd2.x, rel=t<=0.?1.:1.-smoothstep(0.,1.,t), g=u*${G}.; int i=min(int(g),${G - 1}); float pr=mix(uFdg[i],uFdg[i+1],g-float(i)); p.xz+=d*((uFd1.z-1.)*uFd1.y*u*rel*f)+sd*(l*inversesqrt(l*l+1.6)*uFd2.y*f*smoothstep(0.,.06,u)*(1.-smoothstep(.94,1.02,s/uFd1.y))*exp(-l*l/12.)); p.y-=pr*rel*f*uFd2.z; } return p+uFd3; }
 /** The wearer keeps his shape wherever he walks. */
 vec3 seenAt(vec3 p){ if(uFd2.w>.5){ if(uRig.w>.5) p+=bendAt(uRig.xyz)-uRig.xyz; else p=bendAt(p); } return p; }
 `;
