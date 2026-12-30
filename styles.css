@@ -61,6 +61,7 @@ h1, h2, h3 { font-family: var(--title); font-weight: 600; line-height: 1.05; mar
 body:not(.touch).charge #cross::before { opacity: 1; }
 .full-charge #cross::before { background: #fff; animation: beat .28s infinite alternate; }
 @keyframes beat { to { scale: 1.12; } }
+#hud > * { transition: opacity .9s; } .film #hud > *:not(#arrive) { opacity: 0; pointer-events: none; }
 #arrive { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font: 600 clamp(40px, 6vw, 76px)/1 var(--title); opacity: 0; transition: opacity 1s; }
 #arrive small { display: block; font: 500 17px/1.6 var(--face); }
 #arrive.on { opacity: 1; }
