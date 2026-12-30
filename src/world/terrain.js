@@ -131,7 +131,10 @@ export class TerrainMesh {
           if(g.m.w>.02) m=over(m,matG(L_SAND,u2*.7,ex*.7,ey*.7),g.m.w);
           if(g.m.z>.02) m=over(m,matG(L_PEBBLES,uv,dx,dy),g.m.z);
           if(g.snow>.02) m=over(m,matG(L_SNOW,u2*.8,ex*.8,ey*.8),g.snow);
-          m.n*=1.25*g.bump; vec3 T=normalize(vec3(n.y,-n.x,0.)); N=normalize(N+(T*m.n.x+cross(T,n)*m.n.y)*(1.-g.rock)); }
+          m.n*=mix(1.25,.34,g.snow)*g.bump; vec3 T=normalize(vec3(n.y,-n.x,0.));
+          if(g.snow>.05&&dist<140.){ // the wind has laid the snow in long soft waves, and combed them finer on their backs
+            vec2 q=mat2(.94,.34,-.34,.94)*vW.xz; const float e=.11; vec2 w1=vec2(.34,1.05), w2=vec2(1.1,3.9); float b0=vnoise(q*.21)*1.7; vec2 o1=vec2(b0,-b0); float h0=vnoise(q*w1+o1), hx=vnoise((q+vec2(e,0.))*w1+o1), hz=vnoise((q+vec2(0.,e))*w1+o1), rk=smoothstep(.45,.75,h0)*smoothstep(70.,14.,dist); float r0=vnoise(q*w2+o1*2.), rx=vnoise((q+vec2(e,0.))*w2+o1*2.), rz=vnoise((q+vec2(0.,e))*w2+o1*2.);
+            vec2 gd=(vec2(hx,hz)-h0)*.17/e+(vec2(rx,rz)-r0)*.030/e*rk; gd=gd*mat2(.94,.34,-.34,.94); m.n-=vec2(gd.x,-gd.y)*g.snow*smoothstep(140.,60.,dist)*g.bump; m.c*=mix(1.,.93+.14*h0,g.snow); m.r=mix(m.r,.62,g.snow*.6); } N=normalize(N+(T*m.n.x+cross(T,n)*m.n.y)*(1.-g.rock)); }
         if(g.rock>.02){ float sd=bi.y; vec3 Nr=N; bool st=vnoise(vW.xz*1.7+vW.yy*vec2(1.3,-.9))<smoothstep(.3,.7,sd); Mt k=side3(st?L_SANDSTONE:L_GRANITE,vW+vec3(0.,vnoise(vW.xz*.05)*3.,0.),n,.13,1.35,Nr);
           if(dist<60.){ Mt q=side3(L_GRANITE,vW,n,.55,.75*smoothstep(60.,25.,dist),Nr); k.c*=mix(vec3(1),q.c,.55*smoothstep(60.,25.,dist)); k.ao*=mix(1.,q.ao,.6*smoothstep(60.,25.,dist)); }
           if(g.snow>.02){ float ks=smoothstep(.25,.75,g.snow+(.5-k.h)*.5); k.c=mix(k.c,vec3(1),ks); k.r=mix(k.r,.6,ks); k.ao=mix(k.ao,1.,ks); Nr=normalize(mix(Nr,n,ks*.8)); }
