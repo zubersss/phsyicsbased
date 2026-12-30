@@ -330,7 +330,7 @@ export class Renderer {
         c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv)*(1.-.72*lw);
         c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.45; // fuzz and leaf edges catch the sky
         // whoever the picture is about is never lost in it: a little light from behind and above draws his outline, more of it where he stands in the dark
-        { vec3 q=P-uHero.xyz; float in1=smoothstep(1.35,1.0,length(q.xz))*smoothstep(2.7,2.3,q.y)*smoothstep(.02,.2,q.y)*step(tr,.12)*uHero.w; if(in1>0.) in1*=smoothstep(.05,.16,P.y-landAt(P.xz).r); if(in1>0.){ float dim=1.-smoothstep(.05,.7,sh*dot(uKeyCol,vec3(.33))); float ed=pow(1.-nv,2.6)*(.45+.55*sat(Nn.y+.35)); c+=in1*(ed*(uAmbSky*.30+uSkyHor*.15+vec3(.006,.008,.011))*(.35+.65*dim)*occ+al*(pb.rgb+vec3(.02,.024,.03))*.45*dim*occ); } }
+        { vec3 q=P-uHero.xyz; float in1=smoothstep(1.35,1.0,length(q.xz))*smoothstep(2.7,2.3,q.y)*smoothstep(.02,.2,q.y)*step(tr,.12)*uHero.w; if(in1>0.) in1*=smoothstep(.05,.16,P.y-min(landLow(P.xz).x,uHero.y+.35*length(q.xz))); if(in1>0.){ float dim=1.-smoothstep(.05,.7,sh*dot(uKeyCol,vec3(.33))); float ed=pow(1.-nv,2.6)*(.45+.55*sat(Nn.y+.35)); c+=in1*(ed*(uAmbSky*.30+uSkyHor*.15+vec3(.006,.008,.011))*(.35+.65*dim)*occ+al*(pb.rgb+vec3(.02,.024,.03))*.45*dim*occ); } }
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
         float wl=landLow(P.xz).g+uFlood; if(uEbn>0) wl-=ebbAt(P.xz);
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
