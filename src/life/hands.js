@@ -5,7 +5,7 @@ import { Person } from './folk.js';
 import { PEOPLE } from './lines.js';
 
 const HAIRS = ['short', 'beard', 'tail', 'curls', 'old', 'bun'], HATS = ['cap', 'scarf', 'none', 'cap', 'straw'], SKIN = ['#e0a884', '#8a5a40', '#c88a68', '#b87a5a', '#6e4632', '#e8b898'], LOCKS = ['#2c2224', '#7a3c24', '#c8c4bc', '#4a3028', '#b8803a'], COAT = ['#3a5a78', '#e8dcc0', '#a8482e', '#4a6a58', '#d8c8a0', '#5a3a4a'], LEGS = ['#3a3a44', '#4a3830', '#2c4858', '#6a5a48'];
-const LIKE = [['f', ['agnes', 'dora', 'fern', 'juno', 'leila', 'nell', 'yara']], ['m', ['aldo', 'corin', 'jun', 'karim', 'omar', 'otto', 'rhys', 'osric']]]; // whose voice each of them has
+const LIKE = [['f', ['agnes', 'dora', 'fern', 'juno', 'leila', 'nell', 'yara']], ['m', ['aldo', 'corin', 'jun', 'karim', 'omar', 'otto', 'rhys', 'osric']]]; // whose lines each of them has
 const DECK = { ship: { helm: [-4.78, 1.68, 0, 'steer'], look: [5.0, 0.86, 0.15, 'scan'], walk: [[-2.6, 0.36, -0.5], [-1.5, 0.36, 0.95], [2.4, 0.38, 0.9], [2.9, 0.4, -0.6], [-0.4, 0.36, -1.2]] }, smack: { helm: [-2.75, 0.2, -0.2, 'angle'] } };
 const _a = V3(), _b = V3();
 export class Hands {

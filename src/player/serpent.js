@@ -1,7 +1,7 @@
 // The water dragon. It rises from the nearest water, or out of the gourd where there is none, and goes where it
 // is led: round the wearer, in rings, up into the air. It drinks from every river, flood, snowfield and cloud it
 // comes near, and that water is gone from there; what it drinks makes it longer and thicker, up to the size it is
-// told to be. Let go, and it strikes. All of its water comes from somewhere and goes somewhere.
+// told to be. Let go, and it strikes, and then it is gone. All of its water comes from somewhere and goes somewhere.
 import { V3, clamp, damp, smooth, rand, TAU } from '../core/util.js';
 import { PT } from '../render/particles.js';
 import { Coils, Head, NODES } from '../render/coils.js';
@@ -43,26 +43,31 @@ export class Serpent {
   goal(out) {
     const S = this.s, pl = S.player, D = this.P.force + this.R * 3, az = pl.cy - this.ox, el = clamp(pl.cp + this.oy, -0.6, 1.5), c = Math.cos(el); out.set(pl.p.x + Math.sin(az) * c * D, pl.p.y + 1.6 + Math.sin(el) * D, pl.p.z + Math.cos(az) * c * D); const R = this.R; const r = 1.2 + this.L * 0.085; this.w += this.dtw * (7 + this.L * 0.10) / r; const a = Math.cos(this.w) * r * 1.5, b = Math.sin(this.w * 2) * r * 0.62, fx = Math.sin(pl.cy), fz = Math.cos(pl.cy); out.x += -fz * a + fx * b; out.z += fx * a + fz * b; out.y += Math.sin(this.w * 2 + 1.1) * r * 0.42; return out;
   }
-  /** Between two calls it keeps close to him, round and round. */
+  /** Let go without a strike, it waits a moment beside him. */
   rest(out) { const p = this.s.player.p, r = 5 + this.L * 0.13; this.w += this.dtw * (7 + this.L * 0.05) / r; return out.set(p.x + Math.cos(this.w) * r, p.y + 3.4 + this.R * 1.6 + Math.sin(this.w * 1.7) * (0.8 + this.R), p.z + Math.sin(this.w) * r); }
   /** Let go: at whatever is under the crosshair. */
   strike(A) {
     const S = this.s; if (!this.on) return; const far = A.kind ? A.p.clone() : A.o.clone().addScaledVector(A.d, 110); this.mode = 'strike'; this.t = 0; this.to = far; this.prey = A.who || (A.body && !A.body.fixed ? A.body : null); this.from = this.p.clone(); this.d0 = this.p.distanceTo(far); this.hit.clear(); this.P.act('surge'); S.audio?.at('wyrm', this.p, 1); S.audio?.at('whoosh', this.p, 1); S.magic.shake = Math.max(S.magic.shake, 0.2 + this.R * 0.1); S.note('strike');
   }
   /** It goes back to where water goes. */
-  leave() { if (!this.on || this.mode === 'leave') return; const S = this.s, T = S.terrain, w = this.seek(this.p.x, this.p.z, 50, 40); this.mode = 'leave'; this.t = 0; this.to = w && w.kind !== 'snow' ? w.p.clone() : V3(this.p.x + this.f.x * 6, 0, this.p.z + this.f.z * 6); if (!w || w.kind === 'snow') this.to.y = T.height(this.to.x, this.to.z); this.sea = w?.kind === 'river'; }
+  leave() { if (!this.on || this.mode === 'leave') return; const S = this.s, T = S.terrain, w = this.seek(this.p.x, this.p.z, 12, 20); this.mode = 'leave'; this.t = 0; this.to = w && w.kind !== 'snow' ? w.p.clone() : V3(this.p.x + this.f.x * 6, 0, this.p.z + this.f.z * 6); if (!w || w.kind === 'snow') this.to.y = T.height(this.to.x, this.to.z); this.sea = w?.kind === 'river'; }
+  /** What is left of its water falls where it is, and it is gone. */
+  spend() {
+    if (!this.on) return; const S = this.s, p = this.p, n = this.vol; if (S.terrain.natural(p.x, p.z) > S.terrain.height(p.x, p.z) + 0.1) S.ebb.fill(p.x, p.z, n); else S.flood.pour(p.x, p.z, 2 + this.R * 2, n * 0.8);
+    for (let i = 0; i <= 8; i++) S.fx.burst(PT.SPLASH, this.along(this.L * i / 8, _t).clone(), 7, { r: 0.4 + this.R, speed: 2.5, up: 1.5, life: 1.1, size: 0.09 }); S.audio?.at('splash', p, 0.7); this.W.v = Math.min(this.W.cap, this.W.v + 12); this.vol = 0; this.sunk = false; this.end();
+  }
   end() { if (!this.on) return; this.on = false; for (const q of [this.body, ...(this.wh || [])]) if (q) q.on = false; for (const s of this.spots) if (s.rope) s.rope.on = false; this.spots.length = 0; this.head.show(false); this.s.audio?.loop('pour', 0); this.P.stop('command'); }
 
   // --- every frame ----------------------------------------------------------------------------------------------
   tick(dt) {
-    if (!this.on) return; const S = this.s, T = S.terrain; if (S.clock.rate < 0) { this.end(); return; } const held = this.P.on.a && this.P.i === 5, ts = S.fields.list.length ? S.fields.timeAt(this.p) : 1; dt *= ts * clamp(S.clock.rate, 0, 2); if (dt <= 0) { this.draw(0); return; } this.dtw = dt; this.t += dt; const R = this.R, p = this.p, v = this.v; if (!held && this.mode === 'led') this.mode = 'free'; if (this.mode === 'free' && (this.idle += dt) > 40) this.leave();
+    if (!this.on) return; const S = this.s, T = S.terrain; if (S.clock.rate < 0) { this.end(); return; } const held = this.P.on.a && this.P.i === 5, ts = S.fields.list.length ? S.fields.timeAt(this.p) : 1; dt *= ts * clamp(S.clock.rate, 0, 2); if (dt <= 0) { this.draw(0); return; } this.dtw = dt; this.t += dt; const R = this.R, p = this.p, v = this.v; if (!held && this.mode === 'led') this.mode = 'free'; if (this.mode === 'free' && (this.idle += dt) > 1.2) this.leave(); if (this.mode === 'leave' && this.t > 1.9) { this.spend(); return; }
     // where to, and how fast it can turn
-    let top = 17 + this.L * 0.26, turn = 3.4, g = _t; if (this.mode === 'led') this.goal(g); else if (this.mode === 'free') { this.rest(g); turn = 2.6; } else if (this.mode === 'strike') { if (this.prey && !this.prey.gone) this.to.copy(this.prey.p); g.copy(this.to); top = 40 + this.L * 0.34; turn = 4 + this.t * 9; } else if (this.mode === 'pass') { g.copy(p).addScaledVector(this.pd, 20); g.y = Math.max(T.height(g.x, g.z), T.waterLevel(g.x, g.z)) + R * (this.t < this.pt ? 0.5 : 9); top = 26 + this.L * 0.18; if (this.t > this.pt + 0.7) { this.mode = 'free'; this.idle = 0; } } else { g.copy(this.to); if (this.sunk || p.distanceTo(g) < R * 2 + 1) { this.sunk = true; g.set(p.x, p.y - 30, p.z); turn = 12; } top = 20 + this.L * 0.2; }
+    let top = 17 + this.L * 0.26, turn = 3.4, g = _t; if (this.mode === 'led') this.goal(g); else if (this.mode === 'free') { this.rest(g); turn = 2.6; } else if (this.mode === 'strike') { if (this.prey && !this.prey.gone) this.to.copy(this.prey.p); g.copy(this.to); top = 40 + this.L * 0.34; turn = 4 + this.t * 9; } else if (this.mode === 'pass') { g.copy(p).addScaledVector(this.pd, 20); g.y = Math.max(T.height(g.x, g.z), T.waterLevel(g.x, g.z)) + R * (this.t < this.pt ? 0.5 : 9); top = 26 + this.L * 0.18; if (this.t > this.pt + 0.35) this.leave(); } else { g.copy(this.to); if (this.sunk || p.distanceTo(g) < R * 2 + 1) { this.sunk = true; g.set(p.x, p.y - 30, p.z); turn = 12; } top = 20 + this.L * 0.2; }
     const to = _f.subVectors(g, p), D = to.length(), sp = this.mode === 'strike' ? top : Math.min(top, 4 + D * 2.6); to.multiplyScalar(sp / (D || 1)); v.lerp(to, 1 - Math.exp(-dt * turn)); if (this.mode === 'led' || this.mode === 'free') { const gy = Math.max(T.height(p.x + v.x * 0.25, p.z + v.z * 0.25), T.height(p.x, p.z), T.waterLevel(p.x, p.z)) + R * 1.25; if (p.y < gy) v.y += (gy - p.y) * dt * 60; if (p.y < gy - R) v.y = Math.max(v.y, 6); }
     const l0 = p.x, l1 = p.y, l2 = p.z; p.addScaledVector(v, dt); const go = Math.hypot(p.x - l0, p.y - l1, p.z - l2), gap = clamp(this.L / 120, 0.1, 0.7); this.out = Math.min(this.L, this.out + go); { const o = this.i * 3; let d = Math.hypot(p.x - this.path[o], p.y - this.path[o + 1], p.z - this.path[o + 2]); if (d > gap) this.push(p.x, p.y, p.z);}
     this.f.lerp(_f.copy(v).normalize(), 1 - Math.exp(-dt * 9)).normalize(); this.speed = v.length();
     if (this.mode === 'strike') { const L = p.distanceTo(this.to), gy = Math.max(T.height(p.x, p.z), T.waterLevel(p.x, p.z)); if (L < R * 1.4 + 1 || p.y < gy + R * 0.3 || this.t > 4 || this.t > 0.2 && _f.subVectors(this.to, p).dot(v) < 0) this.crash(); }
-    if (this.mode === 'leave' && this.sunk) { const back = Math.min(this.vol, this.vol * dt * 1.1 + dt * 4); this.vol -= back; if (this.sea) S.ebb.fill(this.to.x, this.to.z, back); else S.flood.pour(this.to.x, this.to.z, 1.5 + R * 2, back * 0.8, (rand() - 0.5) * 4, (rand() - 0.5) * 4); if ((this.sT || 0) < S.time) { this.sT = S.time + 0.12; S.water.splash(this.to, 1.5 + R, -0.5); S.fx.burst(PT.SPLASH, this.to, 6, { r: R, speed: 3, up: 4, life: 0.9, size: 0.09 }); } if (this.vol < 0.3 || p.y < this.to.y - this.L - 4) { this.W.v = Math.min(this.W.cap, this.W.v + 12); this.sunk = false; this.end(); return; } }
+    if (this.mode === 'leave' && this.sunk) { const back = Math.min(this.vol, this.vol * dt * 2.4 + dt * 5); this.vol -= back; if (this.sea) S.ebb.fill(this.to.x, this.to.z, back); else S.flood.pour(this.to.x, this.to.z, 1.5 + R * 2, back * 0.8, (rand() - 0.5) * 4, (rand() - 0.5) * 4); if ((this.sT || 0) < S.time) { this.sT = S.time + 0.12; S.water.splash(this.to, 1.5 + R, -0.5); S.fx.burst(PT.SPLASH, this.to, 6, { r: R, speed: 3, up: 4, life: 0.9, size: 0.09 }); } if (this.vol < 0.3 || p.y < this.to.y - this.L - 4) { this.W.v = Math.min(this.W.cap, this.W.v + 12); this.sunk = false; this.end(); return; } }
     this.drink(dt); this.touch(dt); this.draw(dt); this.jaw = damp(this.jaw, this.mode === 'strike' ? 0.62 : this.t < 1.1 && this.mode === 'led' ? 0.45 : 0.10 + 0.05 * Math.sin(S.time * 1.7), 7, dt); this.lit = damp(this.lit, this.mode === 'strike' ? 1 : held ? 0.5 : 0.15, 5, dt);
     if (this.R > 0.5) S.R.light(p, 7 + R * 7, 0.10, 0.42, 0.50, 0.3); if (this.mode !== 'leave') this.sunk = false;
   }
@@ -94,7 +99,7 @@ export class Serpent {
     }
     for (let i = 0; i < 2 + R * 2; i++) { const s = rand() * Math.min(this.out, this.L); this.along(s, q); if (rand() < dt * 34) S.fx.emit(rand() < 0.8 ? PT.SPLASH : PT.SMOKE, V3(q.x + (rand() - 0.5) * R * 1.6, q.y + (rand() - 0.6) * R, q.z + (rand() - 0.5) * R * 1.6), V3((rand() - 0.5) * 2, 0.5 + rand() * 2, (rand() - 0.5) * 2), 1.3, 0.05 + R * 0.05, 2.7); }
   }
-  /** The head lands with the whole river behind it. Then what is left of it runs on and lifts off again. */
+  /** The head lands with the whole river behind it. Then what is left of it runs on along the ground and sinks away. */
   crash() {
     const S = this.s, T = S.terrain, p = this.p.clone(), R = this.R, L = this.L, d = this.v.clone().normalize(), g = T.height(p.x, p.z), nat = T.natural(p.x, p.z) > g + 0.1, F = clamp(2 + L / 13, 2.5, 14), r = 3 + R * 4, spill = this.vol * 0.3; this.vol -= spill; this.L = len(this.vol);
     S.audio?.at('burst', p, 1); S.audio?.at('splash', p, 1); S.audio?.at('thud', p, 1); S.magic.shock(p, r * 2.4, V3(0.5, 0.92, 1), 0.7); S.magic.shake = Math.max(S.magic.shake, Math.min(1.6, 0.5 + R * 0.45)); if (nat) { S.ebb.fill(p.x, p.z, spill); S.water.splash(p, 6 + R * 3, 1.4); } else { S.flood.pour(p.x, p.z, r, spill, d.x * 9, d.z * 9); S.ground.soak(p.x, p.z, r * 1.6, 1); if (L > 30 && p.y < g + R * 2.5) S.earth.bite(p.x, p.z, 1.6 + R * 1.5, 0.25 + R * 0.45); }

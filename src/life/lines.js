@@ -1,5 +1,5 @@
-// What people say. Every line here is also spoken: tools/voice makes a recording of each one in the voice of
-// whoever says it, so a line that is changed or added is only heard once it has been recorded again.
+// What people say, shown as text over their heads. Each line was also recorded once in a voice of its own (voice.js,
+// tools/voice, assets/voice); nobody plays those recordings any more.
 
 /** What comes out of people when something happens. Everyone has a few of each for their own. */
 export const POOL = {

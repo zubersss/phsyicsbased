@@ -12,7 +12,7 @@ export class Tide {
   constructor(P) { this.P = P; this.s = P.s; this.v = 40; this.cap = 60; this.dragon = new Serpent(this); this.pool = null; this.arms = []; }
   get busy() { return this.dragon.on && !!this.P.on.a || !!this.pool?.held; }
   use(k, ph, A, dt) {
-    const D = this.dragon, P = this.P; if (k === 'a') { if (ph === 'down') { this.fresh = !D.on; if (!D.on) D.call(); else D.hold(A, 0); return; } if (ph === 'hold') { if (!D.on) D.call(); D.hold(A, dt); return; } P.stop('command'); if (P.quiet) return; if (this.fresh && P.heldT < 0.3) { const w = P.aim, t = { ...w, p: w.p.clone(), o: w.o.clone(), d: w.d.clone() }; let n = 0.45; this.s.tasks.push(h => { n -= h; if (n > 0) return D.on; D.strike(t); return false; }); return; } D.strike(A); return; }
+    const D = this.dragon, P = this.P; if (k === 'a') { if (ph === 'down') { if (D.mode === 'leave') D.spend(); this.fresh = !D.on; if (!D.on) D.call(); else D.hold(A, 0); return; } if (ph === 'hold') { if (!D.on) D.call(); D.hold(A, dt); return; } P.stop('command'); if (P.quiet) return; if (this.fresh && P.heldT < 0.3) { const w = P.aim, t = { ...w, p: w.p.clone(), o: w.o.clone(), d: w.d.clone() }; let n = 0.45; this.s.tasks.push(h => { n -= h; if (n > 0) return D.on; D.strike(t); return false; }); return; } D.strike(A); return; }
     if (k === 'b') { if (P.place(ph, A) && P.ready('geyser', 0.6)) { if (A.sky) this.lances(A); else this.geyser(P.centre(A), P.size); } return; }
     if (k === 'c') { if (ph === 'down') this.open(A); else if (ph === 'hold') this.lead(A, dt); else this.close(A); return; }
     if (k === 'd' && P.place(ph, A) && P.ready('arms', 0.6)) this.reach(P.centre(A), P.size);
