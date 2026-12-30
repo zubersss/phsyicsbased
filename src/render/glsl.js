@@ -162,7 +162,7 @@ vec4 fogAt(vec3 p){
   vec3 v=p-uCam; float d=length(v); vec3 dir=v/max(d,.001);
   // the air is thick near the ground and thin above it: what counts is how much of it lies between
   float a=max(uCam.y-uFogP.y,0.)*uFogP.z, b=max(p.y-uFogP.y,0.)*uFogP.z, m=abs(b-a)<.01?exp(-a):(exp(-a)-exp(-b))/(b-a);
-  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m)*1.06,1.38)))*uFogP.w*(1.-.62*smoothstep(50.,220.,uCam.y-p.y)*smoothstep(-.02,-.42,dir.y)); // clear for the first two hundred metres, thick beyond the first thousand
+  float f=(1.-exp(-pow(d*uFogP.x*(.25+.75*m)*1.02,mix(1.95,1.4,uStorm))))*uFogP.w*(1.-.62*smoothstep(50.,220.,uCam.y-p.y)*smoothstep(-.02,-.42,dir.y)); // clear for the first two hundred metres, thick beyond the first thousand
   float s=pow(max(dot(dir,uSunDir),0.),5.);
   vec3 c=mix(uFogA,uFogB,smoothstep(30.,900.,d)); c=mix(c,skyGrad(normalize(vec3(dir.x,max(dir.y,.06),dir.z))),smoothstep(500.,3000.,d)*.85);
   c+=uSunCol*s*.09*(1.-uStorm);

@@ -39,17 +39,19 @@ Phones run at a steady 30 frames a second, and Settings has 60 and no limit as w
 | **Wind** | A folding war fan | Gusts that charge up until they flatten a forest, a tornado up to 300 metres across, an updraft to ride, a gale that turns round you |
 | **Storm** | A forked rod | Lightning, a charged superbolt with fifteen times the damage, clouds seeded until they rain, a storm of bolts all round, a calmed sky |
 | **Time** | An hourglass | A stretch of land up to 300 metres wide where nothing moves, rewind without a limit, the sun turned by hand, time up to 300 times faster |
-| **Space** | A crescent blade | A cut through anything, the ground included, a pocket that folds up a piece of the valley, a blink of up to 500 metres, a thousand cuts at once |
-| **Gravity** | A lodestar in brass rings | Lift and throw almost anything, a short and very hungry black hole, a field up to 300 metres wide with its own weight from none to a thousand times, a meteor |
-| **Water** | A gourd | A whip, a jet that breaks walls, water drawn from rivers, floods, snow and clouds, a mass of it that follows your aim, a wave that crosses the valley |
+| **Space** | A crescent blade | A cut through anything, the ground included; a pocket that folds up a piece of the valley, snow and all, and shows where it will stand; a bend that draws a far place towards you as far as you hold it, and a stretch that draws a road out without end; hold the cut for a thousand cuts at once |
+| **Gravity** | A lodestar in brass rings | Lift and throw almost anything, people and houses too; a short and very hungry black hole; a field with its own weight that makes all that is loose float, felled trees and cut hills included, and that you can carry about; a meteor |
+| **Water** | A gourd | A water dragon that you lead round you with the thumb before you let it strike, and that drinks rivers and ponds dry to grow; geysers; a maelstrom; arms of water that seize what comes near |
 
 **A cut is only a cut.** It goes through whatever its line crosses, a house, a boulder, a traveller, the side of a hill, and breaks nothing. Cut level, the upper part stays until something pushes it. Cut on a slant, it slides off. Straight down, the blade opens the ground.
+
+**A house stands as long as something holds it.** Every post, plank, pane and row of shingles is a part of its own. A blow takes out what it reaches. The rest looks for a way down to the ground through its neighbours: what finds one stands, what hangs too far out swings from its last nail, slides off the roof or drops, and takes with it whatever leaned on it.
 
 **Weight shows.** Without it, stones and leaves rise and the grass stands up. With more of it, grass lies flat and boughs sag, and past fifty times the normal weight trees give way.
 
 **Trees hold on.** They bend first, then break or come out with their roots, each kind in its own way: aspen, cypress and dead wood snap at the foot, others bring the root plate up with them, and an old oak takes real force. Hold the gravity grab to work one loose.
 
-They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. A wave can be frozen, walked round and taken back. Strike a tornado and it carries the lightning; strike a lifted globe of water and the bolt is bottled in it; strike sand and it turns to glass. An upright cut parts a lake, a level one takes the top off a tornado. A black hole bursts into whatever it was fed. In stopped time gusts, bolts and blows wait, then all land at once. Water on fire goes up as steam that carries you, and on ashes it brings the green back. A word beside the reticle says when two powers can meet. Every tool also works on the clouds.
+They combine. A tornado through fire becomes a firenado, over water a waterspout, inside a storm a supercell. Wind carries flames and turns the mill. Rain and floods put fires out. A trench cut from the river bank fills up. Water can be frozen, walked round and taken back. Strike a tornado and it carries the lightning; strike a lifted globe of water and the bolt is bottled in it; strike sand and it turns to glass. An upright cut parts a lake, a level one takes the top off a tornado. A black hole bursts into whatever it was fed. In stopped time gusts, bolts and blows wait, then all land at once. Water on fire goes up as steam that carries you, and on ashes it brings the green back. A word beside the reticle says when two powers can meet. Every tool also works on the clouds.
 
 ## The land
 

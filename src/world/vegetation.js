@@ -16,11 +16,11 @@ const BARK = { oak: ['#4a352e', '#8d6f66'], aspen: ['#a9a6a0', '#e8e2d2'], pine:
   titan: ['#3a1e18', '#a8644a'], cypress: ['#3c2f28', '#9a8068'], jungle: ['#3a2a20', '#94714e'], treefern: ['#2a1c14', '#6a4a30'], reeds: ['#4a3a20', '#7a5a30'], brom: ['#3a5a2a', '#5a7a3a'], acacia: ['#3a2a22', '#8a6a50'], wind: ['#4a3c34', '#a89480'], sage: ['#4a3c30', '#7c6850'], cactus: ['#2f5c34', '#86a854'] };
 const LODD = { oak: [34, 95], aspen: [30, 85], pine: [36, 105], snag: [30, 90], sapling: [18, 50], bush: [20, 55], elder: [90, 200], titan: [42, 120], cypress: [34, 95], jungle: [32, 85], treefern: [22, 60], reeds: [14, 36], brom: [11, 26], acacia: [36, 110], wind: [36, 105], cactus: [20, 60], sage: [15, 42] };
 /** How far small things stay in the picture, set against the phone's. On ultra nothing you could still make out at 200 m may be missing. */
-const KEEN = { low: 0.8, high: 1.35, ultra: 1.9 };
+const KEEN = { low: 0.9, phone: 1.35, medium: 1.35, high: 1.8, ultra: 2.2 };
 const FARCUT = { sapling: 110, bush: 130, sage: 100, cactus: 130, reeds: 95, brom: 60, treefern: 240 };
 const TALL = { bush: 1.3, sapling: 2.2, titan: 28, cypress: 20, jungle: 20, treefern: 4.4, reeds: 1.9, brom: 1, acacia: 8, wind: 9, cactus: 1.2, sage: 1 }, FLEX = { elder: 0.12, aspen: 1.25, snag: 0.35, titan: 0.4, cypress: 0.6, jungle: 0.7, wind: 0.8, cactus: 0.05, reeds: 1.6 };
 /** How far trees are drawn as trees; beyond that the far forest stands in for them. */
-const REACH = { low: 280, phone: 340, medium: 400, high: 440, ultra: 480 };
+const REACH = { low: 280, phone: 430, medium: 430, high: 440, ultra: 480 };
 const LINE = LAND / 25, BL = 50, BN = LAND / BL; // the planted land comes in squares of 25 m and is brought in by squares of 50
 const WOOD = { aspen: 1, snag: 2, elder: 2, pine: 3, sapling: 3, cactus: 4, titan: 5, cypress: 5, jungle: 5 };
 /** How burnt and how bare, in one number: a tree is told to the graphics chip in sixteen, and all of them are taken. */
@@ -171,7 +171,7 @@ export class Vegetation {
     const side = (x, y, z, r) => { let all = true; for (let i = 0; i < 24; i += 4) { const d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3]; if (d < -r) return 0; if (d < r) all = false; } return all ? 2 : 1; }, haste = this.haste, away = this.away, veil = this.R.veil, fallen = this.fallen, up = Math.max(0, cam.y - (this.T || this.terrain).height(cam.x, cam.z) - 25);
     const bent = this.R.bend?.on ? this.R.bend : null, show = (t, part) => {
       let dx = t.cx - cam.x, dz = t.cz - cam.z; if (bent) { _s.set(t.cx, t.cy, t.cz); bent.out(_s, _s); dx = _s.x - cam.x; dz = _s.z - cam.z; } const d = Math.sqrt(dx * dx + dz * dz); if (t.type === 'rock') { if (d > (60 + t.s * 260) * this.keen || d > this.reach || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr)) return; this.push(this.rockTypes[t.ty].lods[d < 14 + t.s * 16 ? 0 : 1], t); return; }
-      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr * 0.8)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] ? 1 : 2], t);
+      if (d > t.cut || part && !side(t.cx, t.cy, t.cz, t.cr) || veil.hides(t.cx, t.cy + t.cr, t.cz, t.cr * 0.8)) return; const D = Math.sqrt(d * d + up * up) * haste, L = t.lod; this.push(this.species[t.sp].lods[D < L[0] ? 0 : D < L[1] * 1.1 ? 1 : 2], t);
     };
     for (const b of this.order) { const k = side(b.x, b.y, b.z, b.r); if (k && !veil.hides(b.x, b.y + b.r, b.z, b.r)) for (const t of b.list) if (t.alive && !(t.felled && fallen.has(t))) show(t, k < 2); }
     for (const S of [fallen, away]) for (const t of S) if (t.alive) { this.fit(t); show(t, true); } this.send(this.views);

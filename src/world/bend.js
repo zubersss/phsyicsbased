@@ -63,5 +63,5 @@ uniform vec4 uFd0,uFd1,uFd2,uRig; uniform vec3 uFd3; uniform float uFdg[${G + 1}
 /** Where a place is seen while space is folded or drawn out between here and there. */
 vec3 bendAt(vec3 p){ if(uFd2.w<.5) return p; vec2 q=p.xz-uFd0.xy, d=uFd0.zw, sd=vec2(d.y,-d.x); float s=dot(q,d)-uFd1.x, l=dot(q,sd), f=1.-smoothstep(uFd1.w,uFd1.w*2.5,abs(l)); if(f>0.&&s>0.){ float u=min(s/uFd1.y,1.), t=(s-uFd1.y)/uFd2.x, rel=t<=0.?1.:1.-smoothstep(0.,1.,t), g=u*${G}.; int i=min(int(g),${G - 1}); float pr=mix(uFdg[i],uFdg[i+1],g-float(i)); p.xz+=d*((uFd1.z-1.)*uFd1.y*u*rel*f)+sd*((l<0.?-1.:1.)*uFd2.y*f*smoothstep(0.,.06,u)*(1.-smoothstep(.94,1.02,s/uFd1.y))*exp(-l*l/12.)); p.y-=pr*rel*f*uFd2.z; } return p+uFd3; }
 /** The wearer keeps his shape wherever he walks. */
-vec3 seenAt(vec3 p){ return uFd2.w<.5?p:uRig.w>.5?p+bendAt(uRig.xyz)-uRig.xyz:bendAt(p); }
+vec3 seenAt(vec3 p){ if(uFd2.w>.5){ if(uRig.w>.5) p+=bendAt(uRig.xyz)-uRig.xyz; else p=bendAt(p); } return p; }
 `;

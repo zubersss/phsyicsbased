@@ -225,7 +225,7 @@ export class Renderer {
     // One pixel in four is marched each frame, in turn; the pass after this one carries the others over from where they were.
     this.pCloud = this.pass('clouds', `${H}${ATMOS}
       uniform sampler2D tCloudMap,tD; uniform sampler3D tVol; uniform vec3 uCloud; uniform float uCloudT; uniform vec2 uOff,uCS; out vec4 o;
-      uniform float uAurora;
+      uniform float uAurora,uTower; uniform vec2 uCloudW;
       // curtains of light, marched upward from their hem: green below, violet where they thin out
       vec3 aurora(vec3 d,float j){ vec3 c=vec3(0); if(uAurora<.01||uStorm>.95||d.y<.06) return c; const mat2 M=mat2(.8,.6,-.6,.8);
         for(int i=0;i<16;i++){ float f=(float(i)+j)/16.; vec2 p=M*(d.xz/(d.y+.10)*(.9+f*.55)), w=vec2(vnoise(p*.9+uTime*.021),vnoise(p*.9+37.-uTime*.017))-.5; vec2 q=p+w*1.7;
@@ -233,33 +233,44 @@ export class Renderer {
           c+=a*mix(vec3(.06,.95,.50),vec3(.50,.16,.95),smoothstep(.15,.85,f)); }
         return c*smoothstep(.06,.26,d.y)*uAurora*(1.-uStorm)*.34; }
       float roll(vec2 x){ return smoothstep(.3,.72,textureLod(tVol,vec3(x*.0021+uCloudT*.0011,.31),0.).r*.7+textureLod(tVol,vec3(x*.0066-uCloudT*.0017,.77),0.).r*.3); }
-      float dens(vec3 p,float fine,out float ch){
-        vec4 m=textureLod(tCloudMap,p.xz/uCloud.x+.5,0.); ch=m.g; float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y); if(h<0.||h>1.) return 0.; if(ch>.08){ h-=ch*.34*roll(p.xz); if(h<0.) return 0.; } // a storm hangs in rolls and rags
+      // a thunderhead: towers of cauliflower that boil up out of the deck where the air is charged, and at the ceiling of
+      // the weather spread out into an anvil, smooth above, ragged and drawn downwind at its edge
+      float tower(vec3 p,float fine){
+        float H=p.y-uCloud.y-30., u=H/(uTower*860.); if(H<0.||u>1.) return 0.; vec2 dn=uCloudW; float anv=smoothstep(.68,.84,u);
+        vec3 q=p*.00115+vec3(uCloudT*.0002,-uCloudT*.0011,0.); vec3 w=vec3(textureLod(tVol,q,0.).r,textureLod(tVol,q+.37,0.).r,0.)-.5; vec2 at=p.xz+w.xy*mix(170.,60.,anv)-dn*anv*(90.+300.*(u-.68));
+        float c=textureLod(tCloudMap,at/uCloud.x+.5,0.).g; if(c<.07) return 0.; float th=mix(mix(.34,.80,smoothstep(.06,.66,u)),.13,anv), n=textureLod(tVol,p*.0034+vec3(0,-uCloudT*.0015,0),0.).r, b=textureLod(tVol,p*.0098+vec3(.2,-uCloudT*.003,.6),0.).r;
+        float g=textureLod(tVol,p*.0019+vec3(.5,-uCloudT*.0009,.1),0.).r, x=(c-th)*2.1-(1.-g)*mix(.95,.16,anv)-(1.-n)*mix(.80,.34,anv)-(1.-b)*.36+mix(.88,.42,anv); x-=smoothstep(.93,1.,u)*2.+smoothstep(.80,.70,u)*anv*.8; if(x<=-.04) return 0.; if(fine>.5) x-=(.62-textureLod(tVol,p*.031,0.).r)*.30*(1.-smoothstep(0.,.5,x));
+        return x<=0.?0.:smoothstep(0.,mix(.10,.5,anv),x)*mix(1.5,.75,anv); }
+      float deck(vec3 p,float fine,vec4 m){ float ch=m.g;
+        float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y); if(h<0.||h>1.) return 0.; if(ch>.08){ h-=ch*.34*roll(p.xz); if(h<0.) return 0.; } // a storm hangs in rolls and rags
         float cov=m.r; if(cov<.06) return 0.;
         float prof=smoothstep(0.,.10,h)*smoothstep(1.,.30+.35*ch,h/max(.24,min(1.,cov*1.3))), top=cov*1.42*prof; if(top<.02) return 0.;
         vec3 q=p*.0040+vec3(uCloudT*.0006,0,uCloudT*.0004); float n=textureLod(tVol,q,0.).r, b=textureLod(tVol,q*2.9+.4,0.).r, x=top-(1.-n*.62-b*.30)*(1.02-ch*.38); x-=smoothstep(.30,.0,h)*(1.-n)*.62*(1.-ch); // the underside is as uneven as the top
         if(x<=-.06) return 0.; if(fine>.5) x-=(.64-textureLod(tVol,q*8.7,0.).r)*.44*(1.-smoothstep(.0,.42,x)); // the finest curls only gnaw at the rim
         return x<=0.?0.:smoothstep(0.,.13,x)*(.45+x*1.5);
       }
+      float dens(vec3 p,float fine,out float ch){ vec4 m=textureLod(tCloudMap,p.xz/uCloud.x+.5,0.); ch=m.g; float s=p.y<uCloud.z?deck(p,fine,m):0.; if(uTower>.02) s=max(s,tower(p,fine)); return s; }
       void main(){
         vec2 uv=(floor(gl_FragCoord.xy)*2.+uOff+.5)/uCS, e=1.6/uCS; if(max(max(texture(tD,uv).r,max(texture(tD,uv+e).r,texture(tD,uv-e).r)),max(texture(tD,uv+vec2(e.x,-e.y)).r,texture(tD,uv+vec2(-e.x,e.y)).r))<1.){o=vec4(0,0,0,1);return;}
         vec3 d=normalize(worldAt(uv,1.)-uCam); if(d.y<.015){o=vec4(0,0,0,1);return;}
-        float jt=ign(gl_FragCoord.xy+5.588*mod(floor(uFrame*.25),32.)); vec3 au=aurora(d,jt); float t0=(uCloud.y-uCam.y)/d.y,t1=(uCloud.z-uCam.y)/d.y; if(t0>4600.||t1<0.){o=vec4(au,1);return;} t0=max(t0,0.); t1=min(t1,t0+900.);
-        float st=(t1-t0)/float(CSTEPS), ds=st, t=t0+st*jt; int gap=0; float T=1.; vec3 L=vec3(0); float mt=0.,mw=0.;
+        float jt=ign(gl_FragCoord.xy+5.588*mod(floor(uFrame*.25),32.)); vec3 au=aurora(d,jt); float t0=(uCloud.y-uCam.y)/d.y,t1=(uCloud.z-uCam.y)/d.y; if(t0>4600.||t1<0.){o=vec4(au,1);return;} float tb=t0; t0=max(t0,0.); t1=min(t1,t0+900.); float tk=t1, more=0.; if(uTower>.02){ t1=min((uCloud.z+uTower*760.-uCam.y)/d.y,t0+3800.); more=1.; }
+        float sa=(tk-t0)/float(CSTEPS), sb=max(sa,min(74.,(t1-tk)/float(CSTEPS))), st=sa, ds=st, t=t0+st*jt; int gap=0, most=CSTEPS+6+int(more)*CSTEPS*2; float T=1.; vec3 L=vec3(0); float mt=0.,mw=0.;
         float mu=dot(d,uKeyDir), fw=max(mu,0.), ph=.44+.75*pow(fw,5.)+1.35*pow(fw,26.);
-        for(int i=0;i<CSTEPS+6&&t<t1;i++){ vec3 p=uCam+d*t; float ch; float s=dens(p,1.,ch);
+        for(int i=0;i<most&&t<t1;i++){ if(t>tk&&st<sb){ if(ds==st) ds=sb; st=sb; } vec3 p=uCam+d*t; float ch; float s=dens(p,1.,ch);
           if(s>.002){ gap=0; if(ds==st&&st>9.){ ds=max(st*.3,6.); t+=ds-st; continue; } // long strides through clear air; where a cloud begins, one stride back and on in short steps
-            float a=exp(-s*ds*.052), c2, sh=dens(p+uKeyDir*7.,1.,c2)*11.+dens(p+uKeyDir*26.,0.,c2)*27.+dens(p+uKeyDir*84.,0.,c2)*78.;
+            float hi=smoothstep(60.,260.,p.y-uCloud.y), k=1.+hi*3.2, a=exp(-s*ds*mix(.052,.034,hi)), c2, sh=dens(p+uKeyDir*7.*k,1.,c2)*11.+dens(p+uKeyDir*26.*k,0.,c2)*27.+dens(p+uKeyDir*84.*k,0.,c2)*78.; sh*=1.+hi*.8; ch*=1.-hi;
             // light that has bounced inside the cloud: each bounce sees a thinner cloud and forgets where the sun was
             float li=exp(-sh*.050)*ph*1.15+exp(-sh*.015)*.46+exp(-sh*.0042)*.24; li*=1.-.35*exp(-s*3.)*(1.-fw);
             float h=(p.y-uCloud.y)/(uCloud.z-uCloud.y);
             vec3 am=mix(uAmbSky*.52+uSkyHor*.10,uSkyTop*.50+uSkyMid*.62,smoothstep(-.04,.55,h)); am*=.72+.42*exp(-sh*.022); am*=mix(1.,ch>.08?mix(.20,.92,pow(roll(p.xz),1.6)):.5,sat(ch*1.2));
-            vec3 c=mix(uKeyCol,vec3(dot(uKeyCol,vec3(.3,.6,.1))),.38)*li*.64*(1.-ch*.75)+am*1.05; c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
+            vec3 kc=uKeyCol*mix(1.,1./(1.-.72*uStorm),hi), c=mix(kc,vec3(dot(kc,vec3(.3,.6,.1))),.38)*li*.64*(1.-ch*.75)+am*mix(1.05,.62,hi); c+=uFlash*vec3(.55,.6,1.)*exp(-length(p.xz-(uCam.xz+uFlashDir.xz*260.))*.006)*2.4;
             c+=vec3(.25,.75,.5)*sat(ch-.55)*.05;
             L+=T*(1.-a)*c; mt+=t*T*(1.-a); mw+=T*(1.-a); T*=a; if(T<.02){T=0.;break;} }
           else if(ds<st&&++gap>2) ds=st;
           t+=ds; }
-        if(mw>0.){ float dist=mt/mw, f=1.-exp(-pow(dist*.00056,1.6)); L=mix(L,skyGrad(d)*(1.-T),f); }
+        if(mw>0.){ float dist=mt/mw, f=1.-exp(-pow(dist*mix(.00056,.00030,uTower),1.6)); L=mix(L,skyGrad(d)*(1.-T),f); }
+        // rain hangs under it in grey curtains, and a storm that is still far off is known by them
+        if(uTower>.02&&tb>260.){ float od=0., e=min(tb,3400.), dt=(e-220.)/7.; for(int i=0;i<7;i++){ vec3 p=uCam+d*(220.+dt*(float(i)+jt)); vec2 x=p.xz+(uCloud.y-p.y)*uCloudW*.22; float r=smoothstep(.42,.85,textureLod(tCloudMap,x/uCloud.x+.5,0.).g); if(r>0.) od+=r*(.25+1.5*smoothstep(.38,.72,textureLod(tVol,vec3(x*.0042,uCloudT*.004+p.y*.0002),0.).r))*dt; } float R=exp(-od*.0024*uTower); vec3 rc=mix(uAmbSky*.62,uSkyHor*.34,.45)+uFlash*vec3(.3,.34,.5)*.5; L=L*R+rc*(1.-R); T*=R; }
         o=vec4(L+au*T,T); if(bad(o)) o=vec4(0,0,0,1);
       }`, { ...U('tD'), uOff: { value: new THREE.Vector2() }, uCS: { value: new THREE.Vector2() } }, { CSTEPS: q.clouds });
     this.pCloudR = this.pass('cloud-gather', `${H}
@@ -396,7 +407,7 @@ export class Renderer {
         for(int j=0;j<=RAD;j++)for(int i=0;i<=RAD;i++){ vec2 a=A*float(i),b=Bv*float(j); float w=exp(-float(i*i+j*j)/float(RAD*RAD+1)); n+=w;
           vec3 c=texture(tI,uv0+a+b).rgb; mu[0]+=c*w; sq[0]+=c*c*w; c=texture(tI,uv0-a+b).rgb; mu[1]+=c*w; sq[1]+=c*c*w; c=texture(tI,uv0-a-b).rgb; mu[2]+=c*w; sq[2]+=c*c*w; c=texture(tI,uv0+a-b).rgb; mu[3]+=c*w; sq[3]+=c*c*w; }
         vec3 s=vec3(0); float w=0.; for(int k=0;k<4;k++){ vec3 e=mu[k]/n, v=abs(sq[k]/n-e*e); float q=1./(1.+pow(1500.*(v.r+v.g+v.b),4.)); s+=e*q; w+=q; }
-        o=vec4(mix(texture(tI,uv0).rgb,s/max(w,1e-9),uAmt),1); }`, { ...U('tI', 'tLn'), uAmt: { value: 1 } }, { RAD: R }) : null;
+        o=vec4(mix(texture(tI,uv0).rgb,s/max(w,1e-9),uAmt*mix(.85,.22,smoothstep(8.,70.,z))),1); }`, { ...U('tI', 'tLn'), uAmt: { value: 1 } }, { RAD: R }) : null;
     // Temporal super-resolution. The scene is drawn small and nudged by part of a pixel each frame; this gathers
     // those samples into a full-size picture that follows the world as the camera moves.
     // First, at the small size: where each pixel was a frame ago, and how many frames of memory it may believe (none if it was out of sight).
@@ -423,7 +434,7 @@ export class Renderer {
     this.pFinal = this.pass('final', `${H} uniform sampler2D tI; uniform float uAmt,uSharp; out vec4 o; vec4 T4(ivec2 k){return texelFetch(tI,clamp(ivec2(gl_FragCoord.xy)+k,ivec2(0),ivec2(uRes)-1),0);} vec3 T(ivec2 k){return T4(k).rgb;}
       void main(){
         vec4 m4=T4(ivec2(0)); vec3 m=m4.rgb,a=T(ivec2(0,-1)),b=T(ivec2(-1,0)),c=T(ivec2(1,0)),d=T(ivec2(0,1)); vec3 lo=min(m,min(min(a,b),min(c,d))),hi=max(m,max(max(a,b),max(c,d)));
-        vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.2,uSharp)*mix(.3,1.,smoothstep(.03,.2,m4.a)); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.);
+        vec3 am=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.)); vec3 w=-am*mix(.10,.23,uSharp)*mix(.3,1.,smoothstep(.03,.2,m4.a)); vec3 col=clamp((m+(a+b+c+d)*w)/(1.+4.*w),0.,1.); { int R=max(3,int(uRes.y/150.)); vec3 e=(T(ivec2(R,R))+T(ivec2(-R,R))+T(ivec2(R,-R))+T(ivec2(-R,-R)))*.25; float l=dot(m,vec3(.3,.6,.1)), g=dot(e,vec3(.3,.6,.1)); col=clamp(col*(1.+clamp((l-g)*.42,-.07,.07)*uSharp),0.,1.); } // a little relief: what is lighter than its surroundings, lighter still
         if(uAmt>.01){ vec2 px=gl_FragCoord.xy*900./uRes.y; vec2 s=texture(tStroke,px/680.).gb-.5; col*=1.+(s.x+s.y)*.035*uAmt; } o=vec4(col+(ign(gl_FragCoord.xy)-.5)*.004,1); }`, { ...U('tI'), uAmt: { value: 1 }, uSharp: { value: 0.9 } });
   }
   uses(uniforms) { (this.sets ||= new Set([this.u])).add(uniforms); }

@@ -41,7 +41,7 @@ export class Crumble {
   /** Panel b is struck, or nothing holds it any more. push: { p, v } where and how fast. Gives back whether it came apart. */
   crack(b, push = null, burnt = false) {
     const V = this.V, S = this.S, K = V.kit[b.kit], ph = S.phys; if (!K || !b.enabled || b.gone || S.clock.rate <= 0) return false; const H = b.house, stands = b.fixed && b.at && b.hm && H && this.room > K.length, near = b.p.distanceTo(S.focus) < (S.mobile ? 110 : 190), base = new THREE.Matrix4().compose(b.p, b.q, b.scale), w0 = b.rb.angvel(), W = V3(w0.x, w0.y, w0.z), made = [], kin = [];
-    const F = push ? push.v.length() : 0, R = push ? clamp(0.45 + F * 0.075, 0.5, 2.6) : 0; if (b.fixed) { b.mute = true; b.release(); b.mute = false; }
+    const F = push ? push.v.length() : 0, R = push ? clamp(0.3 + F * 0.045, 0.4, 2.2) : 0; if (b.fixed) { b.mute = true; b.release(); b.mute = false; }
     for (const part of K) {
       const [n, x, y, z] = part, P = V.parts[n]; if (burnt && (P.dusty ? rand() < 0.8 : rand() < 0.2)) continue; if (!near && !stands && rand() < 0.5) continue; const p = V3(x, y, z).applyMatrix4(base); let d = 1e9;
       if (push) { const G = V.B['bit:' + n]?.geom; if (G) { if (!G.boundingBox) G.computeBoundingBox(); _m.compose(V3(x, y, z), _q.setFromEuler(_e.set(part[4] || 0, part[5] || 0, part[6] || 0)), ONE).premultiply(base).invert(); _a.copy(push.p).applyMatrix4(_m); d = G.boundingBox.distanceToPoint(_a); } else d = p.distanceTo(push.p); }
