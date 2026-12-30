@@ -60,7 +60,7 @@ export class Particles {
         else if(ty==11&&hu>1.5){ c=vec4(S(200.,130.,30.)*(uKeyCol*.22+uAmbSky*.5),.95*inn*out1); } // a bee
         else if(ty==11){ c=vec4(vec3(.75,1.,.30)*7.*pow(.5+.5*sin(uTime*2.2+m.w*70.),3.)*inn*out1*max(uNight,.25),0.); }
         else if(ty==12){ c=vec4(mix(S(110.,100.,100.),S(214.,140.,90.),hu),out1); }
-        else if(ty==13){ s*=(.75+.5*sat(n*3.)-n*.45)*inn; a.y+=s*1.2; c=vec4(1.,1.,1.,1.-n); }
+        else if(ty==13){ s*=(.75+.5*sat(n*3.)-n*.45)*inn*smoothstep(1.2,4.5,distance(a.xyz,uCam)); a.y+=s*1.2; c=vec4(1.,1.,1.,1.-n); }
         else if(ty==14){ c=vec4(uKeyCol*vec3(1.,.92,.7)*.75*inn*out1,0.); }
         if(ty==12){ s*=.75+.5*fract(m.w*17.); float an=n*m.x*(4.+m.w*7.)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); X=normalize(cross(ax,vec3(.31,.2,.9))); Y=cross(ax,X); vec3 X0=X*cos(an)+Y*sin(an), Z0=ax; Y=normalize(Y*cos(an)-X*sin(an)+Z0*.35); X=X0; c.rgb*=.55+.75*sat(dot(normalize(cross(X,Y)),uKeyDir)*sign(dot(cross(X,Y),uCam-a.xyz))*.5+.5); }
         bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; vec3 am=uAmbSky*.9; float ky=.42*sh; if(ty==4){ am=mix(am,vec3(dot(am,vec3(.3,.5,.2))),.7); ky=.16+.28*sh; } c.rgb*=am+uKeyCol*ky+uFlash*.6; if(ty==2&&hu>2.) c.rgb=mix(vec3(dot(c.rgb,vec3(.3,.45,.25))),c.rgb,.25)*vec3(.98,1.06,1.12)*1.15; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }

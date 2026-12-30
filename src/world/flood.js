@@ -8,7 +8,7 @@ import { PT } from '../render/particles.js';
 import { HALF } from './terrain.js';
 import { ST } from './stage.js';
 
-const FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
+const NB = [1, -1, 1024, -1024], FN = 1024, K = 32, TN = FN / K, DX = 2 * HALF / FN, G = 9.81, PAD = K + 3, VMAX = 15, _a = V3(), _w = V3(), _p = V3();
 export class Flood {
   constructor(sim) {
     this.sim = sim; const R = sim.R, n = FN * FN; this.cap = sim.mobile ? 40 : 80; for (const k of ['b', 'w', 'qx', 'qz', 'k']) this[k] = new Float32Array(n); this.fz = new Uint8Array(n); this.kept = new Map(); this.on = new Map(); this.free = Array.from({ length: this.cap }, (_, i) => this.cap - 1 - i); this.dirty = new Set(); this.hist = []; this.hT = 0; this.slow = 0; this.hmax = 0; this.vmax = 0; this.volume = 0; this.odd = 0;
@@ -93,7 +93,7 @@ export class Flood {
       for (let z = 0; z < K; z++) if (!(t.run >>> z & 1)) { const i = t.i0 + z * FN; qx.fill(0, i, i + K); qz.fill(0, i, i + K); } else for (let x = 0, i = t.i0 + z * FN; x < K; x++, i++) {
         const wi = w[i], bi = b[i], ei = bi + wi; for (let d = 0; d < 2; d++) {
           const q = d ? qz : qx, j = d ? i + FN : i + 1; if ((d ? z === K - 1 && !s : x === K - 1 && !e) || m && (fz[i] || fz[j]) || B && B[d * K * K + z * K + x] === 1) { q[i] = 0; continue; } const wj = w[j]; if (wi + wj < 0.002) { q[i] = 0; continue; } const bj = b[j], ej = bj + wj, hf = (ei > ej ? ei : ej) - (bi > bj ? bi : bj); if (hf < 0.004) { q[i] = 0; continue; }
-          const c = hf < 5 ? hf : 5; let v = q[i]; v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; if (ei - ej < 0.012 && ej - ei < 0.012) v *= lull; if (B) { const e = B[d * K * K + z * K + x]; if (e === 2 && v > 0 || e === 3 && v < 0) v = 0; } q[i] = v > l ? l : v < -l ? -l : v;
+          const c = hf < 5 ? hf : 5, n = d ? FN : 1; let v = q[i]; if (hf > 0.1) v = 0.8 * v + 0.1 * (q[i - n] + q[i + n]); /* a little of the neighbours' run: without it deep water breaks into teeth one cell wide */ v = (v + g * c * (ei - ej) + (d ? az : ax) * c + (d ? wz : wx)) / (1 + fr * (v < 0 ? -v : v) / (c * c * Math.sqrt(c))); const l = hf * VMAX; if (ei - ej < 0.012 && ej - ei < 0.012) v *= lull; if (B) { const e = B[d * K * K + z * K + x]; if (e === 2 && v > 0 || e === 3 && v < 0) v = 0; } q[i] = v > l ? l : v < -l ? -l : v;
         }
       }
     }
@@ -149,7 +149,7 @@ export class Flood {
     const { b, w, qx, qz } = this, D = this.tex.image.data, A = this.iT.array; const S = this.sim; let n = 0, put = 0; const many = this.on.size > (S.mobile ? 3 : 14), odd = this.odd = (this.odd + 1) & 3, F0 = S.focus; for (const t of this.on.values()) {
       if (t.vol < 0.05 && !t.fresh) continue; A[n * 3] = ST.x0 + (t.x * K + 0.5) * DX; A[n * 3 + 1] = ST.z0 + (t.z * K + 0.5) * DX; A[n * 3 + 2] = t.slot; n++; if (t.seen && (many && (this.on.size > 9 && (t.cx - F0.x) ** 2 + (t.cz - F0.z) ** 2 > 3000 ? (t.t + (t.z << 1) & 3) !== odd : (t.t + t.z & 1) !== (odd & 1)) || S.clock.rate > 0 && this.calm(t))) continue; t.seen = 1; put++;
       let o = t.slot * PAD * PAD * 4; for (let z = -1; z <= K + 1; z++) for (let x = -1; x <= K + 1; x++, o += 4) {
-        const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { D[o] = b[i] + a - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
+        const i = t.i0 + z * FN + x, a = w[i], q = z >= 0 && x >= 0 && z < K && x < K ? t : this.on.get(this.tile(i)), nat = q?.nat && q.nat[(i >> 10 & 31) * K + (i & 31)]; if (a > 0.006) { let y = b[i] + a; if (a > 0.1 && !nat) { let s = 0, c = 0; for (let k = 0; k < 4; k++) { const j = i + NB[k]; if (w[j] > 0.05) { s += b[j] + w[j]; c++; } } if (c) { s = s / c - y; y += s * 0.5; } } D[o] = y - (nat ? 0.05 : 0); D[o + 1] = nat ? -1 : a; const h = a > 0.1 ? a : 0.1; D[o + 2] = (qx[i] + qx[i - 1]) * 0.5 / h; D[o + 3] = (qz[i] + qz[i - FN]) * 0.5 / h; continue; }
         // a dry cell beside water carries the surface on into the bank, so the shore is where the ground says it is
         let s = 0, c = 0; for (const j of [i - 1, i + 1, i - FN, i + FN, i - FN - 1, i - FN + 1, i + FN - 1, i + FN + 1]) if (w[j] > 0.006) { s += b[j] + w[j]; c++; } const y = this.on.has(this.tile(i)) ? b[i] : this.sim.terrain.height(ST.x0 + ((i & (FN - 1)) + 0.5) * DX, ST.z0 + ((i >> 10) + 0.5) * DX); D[o] = c ? Math.min(s / c, y - 0.03) : y - 0.5; D[o + 1] = 0; D[o + 2] = D[o + 3] = 0;
       }
