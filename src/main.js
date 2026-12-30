@@ -36,6 +36,7 @@ import { Ebb } from './world/ebb.js';
 import { Bend } from './world/bend.js';
 import { Powers } from './player/powers.js';
 import { Magic } from './render/magic.js';
+import { Prints } from './render/prints.js';
 import { Whirl } from './render/whirl.js';
 import { Fronts } from './world/front.js';
 import { Fired } from './life/fired.js';
@@ -78,7 +79,7 @@ class Game {
     await step(0.64, 'Filling the river', () => { this.water = new Water(R, this.terrain); this.fx = new Particles(R, atlas); this.rainFx = new Rain(R); });
     await step(0.68, 'Switching on gravity', async () => { this.phys = await new Physics().init(this.terrain, this.clock, this.fields); this.props = new Props(R, this.phys); this.destroy = new Destruction(this); this.blade = new Blade(this); this.globes = new Globes(this); this.earth = new Earth(this); this.flood = new Flood(this); this.rills = new Rills(this); for (const p of [this.earth, this.phys, this.flood, this.ground, this.grass]) this.stage.add(p); this.phys.moved(); });
     await step(0.74, 'Building Hollowford', () => { this.village = new Village(this); this.litter = new Litter(R, this.terrain, this); this.heft = new Heft(this); });
-    await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.whirl = new Whirl(this); this.fronts = new Fronts(this); this.player = new Player(this); this.powers = new Powers(this); this.weave = new Weave(this); });
+    await step(0.80, 'Stitching a robe', async () => { shared.magus = await magus; this.magic = new Magic(this); this.whirl = new Whirl(this); this.prints = new Prints(this); this.fronts = new Fronts(this); this.player = new Player(this); this.powers = new Powers(this); this.weave = new Weave(this); });
     await step(0.86, 'Waking the animals', async () => { this.fired = await fired; this.fauna = new Fauna(this); this.fired = null; });
     await step(0.91, 'Waking the villagers', async () => { shared.folk = await folk; this.folk = new Folk(this); this.ships = new Ships(this); this.ages = new Ages(this); this.small = new Small(this, this.quality === 'low' || this.quality === 'phone' ? 32 : 48); });
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
@@ -149,7 +150,7 @@ class Game {
     at?.cpu('Plants and ground'); this.ground.tick(quick, this); this.veg.tick(rew ? 0 : quick, this); at?.cpu('Houses and wreckage'); this.village.tick(dt, this); this.destroy.tick(dt); this.blade.tick(dt); this.earth.tick(dt); at?.cpu('Water'); this.globes.tick(rew ? dt : dt * Math.min(fast, 4)); this.flood.tick(dt); this.rills.tick(dt * clamp(clock.rate, 0, 3)); this.heft.tick(dt * clamp(clock.rate, 0, 3), dt);
     at?.cpu('Magus and powers'); this.player.update(dt); at?.cpu('Animals and people'); this.life(dt, fast); at?.cpu('Particles'); this.ambience(dt); this.pushers();
     this.fx.tick(clamp(dt * clock.rate, -0.1, 0.1)); const cold = this.terrain.biome(this.focus.x, this.focus.z)[3]; this.rainFx.tick(dt, clamp(clock.rate, -7, 7), this.sky, cold, Math.min(1, 0.3 + this.R.q.grass * 0.7)); at?.cpu('Water'); this.water.tick(this.focus, this.sky.rain, clock.rate); this.water.mist(dt, this);
-    at?.cpu('Particles'); this.lamps(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); (this.hearths ||= new Hearths(this)).tick(); this.magic.update(dt); this.whirl.tick(dt, clamp(clock.rate, -7, 7)); this.fronts.tick(dt); this.ages.tick(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
+    at?.cpu('Particles'); this.lamps(); this.prints.tick(); this.aloft.update(this.R.cam.position, this.aloft.t = (this.aloft.t || 40) + dt * clamp(clock.rate, -4, 6), dt); (this.hearths ||= new Hearths(this)).tick(); this.magic.update(dt); this.whirl.tick(dt, clamp(clock.rate, -7, 7)); this.fronts.tick(dt); this.ages.tick(dt); this.sky.look(this.terrain.biome(this.R.cam.position.x, this.R.cam.position.z), dt, this.R); at?.cpu('Sound and interface'); this.audio?.tick(dt); this.ui.tick(dt); at?.cpu(null);
   }
   /** Bring the land along: the stage, the forest and the fine surface of the water follow the wearer. */
   /** Where the living part of the land should lie: round the wearer, and from high up further out, where they are looking. */

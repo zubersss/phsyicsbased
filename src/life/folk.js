@@ -34,6 +34,7 @@ class Nav {
   pull(a, p) { const out = []; let i = 0, cur = a; while (i < p.length) { let j = Math.min(p.length - 1, i + 7); while (j > i && !this.clear(cur, p[j])) j--; out.push(p[j]); cur = p[j]; i = j + 1; } return out; }
 }
 
+const _st = V3();
 export class Person extends Actor {
   constructor(F, d, i) {
     const S = F.sim, sites = S.village.sites, h = typeof d.home === 'number' ? sites.homes[d.home] : d.home === 'ranger' ? { id: 'ranger', door: sites.lookout.home, inside: sites.lookout.home, pieces: [] } : sites['home-' + d.home]; super(S, h.door, { size: d.kid ? 1.15 : 1.7, sturdy: d.kid ? 14 : 17, mass: d.kid ? 30 : 68, turn: 7 }); const [sex, hair, hat, ...c] = d.look; Object.assign(this, { F, d, i, house: h, kid: !!d.kid, name: d.name, job: d.job, scale: d.kid ? 0.68 : (d.big || 1) * (sex === 'f' ? 0.965 : 1.01), walk: (d.kid ? 1.7 : 1.45) * (d.slow || 1), eye: d.kid ? 0.7 : 1.05, pose: 'idle', tool: 0, sp: [sex === 'f' ? 2 : 1, HAIR[hair], HAT[hat]], cols: c.map(x => linArr(x)), arr: new Float32Array(13 * 4), cur: new Float32Array(13 * 4), mood: 0, talking: 0, bubT: 0, wit: 0, step: 0, tt: rand(), k: 0 }); this.floor = (x, z) => S.village.floor(x, z); this.ghost = false; this.off = V3(rand() - 0.5, 0, rand() - 0.5);
@@ -139,7 +140,7 @@ export class Folk {
       if (a.smoke > 0) { a.smoke -= dt; if (rand() < dt * 8) S.fx.emit(PT.SMOKE, V3(a.p.x, a.p.y + 1.7 * a.scale, a.p.z), V3(0, 0.7, 0), 1.6, 0.25); } const [task, arg] = this.plan(a); if (a.inside) { a.halt(); a.p.copy(a.house.door); a.p.y = a.floor(a.p.x, a.p.z); if (task !== 'home' && !a.wetRun && !(a.back > S.time) || a.house.down > 4 || S.fields.dangerAt(a.p) > 0.8 && a.house.pieces?.length && a.house.down > 2) { a.inside = false; a.task = null; } if (a.wetRun && sky.rainAt(a.p.x, a.p.z) < 0.2 && rand() < dt * 0.3) { a.wetRun = false; } a.record(dt); continue; }
       const d = a.dist(P); a.D = d; if (d > 460 && a.house.spots) continue; const far = a.p.distanceTo(S.R.cam.position) > 120 ? 4 : 1; a.acc = (a.acc || 0) + dt; if ((this.q + a.i) % far) continue; const h = Math.min(0.12, a.acc); a.acc = 0; if (d < nd && !a.busy && Math.abs(a.p.y - P.y) < 3) { nd = d; near = a; }
       if (a.ts < 0.1) a.iced = true; else if (a.iced) { a.iced = false; a.say(a.own('THAW'), 4); } a.lookY = undefined; a.shiver = S.terrain.biome(a.p.x, a.p.z)[3] > 0.7 && a.d.id !== 'astro'; if (a.mount) { const M = a.mount; if (a.busy || task !== M.task && !M.leave?.() || M.shy && a.panic > 0) M.down(a); else { a.stop = (a.stop || 0) - h; a.lt += h; a.pose = M.pose; a.sitY = 1; a.tool = M.pose === 'angle' ? 4 : 0; a.task = M.task; a.speed = 0; a.record(h); continue; } } if (!a.busy) this.act(a, h, task, arg, d); else a.halt(); a.body(h); if (!a.busy) a.room(this.list); a.record(h);
-      if ((a.speed || 0) > 0.6 && d < 14 && !a.tumbling) { const s = Math.sin(a.phase); if (s * (a.ps || 0) < 0) S.audio?.at('step', a.p, 0.05, 'soft'); a.ps = s; }
+      if ((a.speed || 0) > 0.6 && d < 14 && !a.tumbling) { const s = Math.sin(a.phase); if (s * (a.ps || 0) < 0) { S.audio?.at('step', a.p, 0.05, 'soft'); const e = s > 0 ? 0.08 : -0.08; S.prints.put(_st.set(a.p.x + Math.cos(a.yaw) * e, a.p.y, a.p.z - Math.sin(a.yaw) * e), a.yaw, 0.145 * (a.scale || 1)); } a.ps = s; }
     }
     this.near = near; this.flyKite(dt, rew); if (show) this.draw(clamp(dt * S.clock.rate, -0.1, 0.1));
   }
