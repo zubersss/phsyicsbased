@@ -115,9 +115,9 @@ export class Woods {
 
   // --- hanging on
   /** Hold b to `to` (or to the ground) by a hinge at `at`, so that it swings over along d and tears free once it has gone `far` radians. */
-  hinge(b, to, at, d, w, far, done) {
+  hinge(b, to, at, d, w, far, done, last = 14) {
     const W = this.s.phys.world; let own = null, rb = to && !to.gone && to.rb; if (!rb) rb = own = W.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(at.x, at.y, at.z).setRotation(b.q)); const p2 = V3().subVectors(at, b.p).applyQuaternion(_q.copy(b.q).invert()), p1 = own ? V3() : V3().subVectors(at, to.p).applyQuaternion(_q.copy(to.q).invert()), ax = V3().crossVectors(UP, d).normalize(), la = ax.clone().applyQuaternion(_q.copy(b.q).invert()).normalize();
-    const j = W.createImpulseJoint(RAPIER.JointData.revolute(p1, p2, la), rb, b.rb, false); j.setContactsEnabled(false); const v = V3().crossVectors(ax, V3().subVectors(b.p, at)).multiplyScalar(w); b.setVel(v); b.rb.setAngvel({ x: ax.x * w, y: ax.y * w, z: ax.z * w }, true); const H = { j, own, b, to, q: b.q.clone(), far, t: 0, done, creak: 0 }; this.hinges.push(H); b.unhinge = () => { const i = this.hinges.indexOf(H); if (i >= 0) { this.hinges.splice(i, 1); this.free(H, false); } };
+    const j = W.createImpulseJoint(RAPIER.JointData.revolute(p1, p2, la), rb, b.rb, false); j.setContactsEnabled(false); const v = V3().crossVectors(ax, V3().subVectors(b.p, at)).multiplyScalar(w); b.setVel(v); b.rb.setAngvel({ x: ax.x * w, y: ax.y * w, z: ax.z * w }, true); const H = { j, own, b, to, q: b.q.clone(), far, t: 0, last, done, creak: 0 }; this.hinges.push(H); b.unhinge = () => { const i = this.hinges.indexOf(H); if (i >= 0) { this.hinges.splice(i, 1); this.free(H, false); } };
   }
   free(H, wake = true) { const W = this.s.phys.world; H.b.unhinge = null; if (!H.b.gone && !(H.to && H.to.gone) && H.j.isValid()) W.removeImpulseJoint(H.j, wake); if (H.own) W.removeRigidBody(H.own); H.done?.(); }
 
@@ -140,7 +140,7 @@ export class Woods {
 
   tick(dt) {
     const S = this.s; this.left = S.mobile ? 3 : 6;
-    for (let i = this.hinges.length - 1; i >= 0; i--) { const H = this.hinges[i], b = H.b; H.t += dt; const a = 2 * Math.acos(Math.min(1, Math.abs(H.q.dot(b.q)))); if ((H.creak -= dt) < 0 && !b.gone && a > 0.05 && a < H.far) { H.creak = 0.28 + rand() * 0.3; S.audio?.at('creak', b.p, 0.7, clamp((b.L || 6) / 16, 0.2, 1)); } if (b.gone || !b.enabled || b.held || H.to && (H.to.gone || !H.to.enabled || !H.to.fixed) || a > H.far || H.t > 14 || S.clock.rate < 0 || b.v.length() > 24) { this.hinges.splice(i, 1); this.free(H); if (!b.gone && a > H.far && S.clock.rate > 0) S.audio?.at('twig', b.p, 0.9); } }
+    for (let i = this.hinges.length - 1; i >= 0; i--) { const H = this.hinges[i], b = H.b; H.t += dt; const a = 2 * Math.acos(Math.min(1, Math.abs(H.q.dot(b.q)))); if ((H.creak -= dt) < 0 && !b.gone && a > 0.05 && a < H.far) { H.creak = 0.28 + rand() * 0.3; S.audio?.at('creak', b.p, 0.7, clamp((b.L || 6) / 16, 0.2, 1)); } if (b.gone || !b.enabled || b.held || H.to && (H.to.gone || !H.to.enabled || !H.to.fixed) || a > H.far || H.t > H.last || S.clock.rate < 0 || b.v.length() > 24) { this.hinges.splice(i, 1); this.free(H); if (!b.gone && a > H.far && S.clock.rate > 0) S.audio?.at('twig', b.p, 0.9); } }
   }
   /** Roots are drawn wherever the foot of an uprooted tree is, whole or in pieces. */
   draw(cam) {

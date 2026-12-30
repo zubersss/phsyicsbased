@@ -7,7 +7,8 @@ import { Shape, M } from './props.js';
 import { VILLAGE as VC, LAKE, OVERLOOK, OBSERVATORY, ELDER } from './terrain.js';
 import { BOARDWALK, segDist } from './places.js';
 import { Wilds } from './wilds.js';
-import { kits, build, restore } from './house.js';
+import { kits, build, restore, strain } from './house.js';
+import { Crumble } from './crumble.js';
 
 const C = RAPIER.ColliderDesc, beam = '#5a3c2a', ink = '#3a3436';
 const HOUSES = [ // offset, width in panels, wall style, roof colour, chimney
@@ -29,7 +30,7 @@ export class Village {
   set(name, make, p, ry, cols, o = {}) { this.batch(name, 1, make, 4); return this.piece(name, p, new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), ry), cols, { kind: 'fixture', strength: 1e9, flammable: false, tint: 0.3, ...o }); }
 
   kits() {
-    kits(this);
+    this.crumble = new Crumble(this); kits(this);
     this.batch('lamp', 48, s => { s.at(0, 1.4, 0).cyl(0.07, 0.05, 2.8, 8, ink, 3); s.at(0, 0.12, 0).cyl(0.16, 0.1, 0.26, 8, ink, 3); s.at(0.28, 2.72, 0).box(0.66, 0.05, 0.05, ink, 3); s.at(0.5, 2.48, 0).cyl(0.09, 0.12, 0.28, 8, '#ffb54a', M.GLOW); s.at(0.5, 2.66, 0).lathe([[0.17, -0.03], [0.1, 0.07], [0, 0.1]], 8, ink, 3); });
     this.batch('picket', 74, s => { for (const y of [0.24, 0.62]) s.at(0, y, -0.03).box(2.0, 0.07, 0.035, '#d8d8d8', M.DYED, 0.008); for (let i = 0; i < 10; i++) { const x = -0.9 + i * 0.2, h = 0.8 + (i % 3 === 1 ? 0.05 : 0); s.at(x, 0, 0).slab([[-0.055, 0.03], [0.055, 0.03], [0.055, h - 0.07], [0, h], [-0.055, h - 0.07]], 0.03, i % 2 ? '#f4f4f4' : '#dedede', M.DYED); } });
     for (const k of [0, 1]) this.batch('bed' + k, 10, s => { const R = rng(31 + k); for (const z of [-0.45, 0.45]) s.at(0, 0.17, z).box(2.3, 0.36, 0.06, '#8a6244', 1, 0.012); for (const x of [-1.12, 1.12]) s.at(x, 0.17, 0).box(0.06, 0.36, 0.88, '#7a5438', 1, 0.012); s.at(0, 0.18, 0).box(2.2, 0.28, 0.86, '#4a3224', 0, 0.02); if (!k) for (let i = 0; i < 8; i++) { const x = -0.93 + (i % 4) * 0.62, z = i < 4 ? -0.2 : 0.2; s.at(x, 0.42, z).ball(0.11, '#a8c060', M.LEAF, { sides: 8, n: 4 }); for (let j = 0; j < 7; j++) s.at(x, 0.36, z, 0, j * 0.9 + i, 0).at(x + Math.sin(j * 0.9 + i) * 0.1, 0.4, z + Math.cos(j * 0.9 + i) * 0.1, -0.6, j * 0.9 + i, 0).slab([[-0.09, -0.08], [0.09, -0.08], [0.12, 0.08], [0, 0.17], [-0.12, 0.08]], 0.008, j % 2 ? '#7ca048' : '#94b45a', M.LEAF); }
@@ -119,7 +120,9 @@ export class Village {
   }
   /** Standing height including bridge, dock and boardwalk decks. */
   floor(x, z) { const g = this.wilds ? this.wilds.floor(x, z, this.y(x, z)) : this.y(x, z), d = this.deck, k = this.dockDeck; if (x < -240 && x > -312 && z < 148 && z > -46 && segDist(x, z, BOARDWALK) < 1.4) { let m = null, bd = 6; for (const w of this.walk) { const q = (w.x - x) ** 2 + (w.z - z) ** 2; if (q < bd) { bd = q; m = w; } } if (m && (m.b.fixed || m.b.split)) return Math.max(g, m.y); } if (d && (d.b.fixed || d.b.split) && Math.abs(x - d.x) < 1.7 && z < d.z0 + 0.2 && z > d.z1 - 0.2) return Math.max(g, d.at(z)); const on = k && (k.b.fixed || k.b.split); if (on && Math.abs(x - k.x) < 1.35 && z < k.z0 && z > k.z1) return Math.max(g, k.y); if (on && Math.abs(x - k.x) < 2.5 && z < k.z1 + 2.2 && z > k.z1) return Math.max(g, k.y); return g; }
+  strain(H) { strain(this, H); }
   tick(dt, sim) {
+    this.crumble.tick(dt);
     const night = sim.sky.night > 0.25 || sim.sky.storm > 0.6, w = V3(), P = this.mill; // sails
     sim.fields.windAt(P.p, w); const drive = Math.abs(w.dot(P.dir)) * 0.6 + Math.hypot(w.x, w.z) * 0.4, ts = sim.fields.timeAt(P.p); P.w = damp(P.w, Math.min(9, drive * 0.17), 0.7, dt); P.a += P.w * dt * ts * sim.clock.rate; this._m ||= new THREE.Matrix4(); P.m.compose(P.p, new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), P.ry).multiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), P.a)), V3(1, 1, 1)); if (!P.cut) P.show(); if (P.w > 6.5) sim.note('mill');
     for (const l of this.sites.lamps) { const on = l.lit && night && l.fixed; l.ts = on ? 1 : 0.2; if (l.wasOn !== on) { l.wasOn = on; l.draw(); } if (on) sim.R.light(l.head, 11, 5.2, 3.1, 1.1); }

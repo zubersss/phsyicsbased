@@ -24,7 +24,8 @@ const REACH = { low: 280, phone: 340, medium: 400, high: 440, ultra: 480 };
 const LINE = LAND / 25, BL = 50, BN = LAND / BL; // the planted land comes in squares of 25 m and is brought in by squares of 50
 const WOOD = { aspen: 1, snag: 2, elder: 2, pine: 3, sapling: 3, cactus: 4, titan: 5, cypress: 5, jungle: 5 };
 /** How burnt and how bare, in one number: a tree is told to the graphics chip in sixteen, and all of them are taken. */
-export const foliage = (burn, bare) => (burn || 0) + (bare > 0 ? 2 * Math.min(16, Math.round(bare * 16)) : 0);
+/** How burnt, how bare, and how much snow it brought along from where it grew (nothing said: as much as lies here). */
+export const foliage = (burn, bare, cold) => (burn || 0) + (bare > 0 ? 2 * Math.min(16, Math.round(bare * 16)) : 0) + (cold === undefined ? 0 : 64 * (1 + Math.round(cold * 7)));
 /** How firmly leaves sit. Needles and fronds hold on, aspen lets go at a breath. */
 const CLING = { aspen: 0.7, oak: 1, pine: 3.4, wind: 3, cypress: 2.4, titan: 2, jungle: 1.5, treefern: 1.8, acacia: 1.3 };
 const _s = new THREE.Vector3();
@@ -32,7 +33,7 @@ const _s = new THREE.Vector3();
 export const SOFT = new Set(['bush', 'sapling', 'sage', 'cactus', 'reeds', 'brom']);
 
 const VERT = /* glsl */`
-  mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); vec3 base=vec3(iA.w,iB.w,iC.w); vec3 lp=position; vec4 T=iT; vHue=T.x; vBurn=mod(T.y,2.); float bare=floor(T.y*.5+.001)/16.; vD=aD; vUv2=uv; vL=position;
+  mat3 rs=mat3(iA.xyz,iB.xyz,iC.xyz); vec3 base=vec3(iA.w,iB.w,iC.w); vec3 lp=position; vec4 T=iT; { float kc=floor(T.y/64.); T.y-=kc*64.; vHue=T.x+2.*kc; } vBurn=mod(T.y,2.); float bare=floor(T.y*.5+.001)/16.; vD=aD; vUv2=uv; vL=position;
   wpos=lp*rs+base; float scl=length(iB.xyz); wnor=normalize(normal*rs);
   vec3 upv=normalize(vec3(iA.y,iB.y,iC.y)); float stand=smoothstep(.6,.95,upv.y);
   vec3 w=windAt(base+vec3(0,uTall*.55*scl,0)); float tl=timeAt(base+vec3(0,2,0)); vec4 ac=accelAt(base+vec3(0,uTall*.5*scl,0));
@@ -80,7 +81,7 @@ export class Vegetation {
           N=bump(N,vW,dFdx(bu),dFdy(bu),m.n*1.35);
           vec4 bio=bioAt(vW.xz);
           float moss=smoothstep(.45,.85,vnoise(vW.xz*.8+vL.y*.5)*.6+(m.h-.5)*.35+N.z*-.25+.42*exp(-max(vL.y,0.)*(uKind>4.5?.24:.35))+(uKind>4.5?.16*max(N.y,0.):0.))*(bio.x+bio.z)*(1.-step(.5,uKind)*step(uKind,4.5)); albedo=mix(albedo,mix(S(66.,78.,24.),S(142.,150.,40.),s2.a),moss*.9);
-          float sn=max(bio.w,stateAt(vW.xz).w)*smoothstep(.35,.75,N.y+s.r*.3-.1); albedo=mix(albedo,S(232.,240.,250.),sn);
+          float kc=floor(vHue*.5+.01), sn=max(kc>.5?(kc-1.)/7.:bio.w,stateAt(vW.xz).w)*smoothstep(.35,.75,N.y+s.r*.3-.1); albedo=mix(albedo,S(232.,240.,250.),sn);
           albedo=mix(albedo,S(20.,17.,18.)*(.5+t),smoothstep(0.,.6,vBurn)*.95); float em=smoothstep(.15,.5,vBurn)*smoothstep(.98,.6,vBurn)*smoothstep(.5,.75,vnoise3(vW*2.5+uTime*.5)); albedo=mix(albedo,S(255.,96.,20.),em); emis=em*7.;${cut ? CUT_FACE : ''}`,
       });
       const leaf = R.surface({
@@ -91,13 +92,13 @@ export class Vegetation {
 { vec3 fq=cross(dFdx(vW),dFdy(vW)); if(abs(dot(fq,normalize(vW-uCam)))<length(fq)*(.2+.07*fract(ign(gl_FragCoord.xy+17.)+LEAFT))) discard; } // a card of leaves seen edge-on is a splinter: let it dissolve
 #endif`,
         frag: /* glsl */`
-          float hu=clamp(vHue+(vD.z-.5)*.36+(tx.g-.5)*.8,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
+          float hue0=fract(vHue*.5)*2.; float hu=clamp(hue0+(vD.z-.5)*.36+(tx.g-.5)*.8,0.,1.)*3.; vec3 c=mix(uPal[0],uPal[1],sat(hu)); c=mix(c,uPal[2],sat(hu-1.)); c=mix(c,uPal[3],sat(hu-2.));
           { vec2 ln=texture(tLeafN,vUv2).rg*2.-1.; N=bump(N,vW,dFdx(vUv2),dFdy(vUv2),vec2(ln.x,-ln.y)*(vD.w>1.5?1.15:.8)); } gloss=.34*(1.-tx.b);
           c*=.42+tx.r*.95; c=mix(c,uBk[0]*.8,tx.b*.9); float dc=length(vW-uCam); if(dc<1.4&&fract(ign(gl_FragCoord.xy)+LEAFT)>dc/1.4) discard;
           ao=vD.y*sat(.42+tx.r*1.15); albedo=c*(.72+.4*vD.x)*(.62+.42*vD.y); trans=.85*(1.-tx.b); if(vD.w>1.5) trans=.35;
-          if(vD.w>3.5){ if(tx.g>.9) albedo=(vHue<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
+          if(vD.w>3.5){ if(tx.g>.9) albedo=(hue0<.45?mix(S(190.,20.,70.),S(255.,90.,120.),tx.r):vHue<.75?mix(S(230.,70.,20.),S(255.,170.,50.),tx.r):mix(S(220.,150.,20.),S(255.,226.,90.),tx.r)); trans=.6; }
           else if(vD.w>2.5){ albedo=mix(S(54.,72.,64.),S(134.,152.,130.),tx.r); trans=.38; }
-          vec4 bio=bioAt(vW.xz); float sn=max(bio.w,stateAt(vW.xz).w)*smoothstep(.05,.7,N.y+(tx.r-.5)*.9); albedo=mix(albedo,S(226.,236.,250.),sn*.92); trans*=1.-sn;
+          vec4 bio=bioAt(vW.xz); float kc=floor(vHue*.5+.01), sn=max(kc>.5?(kc-1.)/7.:bio.w,stateAt(vW.xz).w)*smoothstep(.05,.7,N.y+(tx.r-.5)*.9); albedo=mix(albedo,S(226.,236.,250.),sn*.92); trans*=1.-sn;
           albedo=mix(albedo,S(48.,34.,26.)*tx.r,smoothstep(0.,.4,vBurn)); float em=smoothstep(.05,.3,vBurn)*smoothstep(.95,.5,vBurn)*smoothstep(.45,.7,vnoise3(vW*2.+uTime)); albedo=mix(albedo,S(255.,120.,30.),em); emis=em*6.;`,
       });
       return { wood, leaf };
@@ -182,7 +183,7 @@ export class Vegetation {
     for (const S of [fallen, this.away]) for (const t of S) if (t.alive) { this.fit(t); cast(t); } this.send(L);
   }
   push(p, t) {
-    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = foliage(t.burn, t.bare);
+    if (p.n >= p.cap) return; const e = t.m.elements, w = t.row; if (w[3] !== Math.fround(e[12]) || w[7] !== Math.fround(e[13]) || w[0] !== Math.fround(e[0])) this.fit(t); const a = p.buf.array, o = p.n++ * 16; for (let i = 0; i < 16; i++) a[o + i] = w[i]; a[o + 13] = foliage(t.burn, t.bare, t.cold);
     if (!p.mv || !t.felled && !this.away.has(t)) return; const k = t.was, j = o / 2; if (k && drift(p.mv.array, j, w, 0, k, 0)) { p.hot = j + 8; p.at.push(j); } (t.was ||= new Float32Array(12)).set(w.subarray(0, 12)); // a tree on its way down says where it was a picture ago
   }
   send(L) {
@@ -218,6 +219,6 @@ export const ROCK_FRAG = /* glsl */`
   albedo=mix(S(82.,78.,90.),S(186.,170.,162.),t)*bio.x+mix(mix(S(186.,98.,58.),S(246.,176.,112.),t),mix(S(112.,78.,62.),S(206.,156.,116.),t),smoothstep(60.,130.,vW.z))*bio.y+mix(S(74.,76.,70.),S(170.,150.,122.),t)*bio.z+mix(S(78.,92.,120.),S(156.,172.,198.),t)*bio.w;
   albedo*=m.c*1.08; ao=m.ao*.7+.3; gloss=(1.-m.r)*.8; { vec3 fk=floor(normalize(vLn)*2.2+.5); float ft=h31(fk+floor(vT.z*50.)); albedo*=vec3(.86,.88,.94)+vec3(.30,.24,.14)*ft; }
   float up=N.y+(s.a-.5)*.7; float moss=smoothstep(.45,.8,up+(m.h-.5)*.5)*(bio.x+bio.z); if(vT.x>.5){ albedo=mix(S(40.,34.,44.),S(122.,108.,120.),t*.7+.3*fract(vT.z*17.)); albedo=mix(albedo,S(206.,140.,70.),smoothstep(.75,1.05,up)*.55); moss*=.2; } albedo=mix(albedo,mix(S(58.,72.,26.),S(112.,126.,50.),s.a)*matU(L_TURF,vW.xz*.7).c,moss);
-  float sn=max(bio.w,st.w)*smoothstep(.35,.6,up); albedo=mix(albedo,S(232.,240.,252.),sn);
+  float kc=floor(vT.y/64.), sn=max(kc>.5?(kc-1.)/7.:bio.w,st.w)*smoothstep(.35,.6,up); albedo=mix(albedo,S(232.,240.,252.),sn);
   float wl=landAt(vW.xz).g; float wet=max(st.z*.8,smoothstep(.25,.0,vW.y-wl)*step(-50.,wl)); albedo*=1.-.45*wet; gloss=max(gloss,wet*.75);
   albedo*=.78+.22*smoothstep(-1.,.4,vN.y);`;
