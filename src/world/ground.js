@@ -29,11 +29,12 @@ export class Ground {
       fire[i] = Math.min(1, fire[i] + d * (0.55 + sp * 0.03) * (1 - wet[i] * 2.4)); burn[i] = Math.min(1, burn[i] + d * 0.13 * fire[i]);
       if (sp > 24 && fire[i] < 0.5) fire[i] -= d * 1.6;          // a gale snuffs a young flame
       if (burn[i] >= 0.98 || fire[i] <= 0) { fire[i] = Math.max(0, fire[i] - d * 0.7); if (fire[i] <= 0.02) { fire[i] = 0; this.active.delete(i); continue; } }
+      if (sim.earth?.bare(x, z) > 0.4) { fire[i] -= d * 1.4; burn[i] = Math.max(burn[i], 0.6); } // opened earth has nothing left to feed it
       n++; if (n < 90 && Math.random() < d * 9) { p.set(x + (Math.random() - 0.5) * C * 1.2, 0, z + (Math.random() - 0.5) * C * 1.2); p.y = this.T.height(p.x, p.z) + 0.1; sim.fx.flame(p, 0.5 + fire[i] * 0.55); }
       if (n % 7 === 1) sim.R?.light(p.set(x, y + 1.2, z), 12, 6 * fire[i], 2.3 * fire[i], 0.5 * fire[i]);
       if (fire[i] > 0.35) for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
         const j = i + ox + oz * G; if (j < 0 || j >= G * G || fire[j] > 0 || burn[j] > 0.5) continue; const dir = (w.x * ox + w.z * oz) / Math.hypot(ox, oz);
-        if (Math.random() < d * this.feed(j) * (0.045 + Math.max(0, dir) * 0.055) * clamp(1 - wet[j] * 2.2) * (1 - snow[j])) { fire[j] = 0.05; this.active.add(j); }
+        if (Math.random() < d * this.feed(j) * (1 - (sim.earth?.bare(x + ox * C, z + oz * C) || 0)) * (0.045 + Math.max(0, dir) * 0.055) * clamp(1 - wet[j] * 2.2) * (1 - snow[j])) { fire[j] = 0.05; this.active.add(j); }
       }
       if (Math.random() < d * 0.5) sim.veg.near(x, z, 2.6, t => { if (t.type === 'tree') sim.veg.ignite(t, sim, 0.5); });
       if (Math.random() < d * 0.8) sim.phys.near(p.set(x, y + 0.5, z), 2.4, b => b.heat?.(0.5));

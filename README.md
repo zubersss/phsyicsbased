@@ -85,11 +85,11 @@ Twenty-three villagers keep hours: baking, smithing, farming, felling, repairing
 ## Test
 
 ```
-npm i --no-save playwright && npx playwright install chromium
+npm i --no-save koffi jsdom @napi-rs/canvas
 npm test
 ```
 
-This boots the real game in a headless browser, uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second page travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. Three more pages try the powers on each other; cuts, weight and hundreds of slices in a row; and pillars of rock cut down, cut again and wound back. `npm test -- valley`, `wide`, `meet`, `heft` or `peaks` runs one of them. All also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
+This runs the real game in Node on the system's software graphics driver, with no browser (`tools/native`; Linux with Mesa), uses every action of every tool, checks that a rewind puts a thrown crate and a drowned village back where they were, and fast-forwards village life. A second run travels the wide land at the same time: marks left behind, the twelve places, bridges, animals and the map. Three more try the powers on each other; cuts, weight and hundreds of slices in a row; and pillars of rock cut down, cut again and wound back. `npm test -- valley`, `wide`, `meet`, `heft` or `peaks` runs one of them. All also count the textures every shader asks for: phones allow sixteen in one shader and refuse to draw with more, while most computers allow twice that and never complain.
 
 ## Credits
 

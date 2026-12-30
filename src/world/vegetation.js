@@ -196,6 +196,7 @@ float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) disca
   /** Fire creeps up trees; char recovers slowly once the flames are gone. */
   tick(dt, sim) {
     for (const t of this.burning) {
+      if (!t.alive) { this.burning.delete(t); this.changed.add(t); continue; } // cut up, swallowed or carried off: no flames where it was
       const e = t.m.elements, x = e[12], z = e[14], wet = sim.ground.get(sim.ground.wet, x, z); t.burn = clamp(t.burn + dt * (wet > 0.45 ? -0.22 : t.kind === 'bush' ? 0.12 : 0.045));
       if (wet > 0.45) sim.note?.('rainfire');
       const h = t.H * clamp(t.burn * 1.6 + 0.1), p = V3(); if (Math.random() < dt * 26) { p.set(e[12] + (Math.random() - 0.5) * 2.4, e[13] + Math.random() * h, e[14] + (Math.random() - 0.5) * 2.4); if (t.felled) p.set(e[12] + e[4] / t.s * Math.random() * t.H, e[13] + e[5] / t.s * Math.random() * t.H, e[14] + e[6] / t.s * Math.random() * t.H); sim.fx.flame(p, 1 + t.H * 0.06); }

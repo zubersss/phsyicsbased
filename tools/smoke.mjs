@@ -1,19 +1,13 @@
-// Boots the real game in a headless browser, uses every power, runs a few hours of village life and
-// fails on any page error, lost position or power that does nothing. Needs Playwright with Chromium:
-//   npm i --no-save playwright && npx playwright install chromium && npm test
-import { createRequire } from 'node:module';
-import { serve } from './serve.mjs';
+// Runs the real game in Node, with no browser (tools/native), uses every power, runs a few hours of village life and
+// fails on any page error, lost position or power that does nothing. Needs Linux with Mesa, and:
+//   npm i --no-save koffi jsdom @napi-rs/canvas && npm test
+import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 
-const pw = await import('playwright').catch(() => { try { return createRequire(import.meta.url)('playwright'); } catch { return null; } });
-if (!pw) { console.error('Playwright is not installed. See the top of tools/smoke.mjs.'); process.exit(2); }
-const { chromium } = pw.chromium ? pw : pw.default, port = 5400 + (process.pid % 4000), server = await serve(port), problems = [];
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const only = process.argv[2], problems = [];
 /** Open the game, wait until it stands, and put `tests` to it. */
 const run = async tests => {
-  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  page.on('pageerror', e => problems.push('page error: ' + e.message)); page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300)); });
-  await page.goto(`http://127.0.0.1:${port}/?test&still&q=low`); await page.waitForFunction(() => window.READY || window.FAILED, null, { timeout: 120000 });
-  const failed = await page.evaluate(() => window.FAILED || null); if (failed) { problems.push('boot: ' + failed); return []; } return page.evaluate(tests);
+  const { open } = await import('./native/page.mjs'), page = await open({ width: 320, height: 180, query: 'test&still&q=low' });
+  try { if (!window.FAILED) return await page.run(`return (${tests})()`); return []; } catch (e) { problems.push('page error: ' + e.stack); return []; } finally { problems.push(...page.problems.filter(s => !s.startsWith('warn'))); }
 };
 
 // the wide land: going far, finding it alive, leaving marks and coming back to them
@@ -155,6 +149,9 @@ const peaks = async () => {
   const d = cut(-844, -60, 80, 0, 0.6); step(120); const L = K.list.slice(d.n), k = L.find(e => Math.hypot(e.p.x + 844, e.p.z + 60) < 40); check('cut level, a summit stays where it is', k && !k.giant.live && k.giant.v.length() < 0.01); if (k) { const y = k.p.y, f = g.fields.add(5, k.p.clone(), 70, 1, { param: 0.02, fadeIn: 0.4, fadeOut: 0.8 }); step(100); check('without weight it floats off', k.p.y > y + 3, `${(k.p.y - y).toFixed(0)} m up`); g.fields.end(f); step(120); check('and settles back', k.p.y < y + 2, `${(k.p.y - y).toFixed(1)} m`); }
   g.render(); check('all of it is somewhere', g.phys.list.every(q => Number.isFinite(q.p.x + q.p.y + q.p.z)), `slowest step ${slow.toFixed(0)} ms`); check('no shader refuses', !g.R.refused().length, g.R.refused().join()); return out;
 };
-const only = process.argv[2], results = (await Promise.all([valley, wide, meet, heft, peaks].filter(t => !only || t.name === only).map(run))).flat(); // `npm test -- wide` runs one part
-for (const [name, ok, info] of results) { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? '  (' + info + ')' : ''}`); if (!ok) problems.push(name); }
-await browser.close(); server.close(); if (problems.length) { console.error('\n' + problems.join('\n')); process.exit(1); } console.log('\nAll good.'); process.exit(0);
+const parts = [valley, wide, meet, heft, peaks];
+if (!only) { // each part has a process of its own; `npm test -- wide` runs one
+  const ends = await Promise.all(parts.map(t => new Promise(r => { let s = ''; const c = spawn(process.execPath, [fileURLToPath(import.meta.url), t.name]); c.stdout.on('data', d => s += d); c.stderr.on('data', d => s += d); c.on('close', n => { console.log(`-- ${t.name}\n${s}`); r(n); }); }))); process.exit(ends.some(Boolean) ? 1 : 0);
+}
+for (const [name, ok, info] of await run(parts.find(t => t.name === only))) { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info ? '  (' + info + ')' : ''}`); if (!ok) problems.push(name); }
+if (problems.length) { console.error('\n' + problems.join('\n')); process.exit(1); } console.log('\nAll good.'); process.exit(0);

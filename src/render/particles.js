@@ -16,7 +16,7 @@ export class Particles {
     this.emitMat = new THREE.ShaderMaterial({ name: 'emit', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { uS: this.uS }, vertexShader: 'in float aI; in vec4 aP,aV,aM; uniform float uS; out vec4 a,b,c; void main(){ a=aP;b=aV;c=aM; vec2 q=vec2(mod(aI,uS),floor(aI/uS))+.5; gl_Position=vec4(q/uS*2.-1.,0,1); gl_PointSize=1.; }', fragmentShader: 'precision highp float; in vec4 a,b,c; layout(location=0) out vec4 x; layout(location=1) out vec4 y; layout(location=2) out vec4 z; void main(){x=a;y=b;z=c;}' });
     this.es = new THREE.Scene(); const pts = new THREE.Points(e, this.emitMat); pts.frustumCulled = false; pts.renderOrder = 1; this.es.add(pts); this.cam = new THREE.Camera();
     // gravity, wind coupling, drag, bounce
-    const K = [[1.5, 1.7, 1.7, 0], [-1.6, 2.4, 1.6, 0], [-0.9, 1.4, 1.2, 0], [9.8, 0.15, 0.3, 0.45], [0.25, 1.8, 1.8, 0], [9.8, 0.35, 0.3, 0], [1.1, 2.2, 1.9, 0], [0, 5, 4.2, 0], [0, 0.5, 1.4, 0], [0, 0.35, 1.2, 0], [0, 0.6, 0.9, 0], [0, 0.5, 1.6, 0], [9.8, 0.1, 0.2, 0.35], [-4.2, 1.5, 1.7, 0], [0.02, 1.4, 1.5, 0], [0.9, 2.1, 1.9, 0]];
+    const K = [[1.5, 1.7, 1.7, 0], [-1.6, 2.4, 1.6, 0], [-0.9, 1.4, 1.2, 0], [9.8, 0.15, 0.3, 0.45], [0.25, 1.8, 1.8, 0], [9.8, 0.35, 0.3, 0], [1.1, 2.2, 1.9, 0], [0, 5, 4.2, 0], [0, 0.5, 1.4, 0], [0, 0.35, 1.2, 0], [0, 0.6, 0.9, 0], [0, 0.5, 1.6, 0], [9.8, 0.1, 0.2, 0.35], [-1.5, 1.3, 1.6, 0], [0.02, 1.4, 1.5, 0], [0.9, 2.1, 1.9, 0]];
     this.simMat = R.pass('particle-sim', `${COMMON}
       uniform sampler2D t0,t1,t2; uniform float uDt,uFlood; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
       const vec4 K[16]=vec4[16](${K.map(k => `vec4(${k.map(x => x.toFixed(3)).join(',')})`).join(',')});
@@ -60,11 +60,11 @@ export class Particles {
         else if(ty==11&&hu>1.5){ c=vec4(S(200.,130.,30.)*(uKeyCol*.22+uAmbSky*.5),.95*inn*out1); } // a bee
         else if(ty==11){ c=vec4(vec3(.75,1.,.30)*7.*pow(.5+.5*sin(uTime*2.2+m.w*70.),3.)*inn*out1*max(uNight,.25),0.); }
         else if(ty==12){ c=vec4(mix(S(110.,100.,100.),S(214.,140.,90.),hu),out1); }
-        else if(ty==13){ s*=(1.15-n*.6)*inn; c=vec4(1.,1.,1.,1.-n); }
+        else if(ty==13){ s*=(.75+.5*sat(n*3.)-n*.45)*inn; a.y+=s*1.2; c=vec4(1.,1.,1.,1.-n); }
         else if(ty==14){ c=vec4(uKeyCol*vec3(1.,.92,.7)*.75*inn*out1,0.); }
         if(ty==12){ s*=.75+.5*fract(m.w*17.); float an=n*m.x*(4.+m.w*7.)+m.w*40.; vec3 ax=normalize(vec3(sin(m.w*91.),cos(m.w*47.)*.8,sin(m.w*23.)+.1)); X=normalize(cross(ax,vec3(.31,.2,.9))); Y=cross(ax,X); vec3 X0=X*cos(an)+Y*sin(an), Z0=ax; Y=normalize(Y*cos(an)-X*sin(an)+Z0*.35); X=X0; c.rgb*=.55+.75*sat(dot(normalize(cross(X,Y)),uKeyDir)*sign(dot(cross(X,Y),uCam-a.xyz))*.5+.5); }
         bool lit=ty==0||ty==2||ty==4||ty==6||ty==12||ty==15||ty==5; if(lit){ vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); float sh=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; vec3 am=uAmbSky*.9; float ky=.42*sh; if(ty==4){ am=mix(am,vec3(dot(am,vec3(.3,.5,.2))),.7); ky=.16+.28*sh; } c.rgb*=am+uKeyCol*ky+uFlash*.6; if(ty==2&&hu>2.) c.rgb=mix(vec3(dot(c.rgb,vec3(.3,.45,.25))),c.rgb,.25)*vec3(.98,1.06,1.12)*1.15; } if(ty==14) { vec3 q; int cc=cascadeOf(a.xyz,q,.485,1); c.rgb*=cc>=0?shTap(cc,vec3(q.xy,q.z-.002)):1.; }
-        if(ty==13){ vec3 up=normalize(vec3(0,1.6,0)+v*.35); X=normalize(cross(up,a.xyz-uCam)); Y=up*1.75; }
+        if(ty==13){ vec3 up=normalize(vec3(0,1.6,0)+v*.35); X=normalize(cross(up,a.xyz-uCam))*(m.w>.5?1.15:-1.15); Y=up*1.6; }
         if(st>0.&&sp>.4){ vec3 d=v/sp; Y=d*(1.+sp*st/max(s,.001)); X=normalize(cross(d,a.xyz-uCam)); }
         vec4 f=fogAt(a.xyz); c.rgb=mix(c.rgb,f.rgb*c.a,f.a*step(.01,c.a)); c*=mix(1.,1.-f.a,1.-step(.01,c.a)); vC=c; wpos=a.xyz+X*position.x*s+Y*position.y*s;`,
       frag: /* glsl */`
@@ -72,9 +72,12 @@ export class Particles {
         if(ty==0||ty==15){ vec2 u=(vec2(${TILE.LEAF % 4}.,${TILE.LEAF >> 2}.)+.5+vQ*.46)/4.; vec4 t=texture(tLeaf,u); if(t.a<.4) discard; o=vec4(c.rgb*(.5+t.r*.7),1.)*c.a*near; }
         else if(ty==2||ty==4){ float n1=vnoise(vQ*2.2+vSd*50.+vA*2.), n2=vnoise(vQ*5.+vSd*31.-vA*3.); float m=smoothstep(1.,.15,r+(n1-.5)*.9+(n2-.5)*.45); o=vec4(c.rgb*(.74+.42*sat(vQ.y*.6+.5+(n1-.5)*1.1)),1.)*c.a*m*soft*smoothstep(.4,3.,vZ); }
         else if(ty==12){ float an=atan(vQ.y,vQ.x); if(r>.62+.28*sin(floor(an*1.2+vSd*6.)*2.7+vSd*50.)) discard; float fc=step(0.,vQ.x*sin(vSd*30.)+vQ.y*cos(vSd*30.)+.1); o=vec4(c.rgb*(.72+.5*fc),1.)*c.a*smoothstep(.5,1.6,vZ); }
-        else if(ty==13){ // a tongue of flame: wide at the foot, licking up into a point, torn by the draught
-          float h=vQ.y*.5+.5, n1=vnoise(vec2(vQ.x*1.9+vSd*40.,h*2.6-uTime*3.4)), n2=vnoise(vec2(vQ.x*4.6-vSd*23.,h*6.-uTime*6.1)); float x=vQ.x+(n1-.5)*1.25*h+(n2-.5)*.35*h, wd=mix(.62,.06,pow(h,.75))*smoothstep(0.,.10,h);
-          float b=smoothstep(1.,.15,abs(x)/max(wd,.02))*smoothstep(.98,.45,h+(n2-.5)*.55), heat=b*(1.12-h*.75)*(.35+.65*vC.a); vec3 fc=mix(vec3(.55,.045,.005),vec3(1.7,.42,.04),smoothstep(.12,.5,heat)); fc=mix(fc,vec3(3.1,1.75,.62),smoothstep(.5,.95,heat)); o=vec4(fc*smoothstep(.04,.3,b),.22*b)*smoothstep(0.,.35,vC.a)*soft*near; }
+        else if(ty==13){ // a sheet of flame: gas that rises, tears and burns out from its edges inward; hot and pale where it is thick, red where it thins
+          float h=vQ.y*.5+.5, tt=uTime*1.25+vSd*40.; float sway=(vnoise(vec2(h*1.7-tt*1.1,vSd*31.))-.5)*1.1*h; vec2 q=vec2((vQ.x+sway)*1.5+vSd*17.,h*1.7-tt*1.7);
+          float n1=vnoise(q), n2=vnoise(q*2.3+vec2(n1*1.6,-tt*1.3)), n3=vnoise(q*5.1+vec2(3.,-tt*2.6)), nn=n1*.55+n2*.33+n3*.2;
+          float side=1.-pow(abs(vQ.x+sway*.6),1.6)*(.95+.5*h), d=side*(.30+nn*1.18)-h*(.86+.3*nn)-.22*(1.-vC.a)-.20; float b=smoothstep(0.,.30,d)*smoothstep(.02+.10*n2,.30,h), heat=sat(d*1.35)*(.45+.55*vC.a);
+          vec3 fc=mix(vec3(.34,.026,.003),vec3(1.25,.24,.018),smoothstep(.03,.26,heat)); fc=mix(fc,vec3(2.1,.80,.11),smoothstep(.22,.50,heat)); fc=mix(fc,vec3(2.7,1.65,.60),smoothstep(.50,.92,heat));
+          o=vec4(fc,.82)*b*smoothstep(0.,.35,vC.a)*soft*near; }
         else if(ty==6||ty==5){ float m=smoothstep(1.,.3,r); o=vec4(c.rgb,1.)*c.a*m*near; }
         else { float m=exp(-r*r*4.5)-.011; o=c*max(m,0.)*soft*near; }`,
     }); this.attach(mat);
@@ -93,7 +96,7 @@ export class Particles {
     const { r = 0.2, speed = 3, life = 1, size = 0.1, vel = null, up = 0, hue = null, flat = false } = o; const a = this._a ||= V3(), b = this._b ||= V3(); if (this.R.qname === 'low') n = Math.ceil(n * 0.5);
     for (let i = 0; i < n; i++) { const z = rand() * 2 - 1, t = rand() * TAU, s = Math.sqrt(1 - z * z); a.set(Math.cos(t) * s, flat ? z * 0.12 : z, Math.sin(t) * s); const q = Math.cbrt(rand()); b.copy(p).addScaledVector(a, r * q); a.multiplyScalar(speed * (0.35 + 0.65 * rand())); a.y += up * rand(); if (vel) a.add(vel); this.emit(type, b, a, life * (0.6 + 0.6 * rand()), size * (0.6 + 0.8 * rand()), hue ?? rand()); }
   }
-  flame(p, s) { const v = this._v ||= V3(); v.set((rand() - 0.5) * 0.6, 1.2 + rand() * 1.4, (rand() - 0.5) * 0.6); this.emit(PT.FLAME, p, v, 0.55 + rand() * 0.5, s * (0.5 + rand() * 0.4)); if (rand() < 0.32) { v.y += 0.6; this.emit(PT.SMOKE, p, v, 2.6 + rand() * 2.4, s * 0.8, rand() * 0.4); } if (rand() < 0.35) { v.set((rand() - 0.5) * 2, 2 + rand() * 3, (rand() - 0.5) * 2); this.emit(PT.EMBER, p, v, 1.5 + rand() * 2.5, 0.022 + rand() * 0.02); } }
+  flame(p, s) { const v = this._v ||= V3(); v.set((rand() - 0.5) * 0.5, 0.35 + rand() * 0.6, (rand() - 0.5) * 0.5); this.emit(PT.FLAME, p, v, 0.6 + rand() * 0.55, s * (0.55 + rand() * 0.55)); if (rand() < 0.26) { v.y += 1.6; this.emit(PT.SMOKE, p, v, 3.2 + rand() * 3, s * 1.3, rand() * 0.35); } if (rand() < 0.35) { v.set((rand() - 0.5) * 2, 2 + rand() * 3, (rand() - 0.5) * 2); this.emit(PT.EMBER, p, v, 1.5 + rand() * 2.5, 0.022 + rand() * 0.02); } }
   /** Which rows of the ring may still hold something alive? Only that stretch is drawn. A leaf at rest ages at less than half speed, and in slowed time nothing is known to die. */
   stretch(dt) {
     const L = this.life, S = this.S, u = this.R.u; let slow = 1, fast = 1; for (let i = 0; i < u.uFn.value; i++) if (Math.round(u.uFi.value[i].x) === 6) { slow = 0; fast = 1000; } const d = dt > 0 ? dt * slow : dt * fast;

@@ -137,7 +137,7 @@ Ground groundAt(vec3 p,vec3 n,vec4 land,vec4 bio,vec4 st,float detail){
   // living state: x burnt, y burning, z wet, w fresh snow
   float bn=smoothstep(.12,.55,st.x+(t-.5)*.35);
   g.c=mix(g.c,mix(S(24.,20.,20.),S(72.,62.,60.),t*t),bn*.94); g.grass*=1.-bn*.97;
-  float em=st.y*smoothstep(.45,.85,vnoise(p.xz*3.+uTime*.7)); g.emis=em*3.; g.c=mix(g.c,S(255.,110.,30.),em);
+  float em=0.; if(st.y>.01){ float v1=vnoise(p.xz*2.6+vnoise(p.xz*1.1)*2.), v2=vnoise(p.xz*7.3+4.); em=st.y*(smoothstep(.16,.0,abs(v1-.5))*.75+smoothstep(.10,.0,abs(v2-.5))*.5)*(.55+.75*vnoise(p.xz*1.4-uTime*.8)); g.c=mix(g.c,S(34.,26.,24.),sat(st.y*.8)); g.emis=em*2.4; g.c=mix(g.c,S(255.,92.,22.),sat(em)); } // glowing veins in what has burnt down
   float pud=smoothstep(.55,.95,st.z)*smoothstep(.93,.99,n.y)*smoothstep(.5,.72,vnoise(p.xz*.34)+pa*.18);
   g.c*=1.-.42*st.z*(1.-bio.w); g.gloss=max(g.gloss,max(st.z*.35,pud)); g.bump*=1.-pud;
   float sn=smoothstep(.1,.5,st.w*(.6+.8*m))*smoothstep(.6,.8,n.y); g.snow=max(g.snow,sn); g.c=mix(g.c,mix(S(196.,214.,238.),S(246.,250.,255.),t),sn); g.grass*=1.-sn*.8;

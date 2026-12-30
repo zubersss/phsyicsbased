@@ -292,7 +292,7 @@ export class Renderer {
 
     this.pLight = this.pass('lighting', `${H}${ATMOS}${SHADOWS}
       uniform sampler2D tA,tB,tD,tGI,tCl; uniform float uGI;
-      ${PBR} uniform int uLn; uniform vec4 uLp[24],uLc[24],uPoolP[4],uPoolC[4]; uniform float uFlood; uniform int uKn; uniform vec4 uKp[3],uKo[3],uKm[3];
+      ${PBR} uniform vec4 uHero; uniform int uLn; uniform vec4 uLp[24],uLc[24],uPoolP[4],uPoolC[4]; uniform float uFlood; uniform int uKn; uniform vec4 uKp[3],uKo[3],uKm[3];
       layout(location=0) out vec4 o; layout(location=1) out vec4 oz;
       float stars(vec3 d){ vec3 q=d*190.; vec3 i=floor(q); float h=h31(i); vec3 c=fract(q)-.5; float tw=.65+.35*sin(uTime*2.+h*90.); return step(.9925,h)*smoothstep(.42,.0,length(c))*(.35+h*.0+fract(h*917.)*1.4)*tw; }
       // the last few centimetres of shadow that the shadow maps are too coarse to hold
@@ -329,6 +329,8 @@ export class Renderer {
         c+=df*(pb.rgb*mo*1.05+gi.rgb*1.5);
         c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv)*(1.-.72*lw);
         c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.45; // fuzz and leaf edges catch the sky
+        // whoever the picture is about is never lost in it: a little light from behind and above draws his outline, more of it where he stands in the dark
+        { vec3 q=P-uHero.xyz; float in1=smoothstep(1.35,1.0,length(q.xz))*smoothstep(2.7,2.3,q.y)*smoothstep(.02,.2,q.y)*step(tr,.12)*uHero.w; if(in1>0.) in1*=smoothstep(.05,.16,P.y-landAt(P.xz).r); if(in1>0.){ float dim=1.-smoothstep(.05,.7,sh*dot(uKeyCol,vec3(.33))); float ed=pow(1.-nv,2.6)*(.45+.55*sat(Nn.y+.35)); c+=in1*(ed*(uAmbSky*.30+uSkyHor*.15+vec3(.006,.008,.011))*(.35+.65*dim)*occ+al*(pb.rgb+vec3(.02,.024,.03))*.45*dim*occ); } }
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
         float wl=landLow(P.xz).g+uFlood; if(uEbn>0) wl-=ebbAt(P.xz);
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
@@ -342,7 +344,7 @@ export class Renderer {
         vec4 f=fogAt(P); c=mix(c,f.rgb,f.a);
         if(bad(c)) c=vec3(0);
         o=vec4(min(c,vec3(60.)),1); oz=vec4(z);
-      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 }, uKn: { value: 0 }, uKp: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKo: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKm: { value: [0, 1, 2].map(() => new THREE.Vector4()) } }, { CONTACT: q.contact });
+      }`, { ...U('tA', 'tB', 'tD', 'tGI', 'tCl'), uGI: { value: 1 }, uHero: { value: this.hero = new THREE.Vector4() }, uKn: { value: 0 }, uKp: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKo: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uKm: { value: [0, 1, 2].map(() => new THREE.Vector4()) } }, { CONTACT: q.contact });
     // The sky as a light source: a small octahedral HDR map, blurred by its own mip chain for rough surfaces.
     this.pEnv = this.pass('env', `${H}${ATMOS} uniform sampler2D tCloudMap; uniform vec3 uCloud; out vec4 o; void main(){ vec3 d=octD(uv0*2.-1.); vec3 g=uAmbGnd*(.55+uKeyCol*.32*max(uKeyDir.y,0.)); vec3 c=skyGrad(vec3(d.x,max(d.y,.0),d.z)); if(d.y>.03){ vec2 q=uCam.xz+d.xz*min((uCloud.y-uCam.y)/d.y,2400.); float k=texture(tCloudMap,q/uCloud.x+.5).r; float cv=smoothstep(.36,.72,k)*smoothstep(.03,.22,d.y); vec3 lit=uKeyCol*(.20+.34*pow(max(dot(d,uKeyDir),0.),3.))+uAmbSky*.7; c=mix(c,lit*(1.-.45*smoothstep(.6,.95,k)),cv*.85); } c+=uSunCol*pow(max(dot(d,uSunDir),0.),220.)*3.*(1.-uStorm); o=vec4(mix(g,c,smoothstep(-.10,.05,d.y)),1.); }`, {});
 
@@ -377,7 +379,7 @@ export class Renderer {
       vec3 agx(vec3 v){ v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*max(v,1e-6); v=clamp((log2(v)+12.47393)/16.5,0.,1.); vec3 x2=v*v,x4=x2*x2; v=15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232; return v; }
       vec3 agxOut(vec3 v){ v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v; return pow(max(v,0.),vec3(2.2)); }
       // The eye settles on the whole view, then a little on each part of it: deep shade opens up, the sky keeps its colour, and edges stay as crisp as they were.
-      vec3 tone(vec3 x,float la){ float ev=texelFetch(tEx,ivec2(0),0).r; x*=uExpo*exp2(clamp((-1.92-ev)*.62,-1.5,1.4)+clamp((ev-la)*.22,-.12,.8)); vec3 v=agx(x); float l=dot(v,vec3(.2126,.7152,.0722)); v=pow(max(v,0.),vec3(1.36))*1.045; l=dot(v,vec3(.2126,.7152,.0722)); v=l+(v-l)*1.30; return agxOut(v); }
+      vec3 tone(vec3 x,float la){ float ev=texelFetch(tEx,ivec2(0),0).r; x*=uExpo*exp2(clamp((-1.92-ev)*.70,-1.5,1.7)+clamp((ev-la)*.22,-.12,.8)); vec3 v=agx(x); float l=dot(v,vec3(.2126,.7152,.0722)); v=pow(max(v,0.),vec3(1.28))*1.03; l=dot(v,vec3(.2126,.7152,.0722)); v=l+(v-l)*mix(.96,1.18,smoothstep(.02,.30,l)); return agxOut(v); }
       // the fog is worked out small; each pixel takes it from the neighbours that are as far away as it is
       vec3 mist(vec2 uv){ float z=texture(tLn,uv).r; ivec2 s=textureSize(tVo,0); vec2 p=uv*vec2(s)-.5, i=floor(p), f=p-i; vec3 c=vec3(0); float w=0.; for(int k=0;k<4;k++){ vec2 g=vec2(k&1,k>>1); vec4 t=texelFetch(tVo,clamp(ivec2(i+g),ivec2(0),s-1),0); vec2 b=mix(1.-f,f,g); float q=(b.x*b.y+.002)/(.03+abs(t.a-z)/(z+.1)); c+=t.rgb*q; w+=q; } return c/w; }
       void main(){

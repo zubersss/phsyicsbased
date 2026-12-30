@@ -93,7 +93,7 @@ export class Sky {
       for (let i = 0; i < 3; i++) { const e = 'xyz'[i]; let q = lerp(lerp(lerp(H[e], M[e], a), T[e], b) + S[e] * g, K[e] * 0.26 + A[e] * 0.7, cl); q = lerp(G[e] * (0.55 + K[e] * 0.62 * up), q, k); for (let j = 0; j < 9; j++) C[j][i] += q * B[j]; }
     }
     // cosine-convolved, divided by pi so that a white wall under a white sky reads one
-    const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375], eyes = lerp(1, 2.1, u.uNight.value); C.forEach((c, j) => { const w = W[j] / n * eyes; /* at night the shade is lit beyond what the sky gives, the way eyes grow used to the dark */ u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
+    const n = this.dirs.length, W = [1, 2, 2, 2, 3.75, 3.75, 0.3125, 3.75, 0.9375], eyes = 1 + 1.1 * u.uNight.value + 0.5 * (this.dusk || 0); C.forEach((c, j) => { const w = W[j] / n * eyes; /* at night the shade is lit beyond what the sky gives, the way eyes grow used to the dark */ u.uSH.value[j].set(c[0] * w, c[1] * w, c[2] * w); });
   }
   windBase = V3(2.2, 0, 1.1); deck = CLOUD_BASE; _h = V3();
   upload() { for (let i = 0, o = 0; i < N * N; i++, o += 4) { this.data[o] = clamp(this.d[i]) * 255; this.data[o + 1] = clamp(this.ch[i]) * 255; this.data[o + 2] = clamp(this.cut[i]) * 255; this.data[o + 3] = 255; } this.tex.needsUpdate = true; }
@@ -102,7 +102,7 @@ export class Sky {
   look(biome, dt, R) {
     const u = this.u, k = dt > 0 ? 1 - Math.exp(-dt * 1.1) : 1; for (let i = 0; i < 4; i++) this.w[i] = lerp(this.w[i], biome[i], k);
     const a = (this.hour - 6.4) / 12.9 * Math.PI, el = Math.sin(a) * 0.80, az = Math.cos(a), sd = u.uSunDir.value.set(az * 0.9, el, 0.42 - 0.2 * Math.sin(a)).normalize(); sd.y = Math.max(sd.y, -0.8);
-    const e = sd.y, dayK = smooth(0.14, 0.52, e), night = smooth(0.02, -0.2, e), st = this.storm; this.day = smooth(-0.05, 0.12, e); this.night = night;
+    const e = sd.y, dayK = smooth(0.14, 0.52, e), night = smooth(0.02, -0.2, e), st = this.storm; this.day = smooth(-0.05, 0.12, e); this.night = night; this.dusk = (1 - smooth(0.05, 0.3, e)) * (1 - night) * (1 - st);
     const o = this.cur; for (let i = 0; i < 8; i++) { const c = o.c[i].set(0, 0, 0); for (let b = 0; b < 4; b++) { const p = PAL[b]; c.addScaledVector(p.dusk.c[i], this.w[b] * (1 - dayK)).addScaledVector(p.day.c[i], this.w[b] * dayK); } c.lerp(NIGHT.c[i], night); }
     for (let i = 0; i < 4; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.f[i], PAL[b].day.f[i], dayK); o.f[i] = lerp(v, NIGHT.f[i], night * (i === 1 ? 0 : 1)); } for (let i = 0; i < 2; i++) { let v = 0; for (let b = 0; b < 4; b++) v += this.w[b] * lerp(PAL[b].dusk.g[i], PAL[b].day.g[i], dayK); o.g[i] = lerp(v, NIGHT.g[i], night); }
     const sk = st * 0.86, dim = lerp(1, 0.13, night); for (const i of [0, 1, 2, 4, 5, 6, 7]) o.c[i].lerp(this._t ? this._t.copy(STORM[i]).multiplyScalar(dim) : (this._t = V3().copy(STORM[i])).multiplyScalar(dim), sk);

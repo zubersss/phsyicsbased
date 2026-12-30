@@ -159,7 +159,7 @@ class Game {
   life(dt, fast) {
     this.small.tick(dt * Math.max(0, Math.min(2, fast))); this.ships.tick(dt * clamp(fast, 0, 4)); if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
   }
-  render() { this.R.render(); this.R.lights.length = 0; }
+  render() { const p = this.player.p; this.R.hero?.set(p.x, p.y - 0.05, p.z, this.menu ? 0.6 : 1); this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
   pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0.01); } }
   lamps() { const R = this.R; for (const b of this.phys.list) if (b.lamp && b.enabled) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); if (b.p.distanceToSquared(this.focus) < 4900) R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }
