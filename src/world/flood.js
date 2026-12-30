@@ -34,6 +34,8 @@ export class Flood {
 
   // --- what the rest of the world asks ----------------------------------------------------------------
   cell(x, z) { const i = (x - ST.x0) / DX | 0, j = (z - ST.z0) / DX | 0; return i < K || j < K || i >= FN - K || j >= FN - K ? -1 : j * FN + i; }
+  /** From a point to the middle of a cell. */
+  off(i, p) { return [ST.x0 + ((i & (FN - 1)) + 0.5) * DX - p.x, ST.z0 + ((i >> 10) + 0.5) * DX - p.z]; }
   tile(i) { return ((i >> 10) >> 5) * TN + ((i & (FN - 1)) >> 5); }
   /** Surface of running water, or -99. The river answers for itself. */
   level(x, z) { if (!this.on.size) return -99; const i = this.cell(x, z); if (i < 0) return -99; const t = this.on.get(this.tile(i)); return !t || this.w[i] < 0.04 || t.nat && t.nat[(i >> 10 & 31) * K + (i & 31)] ? -99 : this.b[i] + this.w[i]; }

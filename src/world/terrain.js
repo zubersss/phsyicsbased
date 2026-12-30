@@ -47,7 +47,7 @@ export class Terrain {
   height(x, z) { return this.sampleRaw(x, z); }
   idx(x, z) { return clamp(Math.round((z + EDGE) / CELL), 0, N - 1) * N + clamp(Math.round((x + EDGE) / CELL), 0, N - 1); }
   /** Water surface level, or -99 where there is none. `flood` lifts it when it has been raining. */
-  natural(x, z) { const w = this.water[this.idx(x, z)]; return w < -50 ? -99 : w + (this.flood || 0); }
+  natural(x, z) { const w = this.water[this.idx(x, z)]; return w < -50 ? -99 : this.ebb?.list.length ? w + (this.flood || 0) - this.ebb.at(x, z) : w + (this.flood || 0); }
   /** The same, with whatever is running over the land counted in. */
   /** Where a blade has parted the water there is none, for as long as it stands. */
   dry(x, z) { for (const q of this.rifts) { const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, L = Math.hypot(dx, dz), px = x - q.a.x, pz = z - q.a.z, u = (px * dx + pz * dz) / L; if (u < 0 || u > L) continue; if (Math.abs(px * dz - pz * dx) / L < q.w * q.k * smooth(0, 6, u) * smooth(0, 6, L - u) - 0.4) return true; } return false; }

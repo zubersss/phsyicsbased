@@ -132,10 +132,10 @@ kbd { font: 700 13px/1 var(--face); display: inline-block; min-width: 22px; padd
 #glass > svg { position: absolute; top: 14px; opacity: .8; } #glass > svg:first-child { left: 14px; } #glass > svg:nth-child(2) { right: 14px; }
 #glass b { left: calc(50% - 25px); top: 2px; width: 50px; height: 50px; transform: translateX(calc(var(--u, 0) * 75px)) rotate(calc(var(--u, 0) * 180deg)); } #glass:not(.on) b { transition: transform .22s cubic-bezier(.3, 1.5, .5, 1); }
 .touch #pad #glass span:nth-of-type(1) { left: 28px; } .touch #pad #glass span:nth-of-type(2) { left: auto; right: 28px; translate: 50%; }
-.p4 #lever { display: block; right: 252px; bottom: 32px; width: 46px; height: 186px; }
-#lever::before { content: ""; position: absolute; left: 21px; top: 23px; bottom: 23px; width: 4px; border-radius: 2px; background: linear-gradient(#ff5a4a, var(--pow) 58%, #a9c4ff); opacity: .9; }
-#lever b { left: 2px; width: 42px; height: 42px; bottom: calc(2px + (100% - 46px) * var(--u, .417)); } #lever:not(.live):not(.on) b { background: #f3ead6; } #lever:not(.on) b { transition: bottom .2s; }
-#lever > i { position: absolute; right: calc(100% + 7px); bottom: calc(23px + (100% - 46px) * var(--v)); translate: 0 50%; font: 700 13px/1 var(--face); white-space: nowrap; }
+.p4 #lever, .p5 #wyrm { display: block; right: 252px; bottom: 32px; width: 46px; height: 186px; }
+:is(#lever, #wyrm)::before { content: ""; position: absolute; left: 21px; top: 23px; bottom: 23px; width: 4px; border-radius: 2px; background: linear-gradient(#ff5a4a, var(--pow) 58%, #a9c4ff); opacity: .9; }
+#wyrm::before { background: linear-gradient(var(--pow), #0f6f96); opacity: .55; } #wyrm u { position: absolute; left: 21px; width: 4px; border-radius: 2px; bottom: 23px; height: calc((100% - 46px) * var(--g, 0)); background: #e9fdff; box-shadow: 0 0 9px 2px var(--pow); transition: height .3s; } :is(#lever, #wyrm) b { left: 2px; width: 42px; height: 42px; bottom: calc(2px + (100% - 46px) * var(--u, .417)); } #lever:not(.live):not(.on) b { background: #f3ead6; } :is(#lever, #wyrm):not(.on) b { transition: bottom .2s; }
+:is(#lever, #wyrm) > i { position: absolute; right: calc(100% + 7px); bottom: calc(23px + (100% - 46px) * var(--v)); translate: 0 50%; font: 700 13px/1 var(--face); white-space: nowrap; }
 .touch #stick { display: block; position: absolute; width: 104px; height: 104px; margin: -52px; border-radius: 50%; border: 1.5px solid #fff6; }
 .touch #stick i { position: absolute; inset: 31px; border-radius: 50%; background: #fff9; }
 
@@ -177,7 +177,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--thread); marg
   #page.map { --s: min(100vw - 28px, 58dvh); grid-template-columns: minmax(0, 1fr); gap: 16px; } .chart { margin: 0 auto; } .side p { min-height: 0; }
   .segs { gap: 0; } .row { grid-template-columns: 96px minmax(0, 1fr); } .row.wide { grid-template-columns: minmax(0, 1fr); gap: 4px; } .seg button { padding: 0 2px; font-size: 15px; }
   #compass { top: 54px; width: 60vw; } .touch #compass { top: 48px; width: 64vw; }
-  .touch #belt { top: 40%; } .touch #say { top: auto !important; bottom: 300px; width: 60vw; } .p4 #lever { right: 120px; bottom: 120px; } .p2 #glass { right: 120px; bottom: 120px; } .touch #toasts { bottom: 330px; width: min(300px, 74vw); } .touch #talk { bottom: 380px; } .touch #read { top: 92px; }
+  .touch #belt { top: 40%; } .touch #say { top: auto !important; bottom: 300px; width: 60vw; } .p4 #lever, .p5 #wyrm { right: 120px; bottom: 120px; } .p2 #glass { right: 120px; bottom: 120px; } .touch #toasts { bottom: 330px; width: min(300px, 74vw); } .touch #talk { bottom: 380px; } .touch #read { top: 92px; }
 }
 @media (max-height: 430px) { .card { bottom: 18px; } .card h1 { font-size: 56px; margin-bottom: 8px; } .card p { font-size: 17px; margin-bottom: 14px; } #arrive { top: 22%; } #page { padding-top: 12px; } #page h2 { font-size: 30px; margin-bottom: 6px; } .chips { margin-top: 8px; } }
 @media (max-height: 360px) { .touch #belt { top: auto; bottom: 6px; translate: none; } .touch #tools button { height: 41px; min-height: 41px; } .touch #tools .shape { width: 40px; height: 40px; } }
@@ -194,3 +194,6 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--thread); marg
 .bars { list-style: none; margin: 8px 0 0; padding: 0; } .bars li { display: grid; grid-template-columns: minmax(0, 11.5em) minmax(0, 1fr) 2.6em; align-items: center; gap: 10px; padding: 3px 0; font-size: 16px; line-height: 1.25; } .bars i { height: 8px; } .bars i i { display: block; min-width: 1px; background: var(--thread); border-radius: 0 4px 4px 0; } .bars b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
 .fine { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 80ch; }
 .do { display: flex; flex-wrap: wrap; gap: 8px; } .plain { padding: 0 16px; border-radius: 10px; background: #0007; text-align: center; } .plain:hover { background: #000a; }
+
+/* The dragon's button is a stick as well: its drop goes with the thumb. */
+#ta { --kx: 0px; --ky: 0px; } .p5 #ta svg:not(.shape) { transform: translate(var(--kx), var(--ky)); }

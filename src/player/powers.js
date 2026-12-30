@@ -26,7 +26,7 @@ export const DIALS = [
   [size(10, 40), { id: 'Speed', def: 20, ...log(1, 300), show: v => `${v < 10 ? v.toFixed(1) : Math.round(v)}×` }],
   [size(4, 24), { id: 'Blink reach', def: 120, ...log(10, 500), show: v => `${Math.round(v)} m` }],
   [size(10, 60), weight],
-  [size(10, 60), { id: 'Pressure', def: 5, ...lin(1, 10), show: v => `${v.toFixed(1)}×` }],
+  [{ id: 'Dragon', def: 40, ...log(8, 200), show: v => `${Math.round(v)} m long` }, { id: 'Distance', def: 17, ...log(6, 90), show: v => `${Math.round(v)} m away` }],
 ];
 
 export class Powers {
@@ -36,9 +36,11 @@ export class Powers {
   }
   get tip() { return this.s.player.w.tip || this.s.player.p; }
   /** How far across the tool in hand reaches: it starts from its own size and is 300 metres wide after two and a half seconds of holding. */
-  get size() { const b = DIALS[this.i][0].at(this.dials[this.i][0]); return this.grow ? Math.min(300, b * Math.pow(300 / b, this.grow / 2.1)) : b; }
-  /** How hard. Water comes out harder the longer it is poured. */
-  get force() { const f = DIALS[this.i][1].at(this.dials[this.i][1]); return this.i === 5 && this.on.a ? Math.min(10, f + Math.max(0, this.heldT - 0.5) * 1.6) : f; }
+  get size() { const b = this.i === 5 ? 14 : DIALS[this.i][0].at(this.dials[this.i][0]); return this.grow ? Math.min(300, b * Math.pow(300 / b, this.grow / 2.1)) : b; }
+  /** How hard, how fast, how heavy: whatever the second control of the tool in hand means. */
+  get force() { return DIALS[this.i][1].at(this.dials[this.i][1]); }
+  /** How long the water dragon is told to be, in metres. */
+  get wyrm() { return DIALS[5][0].at(this.dials[5][0]); }
   dial(k, u) { u = clamp(u, 0, 1); if (u === this.dials[this.i][k]) return; this.dials[this.i][k] = u; if (!k) this.turned = this.s.time + 1.1; this.s.ui.dialled(k); }
   /** A finger, or a click, on a place in the world: the tool in hand is used on what is there. */
   tap(x, y) {
@@ -75,7 +77,7 @@ export class Powers {
       const held = I.hold[k] || k === 'a' && tapped, was = this.on[k];
       if (ready && held && !was && (I.hit(k) || was === false || k === 'a' && tapped)) { this.on[k] = this.i + 1; this.heldT = 0; this.grow = 0; this[act](k, 'down', A, dt); } else if (was && held && live) { this.heldT += dt; this.grow = GROW[this.i].includes(k) ? clamp(this.heldT - 0.3, 0, 2.1) : 0; this[act](k, 'hold', A, dt); } else if (was) { this[act](k, 'up', A, dt); this.on[k] = 0; this.grow = 0; } if (!held) this.on[k] = 0;
     } if (T && ready) { if (T.t <= 0) this.ray = null; T.t -= dt; } if (!this.held) this.latch = 0;
-    this.busy = !!(this.jetF || this.on.rew || this.on.fwd || this.scr || this.storming || this.tide.busy); this.casting = S.time < this.castT || this.busy || !!this.held || !!this.ghost; if (this.held) this.carry(dt, A); if (this.on.rew) this.wind_back(dt); if (this.on.fwd) this.wind_on(dt); this.pocket.tick(dt); this.halo(A, dt); this.tend(dt);
+    this.busy = !!(this.jetF || this.on.rew || this.on.fwd || this.scr || this.storming || this.tide.busy); this.casting = S.time < this.castT || this.busy || !!this.held || !!this.ghost; if (this.held) this.carry(dt, A); if (this.on.rew) this.wind_back(dt); if (this.on.fwd) this.wind_on(dt); this.pocket.tick(dt); this.tide.tick(dt); this.halo(A, dt); this.tend(dt);
     const cu = S.R.pComp.uniforms; cu.uRew.value = damp(cu.uRew.value, S.clock.rate < 0 ? 1 : 0, 6, dt); cu.uStasis.value = damp(cu.uStasis.value, this.s.fields.list.some(f => f.type === F.TIME && f.p.distanceTo(S.R.cam.position) < f.r) ? 0.5 : 0, 6, dt); cu.uHurt.value = damp(cu.uHurt.value, 0, 2, dt); S.sky.windBase.lerp(this.calm || (this.calm = V3(2.2, 0, 1.1)), 1 - Math.exp(-dt * 0.012));
     const g = S.player.w.u.uGem.value, k = 0.22 + S.player.w.u.uGlow.value * 0.5; S.R.light(this.tip, 5, g.x * k, g.y * k, g.z * k, 0.12);
   }

@@ -89,12 +89,12 @@ export class Renderer {
     const out = make(name, u, attrs, ''); out.pooled = rows => make(name + '-heap', { ...u, tRows: rows }, attrs.replace(/in vec4 i[A-Z](,i[A-Z])*;/g, '') + ' in float aSlot; uniform highp sampler2D tRows; vec4 iA,iB,iC,iT,iM,iW;', '{ int sl=int(aSlot+.5); iA=texelFetch(tRows,ivec2(0,sl),0); iB=texelFetch(tRows,ivec2(1,sl),0); iC=texelFetch(tRows,ivec2(2,sl),0); iT=texelFetch(tRows,ivec2(3,sl),0);\n#ifndef SHADOW\n iM=texelFetch(tRows,ivec2(4,sl),0); iW=texelFetch(tRows,ivec2(5,sl),0);\n#endif\n}'); return out;
   }
   /** Forward effect drawn over the lit scene. Depth-tests by hand so shaders can also read depth. */
-  fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true, quick = '0.' }) { // quick: how much of what is drawn here is small and fast, so that the gathering of frames takes it at once instead of averaging it away
+  fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', ffns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true, quick = '0.' }) { // quick: how much of what is drawn here is small and fast, so that the gathering of frames takes it at once instead of averaging it away
     if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); this.uses(uniforms); const pre = blend === 'none' ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: blend === 'add' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
     return new THREE.ShaderMaterial({
       name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, depthTest: false, depthWrite: false, transparent: true, side, defines, ...pre,
       vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); vZ=gl_Position.w; }`,
-      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${SEEN}\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
+      fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${SEEN}\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\n${ffns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
     });
   }
   pass(name, frag, uniforms = {}, defines = {}) {
@@ -310,7 +310,7 @@ export class Renderer {
         c+=(envAt(reflect(rd,Nn),ro)*so+gi.rgb*.6*(1.-so))*envBrdf(F0,ro,nv);
         c+=tr*al*pow(1.-nv,3.)*pb.rgb*occ*.7; // fuzz and leaf edges catch the sky
         c+=al*uFlash*vec3(.7,.75,1.15)*1.5*max(0.,dot(Nn,uFlashDir)*.6+.4);
-        float wl=landLow(P.xz).g+uFlood;
+        float wl=landLow(P.xz).g+uFlood; if(uEbn>0) wl-=ebbAt(P.xz);
         for(int i=0;i<uLn;i++){ vec3 l=uLp[i].xyz-P; float r2=dot(l,l), R=uLp[i].w; if(r2>R*R) continue; float r=sqrt(r2); l/=r; float at=sat(1.-r/R); at=at*at/(.35+r2*.12); c+=uLc[i].rgb*at*(df*(max(dot(Nn,l)*.85+.15,0.)+tr*.4)*mix(1.,occ,.6)+ggx(Nn,V,l,max(ro,.16),F0)*2.2*max(dot(Nn,l),0.)); }
         // where a power reaches, its light lies on whatever is there, brightest towards the rim and drifting like light under water
         for(int i=0;i<4;i++){ vec4 q=uPoolP[i]; if(q.w<=0.) break; float r=distance(P,q.xyz)/q.w; if(r>=1.) continue; float m=1.-abs(vnoise(P.xz*.16+uTime*.23)-vnoise(P.zx*.16+9.-uTime*.19))*2.6; float hi=smoothstep(40.,260.,distance(P,uCam)); r+=.10*hi*(vnoise(P.xz*.045+uTime*.12)+.5*vnoise(P.xz*.13-uTime*.2)-.75); c+=(al*mix(1.,1.25,hi)+.035+.03*hi)*uPoolC[i].rgb*smoothstep(1.,mix(.93,.80,hi),r)*(.26+mix(1.15,2.8,hi)*pow(max(r,0.),mix(7.,6.,hi)))*(.45+1.3*sat(m)*sat(m))*(dot(uKeyCol,vec3(.36))+uAmbSky.g+.12); }

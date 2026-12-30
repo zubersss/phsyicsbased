@@ -1,0 +1,89 @@
+// Bodies of water: the dragon, its whiskers, arms that reach out of a river, columns that burst out of the ground.
+// Each is a line of points with a thickness; one mesh is drawn through all of them, and all are lit as water is:
+// what stands behind is bent, the deep of it is green, the thin edge shines, and foam runs along the skin.
+import * as THREE from 'three';
+import { V3 } from '../core/util.js';
+import { Clay } from '../life/clay.js';
+import { Sculpt } from '../life/rig.js';
+
+export const NODES = 96; const ROWS = 10, SIDES = 18, SUB = 2;
+/** The look of a body of water: n outward, r how thick it is there, fo foam, lit a light of its own. */
+const BODY = /* glsl */`
+  vec3 waterBody(vec3 n,vec3 v,float r,float fo,float lit){
+    vec2 suv=gl_FragCoord.xy/uRes; float f=clamp(-dot(v,n),0.,1.), th=f*2.*r; vec3 rf=refract(v,n,.75); vec4 q=uVP*vec4(vW+rf*(min(th,3.)*1.3+.12),1.); vec2 u=clamp(q.xy/q.w*.5+.5,vec2(.002),vec2(.998)); if(texture(tLin,u).r<vZ) u=suv;
+    vec3 bg=underSea(texture(tScene,u).rgb,uCam+(vW-uCam)*(texture(tLin,u).r/vZ)), R=reflect(v,n), rc=skyGrad(normalize(vec3(R.x,abs(R.y)+.02,R.z)));
+    float sh=sunShadow(vW,n)*cloudShade(vW), fr=.03+.97*pow(1.-f,4.); vec3 li=uAmbSky*1.35+uKeyCol*sh*.5+uFlash;
+    vec3 deep=mix(S(4.,52.,86.),S(28.,150.,172.),pow(1.-f,1.6)*.75+.30*max(n.y,0.)); float body=1.-exp(-th*2.6); vec3 c=mix(bg*mix(vec3(1),vec3(.40,.78,.86),sat(th*2.6)),deep*li,body*.90);
+    c+=S(60.,214.,200.)*uKeyCol*sh*pow(max(dot(v,uKeyDir),0.),4.)*.55*sat(r*2.); // the sun stands in it
+    c=mix(c,rc,fr*.85); c+=uKeyCol*sh*(pow(max(dot(R,uKeyDir),0.),260.)*11.+pow(max(dot(R,uKeyDir),0.),26.)*.32);
+    c+=S(70.,240.,255.)*lit; c=mix(c,vec3(.94,.985,.98)*li*1.12,fo); return c; }
+        // scales laid like roof tiles: x how high, y how near the edge
+        vec2 scaleAt(vec2 p){ vec2 best=vec2(0,1); for(int j=0;j<2;j++){ vec2 g=p+vec2(0.,float(j)); float row=floor(g.y); vec2 c=vec2(fract(g.x+.5*mod(row,2.))-.5,fract(g.y)+float(j)*0.); float d=length(vec2(c.x*1.15,(c.y-.15-float(j)))); if(d<.80&&best.x<=0.){ best=vec2(1.-d*.9,smoothstep(.80,.66,d)); } } return best; }`;
+
+export class Coils {
+  constructor(sim) {
+    this.sim = sim; this.rows = Array(ROWS).fill(null); const t = this.tex = new THREE.DataTexture(new Float32Array(NODES * ROWS * 3 * 4), NODES, ROWS * 3, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
+    const g = this.g = new THREE.InstancedBufferGeometry(), pos = [], idx = [], M = (NODES - 1) * SUB, W = SIDES + 1; for (let k = 0; k <= M; k++) for (let s = 0; s <= SIDES; s++) { pos.push(k / SUB, s / SIDES * Math.PI * 2, -1); if (k < M && s < SIDES) { const i = k * W + s; idx.push(i, i + W, i + 1, i + 1, i + W, i + W + 1); } }
+    // the fin along the back: three rows, from the spine to the tips
+    { const o = pos.length / 3; for (let k = 0; k <= M; k++) for (let s = 0; s < 3; s++) { pos.push(k / SUB, 0, s / 2); if (k < M && s < 2) { const i = o + k * 3 + s; idx.push(i, i + 3, i + 1, i + 1, i + 3, i + 4); } } }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); this.iR = new THREE.InstancedBufferAttribute(new Float32Array(ROWS * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iR', this.iR); g.instanceCount = 0; const R = sim.R;
+    this.mesh = R.addFx(g, R.fx({
+      name: 'coil', attrs: 'in vec4 iR;', uni: 'uniform highp sampler2D tCo;', vary: 'V vec3 vN; V vec4 vQ; V vec4 vX;', uniforms: { tCo: { value: t } },
+      vert: /* glsl */`
+        int row=int(iR.x+.5), k=int(floor(position.x+1e-4)); float f=position.x-float(k), t=uTime;
+        #define PK(j,m) texelFetch(tCo,ivec2(clamp(j,0,${NODES - 1}),row*3+m),0)
+        vec4 a=PK(k-1,0),b=PK(k,0),c=PK(k+1,0),d=PK(k+2,0); vec3 p=.5*(2.*b.xyz+(c.xyz-a.xyz)*f+(2.*a.xyz-5.*b.xyz+4.*c.xyz-d.xyz)*f*f+(3.*b.xyz-a.xyz-3.*c.xyz+d.xyz)*f*f*f), T=.5*((c.xyz-a.xyz)+2.*(2.*a.xyz-5.*b.xyz+4.*c.xyz-d.xyz)*f+3.*(3.*b.xyz-a.xyz-3.*c.xyz+d.xyz)*f*f);
+        T=dot(T,T)<1e-9?vec3(0,0,1):normalize(T); vec4 u0=mix(PK(k,1),PK(k+1,1),f), x0=mix(PK(k,2),PK(k+1,2),f); vec3 q=normalize(u0.xyz-T*dot(u0.xyz,T)), s=cross(q,T); float r=max(mix(b.w,c.w,f),0.), fin=position.z; vX=vec4(iR.y,u0.w,x0.y,fin);
+        if(fin<0.){ // the skin: lumps belong to the water and travel with it
+          vec3 dir=s*cos(position.y)+q*sin(position.y); float id=x0.x/max(iR.z,.2), rough=iR.y>1.5?1.:.45; float wob=(vnoise3(vec3(id*.55-t*.4,dir.xy*1.3+id*.13))-.5)*.62+(vnoise3(vec3(id*1.7+t*.9,dir.yz*2.6))-.5)*.28; if(iR.y>2.5) wob+=(vnoise3(vec3(id*1.1-t*5.,dir.xz*2.2))-.5)*.9; wpos=p+dir*r*(1.+wob*rough); vN=normalize(dir-T*wob*.25*rough); vQ=vec4(id,position.y,r,x0.x);
+        } else { float H=r*u0.w*0.+r*x0.z, saw=abs(fract(x0.x/max(iR.z,.2)*.55)-.5)*2.; float h=H*(.45+.75*saw*saw)*fin; vec3 sway=s*sin(x0.x/max(iR.z,.2)*1.3-t*5.)*.35*H*fin*fin; wpos=p+q*(r*.82+h)+T*h*.75+sway; vN=normalize(s+q*.15); vQ=vec4(x0.x/max(iR.z,.2),fin,H,x0.x); }`,
+      quick: '.7', ffns: BODY,
+      frag: /* glsl */`
+        vec3 v=normalize(vW-uCam), n=normalize(vN); float t=uTime;
+        if(vX.w>=0.){ if(vQ.z<.01) discard; float w=vX.w; if(dot(n,v)>0.) n=-n; float ray=abs(fract(vQ.x*2.2+w*.5)-.5)*2., g=vnoise(vec2(vQ.x*3.-t*3.,w*3.+vQ.x)); float a=smoothstep(1.02,.55,w+.32*(g-.5))*(.30+.55*pow(ray,3.)+.35*w); n=normalize(n+vec3(g-.5,.2,ray-.5)*.7); vec3 c=waterBody(n,v,.05,sat(.25*w+pow(ray,4.)*.35+smoothstep(.62,.8,g)*.6),0.); vec4 fg=fogAt(vW); c=mix(c,fg.rgb,fg.a); if(a<.02) discard; o=vec4(c,1.)*sat(a*1.25); return; }
+        if(vQ.z<.004||dot(n,v)>0.) discard; vec3 ring=vec3(vQ.x*1.6-t*.5,cos(vQ.y)*1.5,sin(vQ.y)*1.5); float g0=vnoise3(ring), g1=vnoise3(ring*vec3(2.1,2.3,2.3)+4.), g2=vnoise3(ring*vec3(5.3,6.,6.)+9.-vec3(t*2.,0,0)); n=normalize(n+(vec3(g0,g1,g2)-.5)*vec3(.55,.55,.35)); float dist=distance(vW,uCam);
+        float la=sat(1.-min(abs(g1-.5)*5.,abs(g2-.5)*6.+.15))*.75+g0*.35, k=vX.y, fo=smoothstep(1.02-.5*k,1.25-.25*k,la)*(.25+.75*sat(k*1.4))+k*k*.35*g2;
+        if(vX.x>2.5){ fo=sat(.35+.45*g1+.35*g2+.5*(k-.75)); } if(vX.x>.5&&vX.x<1.5){ // the dragon has scales, large on the back and wide plates under the belly
+          float dn=sin(vQ.y); vec2 q=vec2(vQ.y/6.2832*(dn<-.55?6.:18.),vQ.x*(dn<-.55?2.2:3.4)); float px=max(fwidth(vQ.x)*3.4,1e-4), vis=smoothstep(.42,.10,px); if(vis>0.){ vec2 s0=scaleAt(q), sx=scaleAt(q+vec2(.06,0.)), sy=scaleAt(q+vec2(0.,.06)); vec3 side=normalize(cross(n,vec3(0,1,0))+1e-4), up=cross(side,n); n=normalize(n+(side*(s0.x-sx.x)+up*(s0.x-sy.x))*3.2*vis); fo=max(fo,(1.-s0.y)*.38*vis); } fo=max(fo,pow(1.-clamp(-dot(v,n),0.,1.),3.)*.28);
+        }
+        vec3 c=waterBody(n,v,vX.x<.5?vQ.z*2.2+.25:vQ.z,sat(fo)*(vX.x>2.5?.95:.72),vX.z*(.10+.5*pow(la,3.))); vec4 fg=fogAt(vW); c=mix(c,fg.rgb,fg.a); o=vec4(c,1.);` }), { order: -5 }); this.mesh.visible = false;
+  }
+  /** kind: 0 an arm, 1 the dragon, 2 a whisker, 3 a column. fill(p, i, u) sets p.x, y, z, r, s and foam for every point. */
+  open(kind) { const i = this.rows.indexOf(null); if (i < 0) return null; const q = { i, kind, R: 1, P: Array.from({ length: NODES }, () => ({ x: 0, y: -99, z: 0, r: 0, s: 0, fo: 0, lit: 0, fin: 0, ux: 0, uy: 1, uz: 0 })), on: true }; this.rows[i] = q; return q; }
+  shut(q) { if (q && this.rows[q.i] === q) this.rows[q.i] = null; }
+  /** Turn the frames along the line so that nothing twists: up stays up where it can. */
+  frame(q) {
+    const P = q.P; let ux = 0, uy = 1, uz = 0; for (let i = 0; i < NODES; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(NODES - 1, i + 1)]; let x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l; const w = 0.10 * (1 - y * y); uy += w; let d = ux * x + uy * y + uz * z; ux -= x * d; uy -= y * d; uz -= z * d; d = Math.hypot(ux, uy, uz); if (d < 1e-4) { ux = 1; uy = 0; uz = 0; d = 1; } ux /= d; uy /= d; uz /= d; P[i].ux = ux; P[i].uy = uy; P[i].uz = uz; }
+  }
+  tick() {
+    let n = 0; const D = this.tex.image.data, A = this.iR.array; for (const q of this.rows) { if (!q || !q.on) continue; this.frame(q); let o = q.i * 3 * NODES * 4; for (let i = 0; i < NODES; i++, o += 4) { const p = q.P[i]; D[o] = p.x; D[o + 1] = p.y; D[o + 2] = p.z; D[o + 3] = i === 0 && q.kind !== 1 || i === NODES - 1 ? 0 : p.r; const a = o + NODES * 4, b = a + NODES * 4; D[a] = p.ux; D[a + 1] = p.uy; D[a + 2] = p.uz; D[a + 3] = p.fo; D[b] = p.s; D[b + 1] = p.lit; D[b + 2] = p.fin; } A[n * 4] = q.i; A[n * 4 + 1] = q.kind; A[n * 4 + 2] = q.R; n++; }
+    this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) { this.tex.needsUpdate = true; this.iR.needsUpdate = true; }
+  }
+}
+
+/** The head: a skull, a jaw that opens, brows, horns, teeth, and eyes that burn. One unit is the thickness of the neck. */
+export class Head {
+  constructor(sim) {
+    const C = new Clay({ k: 0.16 });
+    C.blob([0, 0.1, 0.35], [0.98, 0.92, 1.1], 0).blob([0, 0.28, 1.05], [0.80, 0.62, 0.95], 0).limb([0, 0.10, 1.5], [0, 0.0, 3.1], 0.56, 0.36, 0, { w: 1.25, bow: 0.04 }).blob([0, 0.16, 3.2], [0.40, 0.26, 0.34], 0);
+    for (const s of [-1, 1]) {
+      C.blob([s * 0.24, 0.34, 3.22], [0.15, 0.13, 0.2], 0, { k: 0.08 }).blob([s * 0.26, 0.38, 3.42], [0.07, 0.06, 0.09], 0, { sub: true, k: 0.05 }).limb([s * 0.50, 0.66, 0.75], [s * 0.36, 0.44, 2.15], 0.20, 0.09, 0, { k: 0.1 }).limb([s * 0.52, -0.16, 2.9], [s * 0.80, -0.10, 0.9], 0.10, 0.18, 0, { k: 0.1 }).blob([s * 0.78, 0.0, 0.62], [0.34, 0.48, 0.6], 0, { k: 0.16 }).blob([s * 0.60, 0.40, 1.42], [0.17, 0.12, 0.22], 0, { sub: true, k: 0.06 });
+      C.blob([s * 0.575, 0.41, 1.44], [0.15, 0.13, 0.20], 3, { k: 0.01 });
+      C.chain([[s * 0.42, 0.72, 0.55, 0.19], [s * 0.66, 1.28, -0.15, 0.15], [s * 0.78, 1.55, -1.15, 0.11], [s * 0.70, 2.05, -2.15, 0.07], [s * 0.52, 2.65, -2.75, 0.02]], 2, { k: 0.09 }).limb([s * 0.72, 1.42, -0.55], [s * 1.05, 2.05, -0.95], 0.10, 0.02, 2, { k: 0.08 });
+      for (let i = 0; i < 3; i++) C.limb([s * 0.82, 0.32 - i * 0.34, 0.42 - i * 0.06], [s * (1.75 - i * 0.12), 0.72 - i * 0.62, -0.95 - i * 0.12], 0.20, 0.03, 2, { k: 0.07, w: 0.55, side: [0, 1, 0.3] });
+      for (const [z, h, r] of [[3.02, 0.52, 0.085], [2.62, 0.26, 0.06], [2.30, 0.34, 0.07], [1.98, 0.24, 0.055], [1.68, 0.24, 0.05]]) C.limb([s * (0.38 + (3 - z) * 0.09), -0.18, z], [s * (0.36 + (3 - z) * 0.09), -0.22 - h, z - 0.05], r, 0.012, 2, { k: 0.02 });
+      for (const [z, h, r] of [[2.86, 0.36, 0.07], [2.46, 0.22, 0.055], [2.12, 0.24, 0.055], [1.80, 0.18, 0.05]]) C.limb([s * (0.33 + (2.9 - z) * 0.10), -0.62, z], [s * (0.36 + (2.9 - z) * 0.10), -0.60 + h, z], r, 0.012, 1.5, { k: 0.02 });
+    }
+    C.limb([0, -0.62, 0.65], [0, -0.80, 2.85], 0.46, 0.24, 1, { w: 1.45, k: 0.12 }).chain([[0, -0.95, 2.7, 0.14], [0, -1.45, 2.25, 0.09], [0, -1.75, 1.45, 0.02]], 1, { k: 0.1 }).limb([0, -0.52, 1.0], [0, -0.44, 2.5], 0.22, 0.10, 1, { w: 1.7, k: 0.05 });
+    const S = C.mesh(new Sculpt(), 0.075), n = S.p.length / 3, k = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const b = S.b[i * 4]; k[i * 2] = b === 1 || b === 1.5 ? 1 : 0; k[i * 2 + 1] = b === 3 ? 2 : b === 2 || b === 1.5 ? 1 : 0; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(S.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(S.n, 3)); g.setAttribute('aK', new THREE.BufferAttribute(k, 2)); g.setIndex(S.i); this.n = n;
+    this.u = { uJaw: { value: 0 }, uLit: { value: 0 }, uScale: { value: 1 } }; this.m = new THREE.Matrix4(); const R = sim.R;
+    this.mesh = R.addFx(g, R.fx({
+      name: 'wyrm', attrs: 'in vec2 aK;', uni: 'uniform float uJaw,uLit,uScale;', vary: 'V vec3 vN; V vec3 vP; V vec2 vK;', uniforms: this.u, quick: '.7', ffns: BODY,
+      vert: /* glsl */`vec3 p=position, n=normal; if(aK.x>.5){ float a=uJaw; vec3 h=vec3(0,-.30,.55), q=p-h; float c=cos(a), s=sin(a); p=h+vec3(q.x,q.y*c-q.z*s,q.y*s+q.z*c); n=vec3(n.x,n.y*c-n.z*s,n.y*s+n.z*c); } if(aK.y>.5&&aK.y<1.5&&p.z<.3){ float w=sat((.3-p.z)*.4); p.x+=sin(uTime*3.4+p.z*2.4)*.10*w*sign(p.x+1e-3); p.y+=sin(uTime*2.9+p.z*2.)*.08*w; } float wob=(vnoise3(p*1.7+vec3(0,0,uTime*1.6))-.5)*.09; if(aK.y<.5) p+=n*wob; vP=p; vK=aK; wpos=(modelMatrix*vec4(p,1.)).xyz; vN=normalize(mat3(modelMatrix)*n);`,
+      frag: /* glsl */`vec3 v=normalize(vW-uCam), n=normalize(vN); if(dot(n,v)>0.) discard; float t=uTime; if(vK.y>1.5){ vec3 c=mix(vec3(.4,2.6,2.4),vec3(5.,4.6,2.2),pow(max(dot(-v,n),0.),4.))*(1.+uLit*2.); vec4 fg=fogAt(vW); o=vec4(mix(c,fg.rgb,fg.a*.6),1.); return; }
+        vec3 q=vP; float g0=vnoise3(q*2.2+vec3(0,0,t*1.4)), g1=vnoise3(q*4.6+vec3(3.,0,t*2.4)), g2=vnoise3(q*11.+vec3(0,5.,t*4.)); n=normalize(n+(vec3(g0,g1,g2)-.5)*vec3(.42,.42,.3)); float f=clamp(-dot(v,n),0.,1.), la=sat(1.-min(abs(g1-.5)*5.,abs(g2-.5)*6.+.15))*.7+g0*.35;
+        float hard=smoothstep(.5,1.,vK.y), fo=smoothstep(.98,1.25,la)*.5+pow(1.-f,3.)*.22; { vec2 q2=vec2(atan(vP.x,vP.y+.2)*2.6,vP.z*3.2); vec2 s0=scaleAt(q2), sx=scaleAt(q2+vec2(.06,0.)), sy=scaleAt(q2+vec2(0.,.06)); float vis=(1.-hard)*smoothstep(1.6,.9,vP.z)*smoothstep(.6,.15,fwidth(q2.y)); vec3 side=normalize(cross(n,vec3(0,1,0))+1e-4); n=normalize(n+(side*(s0.x-sx.x)+cross(side,n)*(s0.x-sy.x))*2.6*vis); fo=max(fo,(1.-s0.y)*.35*vis); } fo=mix(fo,.30+.35*g1,hard*.8); vec3 c=waterBody(n,v,uScale*mix(.85,.16,hard),sat(fo)*.8,uLit*.18*la); if(vP.z>1.2&&abs(vP.x)<.55&&vP.y<-.10&&vP.y>-.75) c=mix(c,S(18.,120.,150.)*(uAmbSky+uKeyCol*.2)*.8+S(60.,230.,255.)*uLit*.35,.55); vec4 fg=fogAt(vW); c=mix(c,fg.rgb,fg.a); o=vec4(c,1.);` }), { order: -4, matrix: this.m }); this.mesh.visible = false;
+  }
+  put(p, f, up, s) { const x = V3().crossVectors(up, f).normalize(), y = V3().crossVectors(f, x); this.m.makeBasis(x.multiplyScalar(s), y.multiplyScalar(s), f.clone().multiplyScalar(s)); this.m.setPosition(p); this.u.uScale.value = s; }
+}
