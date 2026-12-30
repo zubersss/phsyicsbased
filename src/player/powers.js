@@ -12,19 +12,19 @@ import { Tide } from './tide.js';
 import { twist, defoliate } from './twister.js';
 import { EDGE } from '../world/shape.js';
 
-const UP = V3(0, 1, 0), C = { wind: V3(0.4, 1.0, 0.72), storm: V3(0.42, 0.66, 1.7), time: V3(1.0, 0.72, 0.26), space: V3(0.62, 0.32, 1.1), grav: V3(1.0, 0.42, 0.75), water: V3(0.32, 0.78, 1.0) }, SLOTS = ['a', 'b', 'c', 'd'], ACTS = ['wind', 'storm', 'time', 'space', 'gravity', 'water'];
+const UP = V3(0, 1, 0), C = { wind: V3(0.4, 1.0, 0.72), storm: V3(0.42, 0.66, 1.7), time: V3(1.0, 0.72, 0.26), space: V3(0.62, 0.32, 1.1), grav: V3(1.0, 0.42, 0.75), water: V3(0.32, 0.78, 1.0) }, SLOTS = ['a', 'b', 'c', 'd'], SHRED = 3.3, ACTS = ['wind', 'storm', 'time', 'space', 'gravity', 'water'];
 const lin = (a, b) => ({ at: u => lerp(a, b, u), pos: v => clamp((v - a) / (b - a)) }), log = (a, b) => ({ at: u => a * Math.pow(b / a, u), pos: v => clamp(Math.log(v / a) / Math.log(b / a)) }), COL = [C.wind, C.storm, C.time, C.space, C.grav, C.water], size = (a, d) => ({ id: 'Size', def: d, ...log(a, 300), show: v => `${Math.round(v)} m` });
 /** Weight runs from nothing, through normal at two fifths of the way, to a thousand times normal. */
 const weight = { id: 'Weight', def: 0, at: u => u < 0.03 ? 0 : u < 0.4 ? (u - 0.03) / 0.37 : u < 0.435 ? 1 : Math.pow(1000, (u - 0.435) / 0.565), pos: v => v <= 0 ? 0 : v < 1 ? 0.03 + v * 0.37 : v === 1 ? 0.417 : clamp(0.435 + Math.log(v) / Math.log(1000) * 0.565), show: v => v <= 0 ? 'Floating' : v === 1 ? 'Normal' : v < 10 ? `${v.toFixed(1)}×` : `${Math.round(v)}×` };
 /** Which buttons reach wider the longer they are held. */
-const GROW = ['bd', 'd', 'a', 'abd', 'bcd', 'cd'];
+const GROW = ['bd', 'd', 'a', 'ab', 'bcd', 'cd'];
 /** What each tool starts from: how wide, and how hard. */
 const _v = V3();
 export const DIALS = [
   [size(10, 60), { id: 'Wind speed', def: 70, ...lin(20, 150), show: v => `${Math.round(v * 3.6)} km/h` }],
   [size(20, 80), { id: 'Fury', def: 3, ...lin(1, 10), show: v => `${v.toFixed(v < 9.95 ? 1 : 0)}×` }],
   [size(10, 40), { id: 'Speed', def: 20, ...log(1, 300), show: v => `${v < 10 ? v.toFixed(1) : Math.round(v)}×` }],
-  [size(4, 24), { id: 'Blink reach', def: 120, ...log(10, 500), show: v => `${Math.round(v)} m` }],
+  [size(4, 24), { id: 'Reach', def: 160, ...log(20, 400), show: v => `${Math.round(v)} m` }],
   [size(10, 60), weight],
   [{ id: 'Dragon', def: 40, ...log(8, 200), show: v => `${Math.round(v)} m long` }, { id: 'Distance', def: 17, ...log(6, 90), show: v => `${Math.round(v)} m away` }],
 ];
@@ -63,7 +63,7 @@ export class Powers {
 
   /** What the crosshair is on: a body, a creature, a tree, a rock, water, the ground or the clouds. */
   look() {
-    const S = this.s, cam = S.R.cam, a = this.aim, pl = S.player; a.o.copy(cam.position); a.d.copy(this.ray ? this.ray.d : pl.dir); a.body = a.tree = a.rock = a.who = null; a.water = false; a.sky = null; const skip = V3().subVectors(V3(pl.p.x, pl.p.y + 1, pl.p.z), a.o).dot(a.d); const from = a.o.clone().addScaledVector(a.d, Math.max(0, skip)); const max = 540; let t = S.terrain.raycast(from, a.d, max); if (t < 0) t = Infinity; a.n.set(0, 1, 0); let src = t < Infinity ? 'ground' : null;
+    const S = this.s, cam = S.R.cam, a = this.aim, pl = S.player; a.o.copy(cam.position); a.d.copy(this.ray ? this.ray.d : pl.dir); if (S.bend.on) { const t = S.bend.ray(a.o, a.d); S.bend.inv(a.o, a.o); a.d.subVectors(t, a.o).normalize(); } a.body = a.tree = a.rock = a.who = null; a.water = false; a.sky = null; const skip = V3().subVectors(V3(pl.p.x, pl.p.y + 1, pl.p.z), a.o).dot(a.d); const from = a.o.clone().addScaledVector(a.d, Math.max(0, skip)); const max = 540; let t = S.terrain.raycast(from, a.d, max); if (t < 0) t = Infinity; a.n.set(0, 1, 0); let src = t < Infinity ? 'ground' : null;
     const h = S.phys.ray(from, a.d, Math.min(max, t + 1), k => k.handle !== pl.col.handle && !S.phys.land.has(k.handle) && !(this.held?.body && S.phys.byCol.get(k.handle) === this.held.body)); if (h && h.t < t) { t = h.t; a.n.copy(h.n); src = 'solid'; a.body = h.body || null; const o = S.destroy.byCol.get(h.col.handle); if (o) { if (o.type === 'rock') a.rock = o; else a.tree = o; } if (a.body?.tree) a.tree = a.body.tree; if (a.body?.wood) a.tree = null; }
     const w = this.who(from, a.d, Math.min(t, 90)); if (w) { a.who = w.a; t = w.t; src = 'who'; a.body = a.tree = a.rock = null; } if (a.d.y < 0) { const lv = S.terrain.waterLevel(from.x + a.d.x * Math.min(t, max), from.z + a.d.z * Math.min(t, max)); if (lv > -50 && from.y > lv) { const tw = (lv - from.y) / a.d.y; if (tw < t && S.terrain.depth(from.x + a.d.x * tw, from.z + a.d.z * tw) > 0) { t = tw; a.water = true; src = 'water'; a.body = a.tree = a.rock = a.who = null; } } }
     if (t === Infinity) { a.sky = S.sky.aim(from, a.d); t = 60; } a.kind = src; a.p.copy(from).addScaledVector(a.d, t); a.dist = t; if (src === 'ground') S.terrain.normal(a.p.x, a.p.z, a.n); return a;
@@ -265,24 +265,22 @@ export class Powers {
     const S = this.s, M = S.magic, pl = S.player, D = this.size;
     if (k === 'a') {
       if (ph === 'down') { this.drew = 0; this.sw = null; } if (ph !== 'up') { this.castT = S.time + 0.2; if (!this.drew) S.ui.edge(this.stroke()); return; }
-      const L = this.stroke(); this.spot = null; if (this.quiet || this.drew) { S.ui.edge(null); return; } this.cleave(L);
+      const L = this.stroke(); this.spot = null; if (this.quiet || this.drew) { S.ui.edge(null); return; } if (this.heldT > SHRED) { S.ui.edge(null); if (this.ready('storm', 1.2)) this.thousand(this.centre(A, 1), 42); return; } this.cleave(L);
     }
     if (k === 'b') {
       const K = this.pocket; if (K.full && !K.busy) { if (ph !== 'up') { this.ghost ||= { t: 0 }; this.ghost.r = K.items.r; const p = A.dist > 400 || A.sky ? V3(pl.p.x + A.d.x * (K.items.r + 6), 0, pl.p.z + A.d.z * (K.items.r + 6)) : A.p.clone(); this.ghost.p = p.setY(S.terrain.height(p.x, p.z)); this.castT = S.time + 0.2; return; } const p = this.ghost?.p; this.ghost = null; if (this.quiet || !p) return; this.act('hurl'); if (K.drop(p)) { S.audio?.at('blink', p, 1); S.note('unfold'); } return; }
       if (K.busy) return; if (ph !== 'up') { this.place(ph, A); if (this.ghost) this.ghost.r = Math.min(D / 2, 70); return; } if (!this.place(ph, A)) return; const c = this.centre(A), r = Math.min(D / 2, 70); c.y = Math.max(c.y - 0.3, S.terrain.height(c.x, c.z)); this.act('grab'); const n = K.take(c, r); if (!n) { S.audio?.at('fizzle', this.tip, 0.6); return; } S.audio?.at('well', c, 0.8); S.fx.burst(PT.VOID, c, 90, { r: r * 0.9, speed: 3, up: 3, life: 1.4, size: 0.08 }); M.ripple(c, -0.05, 1.4); M.shock(V3(c.x, S.terrain.height(c.x, c.z), c.z), r * 1.1, C.space, 0.7); M.shake = 0.4; S.note('pocketed'); if (K.items.houses.length) S.note('relocation');
     }
-    if (k === 'c') {
-      if (ph === 'down') this.mark = null; if (ph !== 'up') { const t = this.landing(A); if (!this.mark) { this.mark = M.pool(t.p, 2, C.space.clone().multiplyScalar(2.2)); } const m = this.mark, far = t.p.distanceTo(S.R.cam.position); m.p.copy(t.p); m.r = clamp(far * 0.06, 1.6, 22); M.bolt(t.p, t.p.clone().add(V3(0, clamp(far * 0.12, 2.4, 40), 0)), { w: 0.02 + far * 0.0008, col: C.space, life: 0.05, branches: 0, jag: 0, flick: false }); this.castT = S.time + 0.2; S.ui.reach = t.d; return; }
-      const m = this.mark; this.mark = null; if (!m) return; M.drop(m); S.ui.reach = 0; if (this.quiet || !this.ready('blink', 0.3)) return; const from = pl.p.clone(), to = this.landing(A).p, L = from.distanceTo(to); M.shell(SHELL.AURA, from.clone().add(V3(0, 1, 0)), 1.1, { life: 0.5, k: 0.8 }); S.fx.burst(PT.VOID, from.clone().add(V3(0, 1, 0)), 40, { r: 0.7, speed: 2.4, life: 0.9, size: 0.05 }); M.ribbonShot(from.clone().add(V3(0, 1.2, 0)), to.clone().add(V3(0, 1.2, 0)), V3(0.9, 0.5, 1.7), 0.09);
-      this.act('slash'); pl.teleport(to); pl.v.multiplyScalar(0.3).addScaledVector(A.d, 5); pl.pivot.set(to.x, to.y + 1.6, to.z); S.fx.burst(PT.VOID, to.clone().add(V3(0, 1, 0)), 40, { r: 0.3, speed: 5, life: 0.6, size: 0.05 }); M.ripple(to.clone().add(V3(0, 1, 0)), 0.05, 2); S.audio?.at('blink', to, 1); if (L > 300) S.note('farstep');
-    }
-    if (k === 'd' && this.place(ph, A) && this.ready('storm', 1.2)) this.thousand(this.centre(A, 1), D / 2);
-    void dt;
+    if (k === 'c' || k === 'd') this.fold(k, ph, A, dt);
   }
-  /** The spot a blink would reach. */
-  landing(A) {
-    const S = this.s, pl = S.player, max = this.force, o = V3(pl.p.x, pl.p.y + 1.3, pl.p.z), end = A.sky || A.dist > max ? A.o.clone().addScaledVector(A.d, max + A.o.distanceTo(o)) : A.p.clone(), d = V3().subVectors(end, o), L0 = Math.min(d.length(), max); d.normalize(); let L = L0, n = UP; const h = S.phys.ray(o, d, L0, c => c.handle !== pl.col.handle); if (h) { L = Math.max(0.3, h.t - 0.6); n = h.n.y > 0.4 ? h.n : UP; } const g = S.terrain.raycast(o, d, L); if (g > 0 && g < L) { L = Math.max(0.3, g - 0.4); n = UP; }
-    const p = o.addScaledVector(d, L); p.x = clamp(p.x, 12 - EDGE, EDGE - 12); p.z = clamp(p.z, 12 - EDGE, EDGE - 12); p.y = Math.max(p.y - 1.1, S.terrain.height(p.x, p.z) + 0.05, S.terrain.waterLevel(p.x, p.z) - 0.2); return { p, n: n.clone(), d: L };
+  /** Bend and stretch are one thing pulled two ways. It moves only while he holds it, as far as he wants, and stays like that when he lets go; a tap lets it spring back. */
+  fold(k, ph, A, dt) {
+    const S = this.s, B = S.bend, pl = S.player, sg = k === 'c' ? 1 : -1; if (ph === 'down') { this.bT = 0; const w = V3(A.p.x - pl.p.x, 0, A.p.z - pl.p.z).normalize(); this.same = B.on && !B.going && w.dot(B.d) > 0.75; if (B.on && !this.same) B.close(true); this.act('rift', true); S.audio?.loop('hold', 1); }
+    if (ph !== 'up') {
+      this.bT += dt; this.castT = S.time + 0.2; if (!B.on) { const m = this.force, f0 = A.kind === 'ground' || A.kind === 'water' ? smooth(-0.17, -0.04, A.d.y) : 0, far = A.sky || A.dist > m || f0 > 0, reach = far && !A.sky && A.dist < m ? lerp(A.dist, m, f0) : m, p = far ? V3(pl.p.x + A.d.x * reach, 0, pl.p.z + A.d.z * reach) : A.p.clone(); p.y = S.terrain.height(p.x, p.z); const L = Math.hypot(p.x - pl.p.x, p.z - pl.p.z); if (L < 14) p.set(pl.p.x + A.d.x * 14, 0, pl.p.z + A.d.z * 14); if (B.open(pl.p, p)) { S.audio?.at('well', pl.p, 0.4); S.note(sg > 0 ? 'fold' : 'longroad'); S.ui.buzz(20); } return; }
+      if (B.going || this.bT < 0.2) return; const y = this.pull; B.want = clamp(B.want + dt * (y ? y * 1.1 : sg * 0.36 * (B.want * sg < 0 ? 2 : 1)), -1, 1); const n = Math.round(B.want * 10); if (n !== this.bN) { this.bN = n; S.ui.buzz(4); } return;
+    }
+    this.stop('rift'); this.pull = 0; S.audio?.loop('hold', 0); if (this.bT < 0.2 && this.same && !this.quiet) { B.close(); S.audio?.at('unfreeze', pl.p, 0.5); }
   }
   /** Hundreds of planes in two and a half seconds. Everything inside hangs, cut to pieces, until it ends. */
   thousand(c, r) {

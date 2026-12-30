@@ -1,6 +1,7 @@
 // GLSL shared by every shader in the game.
 import { FIELDS_GLSL } from '../physics/fields.js';
 import { EBB_GLSL } from '../world/ebb.js';
+import { BEND_GLSL } from '../world/bend.js';
 import { SPRINGS } from '../world/places.js';
 import { LAND, N } from '../world/shape.js';
 
@@ -61,6 +62,7 @@ vec4 stateAt(vec2 xz){ return textureLod(tState,xz/LAND+.5,0.); }
 vec2 digAt(vec2 xz){ return uDug>.5&&inBox(xz)?textureLod(tDig,xz/WORLD+.5,0.).rg:vec2(0); }
 ${FIELDS_GLSL}
 ${EBB_GLSL}
+${BEND_GLSL}
 `;
 
 /** What the ground looks like. Grass samples this at its root so blades melt into the painting. */

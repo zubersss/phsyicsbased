@@ -78,9 +78,9 @@ export class Renderer {
   surface({ name, attrs = '', uni = '', vary = '', fns = '', vert, was = '', alpha = '', alphaS = alpha, frag, uniforms = {}, side = THREE.FrontSide, flip = false, shadowSide }) {
     if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); // see the constructor
     // `was` works out `wold`, where this point stood in the last picture; without it the point is taken to belong to the still world
-    this.uses(uniforms); const u = { ...this.u, ...uniforms }; if (was === 'drift') { attrs += ' in vec4 iM,iW;'; was = 'wold=wpos-iM.xyz-cross(iW.xyz,wpos-vec3(iA.w,iB.w,iC.w));'; } if (was) vary += '\n#ifndef SHADOW\nV vec3 vMo;\n#endif\n';
+    this.uses(uniforms); const u = { ...this.u, ...uniforms, ...(this.rigid && { uRig: this.rigid }) }; if (was === 'drift') { attrs += ' in vec4 iM,iW;'; was = 'wold=wpos-iM.xyz-cross(iW.xyz,wpos-vec3(iA.w,iB.w,iC.w));'; } if (was) vary += '\n#ifndef SHADOW\nV vec3 vMo;\n#endif\n';
     const make = (name, u, attrs, first) => {
-    const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${first}\n${vert}\n${was ? `#ifndef SHADOW\nvec3 wold=wpos; ${was} vMo=(wold-wpos)*uStir;\n#endif\n` : ''}vW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); }`;
+    const vs = `#define V out\n${COMMON}\n${/groundAt/.test(vert) ? GROUND : ''}\n${uni}\n${attrs}\nV vec3 vW; V vec3 vN;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position,wnor=vec3(0,1,0);\n${first}\n${vert}\n${was ? `#ifndef SHADOW\nvec3 wold=wpos; ${was} vMo=(wold-wpos)*uStir;\n#endif\n` : ''}vW=wpos; vN=wnor; gl_Position=projectionMatrix*viewMatrix*vec4(seenAt(wpos),1.); }`;
     const head = `#define V in\n#ifdef SHADOW\n#define LEAFT 0.\n#else\n#define LEAFT mod(uFrame,16.)*.61803\n#endif\n${COMMON}\n${OCT}\n${uni}\nV vec3 vW; V vec3 vN;\n${vary}\n`;
     const main = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side, fragmentShader: `${head}${GROUND}\n${MATS}\n${fns}\nlayout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;\nvoid main(){ vec3 albedo=vec3(.5),N=normalize(vN); float gloss=.08,emis=0.,trans=0.,ao=1.,metal=0.;\n${alpha}\n${flip ? 'if(!gl_FrontFacing) N=-N;' : ''}\n${frag}\n oA=vec4(sqrt(clamp(albedo*ao,0.,1.)),metal>.02?.5+.5*metal:clamp(trans,0.,.98)*.5); oB=vec4(octE(normalize(N)),gloss,emis); ${was ? 'vec4 q0=uPNJ*vec4(vW,1.), q1=q0+uPNJ*vec4(vMo,0.); oC=vec4(q1.w>.05&&q0.w>.05?(q1.xy/q1.w-q0.xy/q0.w)*.5:vec2(0),0.,1.);' : 'oC=vec4(0);'} }` });
     const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alphaS}\n oA=vec4(1.); }` });
@@ -93,7 +93,7 @@ export class Renderer {
     if (this.smooth) vary = vary.replace(/\bflat V\b/g, 'V'); this.uses(uniforms); const pre = blend === 'none' ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: blend === 'add' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
     return new THREE.ShaderMaterial({
       name, glslVersion: THREE.GLSL3, uniforms: { ...this.u, ...uniforms }, depthTest: false, depthWrite: false, transparent: true, side, defines, ...pre,
-      vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(wpos,1.); vZ=gl_Position.w; }`,
+      vertexShader: `#define V out\n${COMMON}\n${uni}\n${vuni}\n${attrs}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\nvoid main(){ vec3 wpos=position;\n${vert}\nvW=wpos; gl_Position=projectionMatrix*viewMatrix*vec4(seenAt(wpos),1.); vZ=gl_Position.w; }`,
       fragmentShader: `#define V in\n${COMMON}\n${ATMOS}\n${SHADOWS}\n${VIEW}\nuniform sampler2D tScene,tLin;\n${SEEN}\n${uni}\nV vec3 vW; V float vZ;\n${vary}\n${fns}\n${ffns}\nlayout(location=0) out vec4 o; layout(location=1) out vec4 oQ;\nvoid main(){ vec2 suv=gl_FragCoord.xy/uRes; float sz=texture(tLin,suv).r; oQ=vec4(0); ${soft ? 'if(vZ>sz) discard;' : ''} o=vec4(0);\n${frag}\n{ float qk=sat(${quick}); oQ=vec4(qk,0.,0.,max(o.a,qk)); } }`,
     });
   }
@@ -140,7 +140,7 @@ export class Renderer {
     const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; if (matrix) m.matrixWorld = matrix; this.fxScene.add(m); return m;
   }
   /** Queue a point light for this frame. `air` is how much of it the mist catches. */
-  light(p, radius, r, g, b, air = 1) { this.lights.push({ x: p.x, y: p.y, z: p.z, radius, r, g, b, air, d: 0 }); }
+  light(p, radius, r, g, b, air = 1) { if (this.bend?.on) { const k = this.bend.dim(p); r *= k; g *= k; b *= k; p = this.bend.out(p); } this.lights.push({ x: p.x, y: p.y, z: p.z, radius, r, g, b, air, d: 0 }); }
 
   /** Extra declarations for effects that light themselves in the vertex shader. */
   get fxVertexExtras() { return `${ATMOS}\n${SHADOWS}`; }
@@ -315,7 +315,7 @@ export class Renderer {
         // where a power reaches, its light lies on whatever is there, brightest towards the rim and drifting like light under water
         for(int i=0;i<4;i++){ vec4 q=uPoolP[i]; if(q.w<=0.) break; float r=distance(P,q.xyz)/q.w; if(r>=1.) continue; float m=1.-abs(vnoise(P.xz*.16+uTime*.23)-vnoise(P.zx*.16+9.-uTime*.19))*2.6; float hi=smoothstep(40.,260.,distance(P,uCam)); r+=.10*hi*(vnoise(P.xz*.045+uTime*.12)+.5*vnoise(P.xz*.13-uTime*.2)-.75); c+=(al*mix(1.,1.25,hi)+.035+.03*hi)*uPoolC[i].rgb*smoothstep(1.,mix(.93,.80,hi),r)*(.26+mix(1.15,2.8,hi)*pow(max(r,0.),mix(7.,6.,hi)))*(.45+1.3*sat(m)*sat(m))*(dot(uKeyCol,vec3(.36))+uAmbSky.g+.12); }
         // light rippling on the river bed
-        if(P.y<wl-.02&&wl>-50.){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
+        if(P.y<wl-.02&&wl>-50.&&uFd2.w<.5){ float dp=wl-P.y; vec2 q=P.xz*.9+uKeyDir.xz*dp; float ca=1.-abs(vnoise(q*1.6+uTime*.55)-vnoise(q*1.6+7.-uTime*.45))*3.; c+=al*sun*pow(sat(ca),4.)*1.2*exp(-dp*.5); c*=mix(vec3(1),vec3(.42,.74,.72),sat(dp*.55)); }
         c+=al*em;
         // where a blade has just passed: a thread of light on everything it went through, there at once, however long the pieces take to notice
         for(int i=0;i<uKn;i++){ float h=abs(dot(P,uKp[i].xyz)-uKp[i].w), w=.010+z*.0011; if(h>w*9.) continue; vec3 q=P-uKo[i].xyz; float r=length(q), t=uKo[i].w; if(r>uKm[i].w||r>t*1100.||dot(q,uKm[i].xyz)<r*.42) continue; float e=t-r/1100.; c+=(mix(vec3(1.7,.9,3.2),vec3(2.8,2.6,3.4),exp(-e*9.))*smoothstep(w,w*.35,h)+vec3(.42,.16,.85)*exp(-h/w*.7)*.5)*exp(-e*2.1)*smoothstep(1.35,.9,e)*1.6; }
@@ -503,7 +503,7 @@ export class Renderer {
   }
   setCam(cam, w, h) {
     const u = this.u; if (cam === this.cam) { cam.matrixWorldAutoUpdate = true; cam.updateMatrixWorld(true); } cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    u.uCam.value.setFromMatrixPosition(cam.matrixWorld); u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uIVP.value.copy(u.uVP.value).invert(); u.uRes.value.set(w, h); this.frustum.setFromProjectionMatrix(u.uVP.value);
+    u.uCam.value.setFromMatrixPosition(cam.matrixWorld); u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uIVP.value.copy(u.uVP.value).invert(); u.uRes.value.set(w, h); this.frustum.setFromProjectionMatrix(u.uVP.value); if (this.bend?.on) { const m = this.bend.reach(); for (const p of this.frustum.planes) p.constant += m; } this.veil.off = !!this.bend?.on;
     cam.matrixWorldAutoUpdate = false;
   }
   geometryPass(v, cam) { this.begin(this.scene, cam, v.g); }

@@ -13,7 +13,7 @@ export class Veil {
   }
   /** Is something r wide and no higher than `top` wholly behind the land? */
   hides(x, top, z, r) {
-    if (!this.on) return false; const dx = x - this.x, dz = z - this.z, d = Math.sqrt(dx * dx + dz * dz), near = d - r; if (near < D0 * 1.6) return false;
+    if (!this.on || this.off) return false; const dx = x - this.x, dz = z - this.z, d = Math.sqrt(dx * dx + dz * dz), near = d - r; if (near < D0 * 1.6) return false;
     const h = top - this.y, a = h / (h > 0 ? near : d + r), i = Math.min(M - 1, Math.log(near / D0) / LG | 0), b = (Math.atan2(dx, dz) / TAU + 1) * N, w = r / near / TAU * N + 0.01; if (w > N / 4) return false;
     for (let k = Math.floor(b - w), z1 = Math.ceil(b + w); k <= z1; k++) { const j = (k + N) % N; if (this.at[j] < this.n - 3 || this.t[j * M + i] <= a) return false; } return true;
   }
