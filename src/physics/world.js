@@ -60,16 +60,16 @@ export class PropBatch {
   see(R) { if (this.view) this.sort(this.view, R, false); }
   cast(c, R) { if (this.sh[c]) this.sort(this.sh[c], R, true, [0, 0.05, 0.16][c]); }
   sort(l, R, shade, least = 0) { // least: what is smaller than this throws no shadow that would fill a point of the map
-    const a = this.data, e = (this.now ? this.n : this.max) * 16, M = this.mid, old = this.was, Q = this.now ? this.ball : null, far = shade ? null : this.dim, b0 = l.buf.array, D0 = shade ? null : l.mv.array, b1 = far?.buf.array, D1 = far?.mv.array, eye = R.cam?.position, reach = R.fineTo || 26; let n0 = 0, h0 = 0, n1 = 0, h1 = 0;
+    const a = this.data, e = (this.now ? this.n : this.max) * 16, M = this.mid, old = this.was, Q = this.now ? this.ball : null, far = shade ? null : this.dim, b0 = l.buf.array, D0 = shade ? null : l.mv.array, b1 = far?.buf.array, D1 = far?.mv.array, eye = R.cam?.position, reach = R.fineTo || 26; let n0 = 0, h0 = 0, n1 = 0, h1 = 0, f0 = false, f1 = false;
     for (let o = 0; o < e; o += 16) {
       const k = Math.max(a[o] * a[o] + a[o + 4] * a[o + 4] + a[o + 8] * a[o + 8], a[o + 1] * a[o + 1] + a[o + 5] * a[o + 5] + a[o + 9] * a[o + 9], a[o + 2] * a[o + 2] + a[o + 6] * a[o + 6] + a[o + 10] * a[o + 10]); if (k === 0) continue;
       let r = Math.sqrt(k) * this.rad, x = a[o] * M.x + a[o + 1] * M.y + a[o + 2] * M.z + a[o + 3], y = a[o + 4] * M.x + a[o + 5] * M.y + a[o + 6] * M.z + a[o + 7], z = a[o + 8] * M.x + a[o + 9] * M.y + a[o + 10] * M.z + a[o + 11]; if (Q) { const j = o / 4; if (Q[j + 3]) { x = Q[j]; y = Q[j + 1]; z = Q[j + 2]; r = Q[j + 3]; } } if (r < least || !(shade ? R.casts(x, y, z, r, this.crown) : R.sees(x, y, z, r))) continue; if (eye && !shade && r < 1) { const u = x - eye.x, v = y - eye.y, w = z - eye.z; if (r * r < (u * u + v * v + w * w) * 3e-6) continue; } // smaller than a point of the picture: // a part of a thing is where that part is, not where the whole would be
-      if (far && eye) { const u = x - eye.x, v = y - eye.y, w = z - eye.z, d = reach + r; if (u * u + v * v + w * w > d * d) { for (let i = 0; i < 16; i++) b1[n1 + i] = a[o + i]; n1 += 16; if (drift(D1, n1 / 2 - 8, a, o, old, o)) h1 = n1 / 2; continue; } }
-      for (let i = 0; i < 16; i++) b0[n0 + i] = a[o + i]; n0 += 16; if (D0 && drift(D0, n0 / 2 - 8, a, o, old, o)) h0 = n0 / 2;
+      if (far && eye) { const u = x - eye.x, v = y - eye.y, w = z - eye.z, d = reach + r; if (u * u + v * v + w * w > d * d) { for (let i = 0; i < 16; i++) { const v = a[o + i]; if (b1[n1 + i] !== v) { b1[n1 + i] = v; f1 = true; } } n1 += 16; if (drift(D1, n1 / 2 - 8, a, o, old, o)) h1 = n1 / 2; continue; } }
+      for (let i = 0; i < 16; i++) { const v = a[o + i]; if (b0[n0 + i] !== v) { b0[n0 + i] = v; f0 = true; } } n0 += 16; if (D0 && drift(D0, n0 / 2 - 8, a, o, old, o)) h0 = n0 / 2;
     }
-    this.fill(l, n0, h0); if (far) this.fill(far, n1, h1); if (!shade && !this.now) old.set(e < a.length ? a.subarray(0, e) : a);
+    this.fill(l, n0, h0, f0); if (far) this.fill(far, n1, h1, f1); // what is there already is not sent again if (!shade && !this.now) old.set(e < a.length ? a.subarray(0, e) : a);
   }
-  fill(l, n, hot) { if (l.rack) { if (n) l.rack.put(l.k, l.id, l.buf.array, n / 16, l.mv?.array, hot); return; } if (l.mv) { const k = Math.max(hot, l.hot || 0); if (k) { l.mv.clearUpdateRanges(); l.mv.addUpdateRange(0, k); l.mv.needsUpdate = true; } l.hot = hot; } l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; } }
+  fill(l, n, hot, fresh) { if (l.rack) { if (n) l.rack.put(l.k, l.id, l.buf.array, n / 16, l.mv?.array, hot, fresh || hot > 0 || l.hot > 0 || n !== l.n); l.n = n; l.hot = hot; return; } if (l.mv) { const k = Math.max(hot, l.hot || 0); if (k) { l.mv.clearUpdateRanges(); l.mv.addUpdateRange(0, k); l.mv.needsUpdate = true; } l.hot = hot; } l.g.instanceCount = n / 16; l.m.visible(n > 0); if (n && fresh) { l.buf.clearUpdateRanges(); l.buf.addUpdateRange(0, n); l.buf.needsUpdate = true; } }
 }
 
 /** Stands in for the solver's half of a thing that has been removed. The history, a pocket or a power may still hold on to such a thing, and to ask the solver about a body it no longer has stops the whole engine. */

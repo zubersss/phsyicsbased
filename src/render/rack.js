@@ -19,22 +19,22 @@ export class Rack {
     this.lots = [0, 1, 2, 3].map(k => { // the picture, and the three shadow maps
       const per = k ? 4 : 6, lines = Math.ceil(this.room[k ? 1 : 0] / WIDE), data = new Float32Array((lines + 1) * WIDE * per * 4), tex = new THREE.DataTexture(data, WIDE * per, lines + 1, THREE.RGBAFormat, THREE.FloatType); tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
       const mat = this.surf.racked({ value: tex }, per, lines), m = k ? this.R.add(g, { shadow: mat.shadow }, { main: false, cascades: [k - 1] }).shadows[0] : this.R.add(g, { main: mat.main }, { shadow: false }).main, max = this.shapes.length;
-      Object.assign(m, { isBatchedMesh: true, _multiDrawStarts: new Int32Array(max), _multiDrawCounts: new Int32Array(max), _multiDrawInstances: new Int32Array(max), _multiDrawCount: 0, _matricesTexture: null, _indirectTexture: null, _colorsTexture: null, colorTexture: null }); m.visible = false; return { m, tex, data, per, lines, max: lines * WIDE, base: lines * WIDE * per * 4, n: 0, k: 0, fresh: 3 };
+      Object.assign(m, { isBatchedMesh: true, _multiDrawStarts: new Int32Array(max), _multiDrawCounts: new Int32Array(max), _multiDrawInstances: new Int32Array(max), _multiDrawCount: 0, _matricesTexture: null, _indirectTexture: null, _colorsTexture: null, colorTexture: null }); m.visible = false; return { m, tex, data, per, lines, max: lines * WIDE, base: lines * WIDE * per * 4, n: 0, k: 0, fresh: 3, dirty: true, was: new Int32Array(max).fill(-1), at: new Int32Array(max) };
     });
   }
   /** Begin a picture: 0 is the one that is seen, 1 to 3 are the shadow maps. */
   begin(k) { const L = this.lots?.[k]; if (L) { L.n = L.k = 0; L.m._multiDrawInstances.fill(0); } }
-  /** So many of shape id stand here. at: sixteen numbers each; mv: how they moved, eight numbers each, of which the first `hot` count. */
-  put(k, id, at, n, mv = null, hot = 0) {
-    const L = this.lots[k]; n = Math.min(n, L.max - L.n); if (n <= 0) return; const { data: D, per } = L, m = L.m, s = this.shapes[id], step = per * 4; let o = L.n * step;
+  /** So many of shape id stand here. at: sixteen numbers each; mv: how they moved, eight numbers each, of which the first `hot` count; fresh: is any of it other than last time? */
+  put(k, id, at, n, mv = null, hot = 0, fresh = true) {
+    const L = this.lots[k], slot = L.k; if (fresh || L.was[slot] !== id || L.at[slot] !== L.n) L.dirty = true; L.was[slot] = id; L.at[slot] = L.n; n = Math.min(n, L.max - L.n); if (n <= 0) return; const { data: D, per } = L, m = L.m, s = this.shapes[id], step = per * 4; let o = L.n * step;
     if (!mv) D.set(n * 16 === at.length ? at : at.subarray(0, n * 16), o); else for (let i = 0, a = 0, b = 0; i < n; i++, o += step) { for (let j = 0; j < 16; j++) D[o + j] = at[a++]; if (b < hot) for (let j = 16; j < 24; j++) D[o + j] = mv[b++]; else for (let j = 16; j < 24; j++) D[o + j] = 0; }
     D[L.base + id * 4] = L.n; m._multiDrawStarts[L.k] = s.at; m._multiDrawCounts[L.k] = s.n; m._multiDrawInstances[L.k++] = n; L.n += n;
   }
   /** All is said: send the table, before the pass that reads it begins. */
   end(k) {
-    const L = this.lots?.[k]; if (!L) return; const m = L.m; if (!L.k && L.fresh > 0) { m._multiDrawStarts[0] = 0; m._multiDrawCounts[0] = 3; m._multiDrawInstances[0] = 1; L.data.fill(0, 0, L.per * 4); L.data[L.base] = 0; L.k = L.n = 1; } if (L.fresh) L.fresh--; // the first pictures draw something, so that the shader is warm when it is needed
+    const L = this.lots?.[k]; if (!L) return; const m = L.m; if (!L.k && L.fresh > 0) { m._multiDrawStarts[0] = 0; m._multiDrawCounts[0] = 3; m._multiDrawInstances[0] = 1; L.data.fill(0, 0, L.per * 4); L.data[L.base] = 0; L.k = L.n = 1; L.dirty = true; } if (L.fresh) L.fresh--; // the first pictures draw something, so that the shader is warm when it is needed
     m._multiDrawCount = L.k; m.visible = L.k > 0; if (!L.k) return;
-    const g = this.R.gl, own = g.properties.get(L.tex).__webglTexture; if (!own) { L.tex.needsUpdate = true; return; } const gl = g.getContext(), w = WIDE * L.per; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, own); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    const g = this.R.gl, own = g.properties.get(L.tex).__webglTexture; if (!own) { L.tex.needsUpdate = true; return; } if (!L.dirty) return; L.dirty = false; const gl = g.getContext(), w = WIDE * L.per; g.state.activeTexture(gl.TEXTURE0); g.state.bindTexture(gl.TEXTURE_2D, own); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     const lines = Math.ceil(L.n / WIDE); if (lines === 1) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, L.n * L.per, 1, gl.RGBA, gl.FLOAT, L.data, 0); else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, lines, gl.RGBA, gl.FLOAT, L.data, 0); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, L.lines, this.shapes.length, 1, gl.RGBA, gl.FLOAT, L.data, L.base);
   }
 }
