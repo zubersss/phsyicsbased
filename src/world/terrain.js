@@ -180,7 +180,7 @@ export class TerrainMesh {
         const h = s / 2; for (let q = 0; q < 4; q++) { const u = X + (q & 1) * h, v = Z + (q >> 1) * h, e = Math.max(Math.abs(cam.x - u - h / 2), Math.abs(cam.z - v - h / 2)) - h / 2; b.min.x = u; b.min.z = v; b.max.x = u + h; b.max.z = v + h; if (!frustum.intersectsBox(b)) continue; const g = t[2] >> q & 1, f = e < near * 0.95; put(g ? e < 26 ? 2 : 0 : f ? 0 : 1, u, v, (f ? 2 : 0) + g, h); } return;
       }
       if (!l && d < near * 0.95) { put(2, X, Z, 2, s); return; }
-      if (l) put(d < 1500 ? 0 : 1, X, Z, 0, s); else put(t ? 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
+      if (l) put(d < (near ? 1500 : s * 3.4) ? 0 : 1, X, Z, 0, s); else put(t ? 0 : d < (L[0][i + 1] - L[0][i] > 19 ? 210 : 70) ? 0 : 1, X, Z, t ? 1 : 0, s);
     };
     // nearest first, so that hills hide what is behind them before it is worked out
     const w = RW >> 3, S = BASE << 3; if (!this.roots) { this.roots = []; for (let z = 0; z < w; z++) for (let x = 0; x < w; x++) this.roots.push([x, z, 0]); } for (const r of this.roots) r[2] = Math.hypot(r[0] * S - FROM + S / 2 - cam.x, r[1] * S - FROM + S / 2 - cam.z); this.roots.sort((a, b) => a[2] - b[2]); for (const r of this.roots) visit(3, r[0], r[1]);

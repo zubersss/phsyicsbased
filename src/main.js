@@ -167,8 +167,13 @@ class Game {
   turned(cam) { const L = this.sawn ||= { p: V3(1e9), d: V3(), n: 0 }, d = cam.getWorldDirection(V3()); if (this.R.strained && !L.n && !this.R.reset && !this.bend.on && L.p.distanceToSquared(cam.position) < 0.09 && L.d.dot(d) > 0.99985) { L.n = 1; return false; } L.n = 0; L.p.copy(cam.position); L.d.copy(d); return true; }
   render() { const p = this.player.p; this.R.hero?.set(p.x, p.y - 0.05, p.z, this.menu ? 0.6 : 1); this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
-  pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0.01); } }
-  lamps() { const R = this.R; for (const b of this.phys.list) if (b.lamp && b.enabled) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); if (b.p.distanceToSquared(this.focus) < 4900) R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }
+  pushers() {
+    const P = this.push, p = this.player.p, { x, z } = this.focus, B = this.nigh ||= Array.from({ length: 5 }, () => ({ q: 0, p: null, r: 0 })); P[0].set(p.x, p.y, p.z, 0.85); let n = 0;
+    const by = (o, r) => { const a = o.x - x, b = o.z - z, q = a * a + b * b; if (q > 1600 || n === 5 && q >= B[4].q) return; let i = n < 5 ? n++ : 4; const e = B[i]; while (i > 0 && B[i - 1].q > q) { B[i] = B[i - 1]; i--; } B[i] = e; e.q = q; e.p = o; e.r = r; }; // only the five nearest are kept
+    for (const a of this.fauna.list) if (a.alive !== false && !a.bird) by(a.p, a.size * 0.7); for (const a of this.folk.list) by(a.p, 0.55); for (const b of this.phys.list) if (!b.fixed && b.area > 0.3 && b.enabled) by(b.p, 0.8);
+    for (let i = 0; i < 5; i++) { const e = B[i]; if (i < n) P[i + 1].set(e.p.x, e.p.y, e.p.z, e.r); else P[i + 1].set(0, -99, 0, 0.01); }
+  }
+  lamps() { const R = this.R, L = this.lit ||= []; if (!((this.lampN = (this.lampN || 0) + 1) % 20) || !L.length) { L.length = 0; for (const b of this.phys.list) if (b.lamp) L.push(b); } for (const b of L) if (b.enabled && !b.gone && b.p.distanceToSquared(this.focus) < 4900) { const k = b.ts < 0.5 ? 1.3 : 1 + 0.12 * Math.sin(this.clock.t * 11 + b.tint * 40); R.light(b.p, 8, b.lamp[0] * 3.4 * k, b.lamp[1] * 3.4 * k, b.lamp[2] * 3.4 * k); } }
 
   /** Leaves, embers, motes, snow: each country has its own air. */
   ambience(dt) {
