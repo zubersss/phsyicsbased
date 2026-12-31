@@ -67,7 +67,7 @@ export class Renderer {
     this.fsMesh = new THREE.Mesh(tri); this.fsMesh.frustumCulled = false; this.fsScene.add(this.fsMesh);
     this.black = this.solid([0, 0, 0, 1]); this.prev = new THREE.Matrix4(); this.prevNJ = this.u.uPNJ.value; this.nj = new THREE.Matrix4();
     this.cascades = WIDE[0].map(r => ({ r, cam: new THREE.OrthographicCamera(-r, r, r, -r, 1, 700), centre: V3() }));
-    this.onShadow = null; this.casters = new Set(); this._cs = { L: V3(), u: [], r: 0, lean: 0 };
+    this.onShadow = null; this.casters = new Set(); this.racks = []; this._cs = { L: V3(), u: [], r: 0, lean: 0 };
     this.env = this.target(128, 128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.expo = [0, 1].map(() => this.target(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.buildPasses(); this.buildShadows();
   }
@@ -86,7 +86,10 @@ export class Renderer {
     const shadow = new THREE.ShaderMaterial({ name: name + '-shadow', glslVersion: THREE.GLSL3, uniforms: u, defines: { SHADOW: 1 }, vertexShader: vs, side: shadowSide ?? side, fragmentShader: `${head}${fns}\nout vec4 oA;\nvoid main(){\n${alphaS}\n oA=vec4(1.); }` });
     return { main, shadow }; };
     // The same for a heap (heap.js): where a thing stands is not handed over with it but looked up in a table.
-    const out = make(name, u, attrs, ''); out.pooled = rows => make(name + '-heap', { ...u, tRows: rows }, attrs.replace(/in vec4 i[A-Z](,i[A-Z])*;/g, '') + ' in float aSlot; uniform highp sampler2D tRows; vec4 iA,iB,iC,iT,iM,iW;', '{ int sl=int(aSlot+.5); iA=texelFetch(tRows,ivec2(0,sl),0); iB=texelFetch(tRows,ivec2(1,sl),0); iC=texelFetch(tRows,ivec2(2,sl),0); iT=texelFetch(tRows,ivec2(3,sl),0);\n#ifndef SHADOW\n iM=texelFetch(tRows,ivec2(4,sl),0); iW=texelFetch(tRows,ivec2(5,sl),0);\n#endif\n}'); return out;
+    const out = make(name, u, attrs, ''); out.pooled = rows => make(name + '-heap', { ...u, tRows: rows }, attrs.replace(/in vec4 i[A-Z](,i[A-Z])*;/g, '') + ' in float aSlot; uniform highp sampler2D tRows; vec4 iA,iB,iC,iT,iM,iW;', '{ int sl=int(aSlot+.5); iA=texelFetch(tRows,ivec2(0,sl),0); iB=texelFetch(tRows,ivec2(1,sl),0); iC=texelFetch(tRows,ivec2(2,sl),0); iT=texelFetch(tRows,ivec2(3,sl),0);\n#ifndef SHADOW\n iM=texelFetch(tRows,ivec2(4,sl),0); iW=texelFetch(tRows,ivec2(5,sl),0);\n#endif\n}'); 
+    // And for a rack (rack.js): the shape says where in the table its places begin, and which of them this is counts on from there.
+    out.racked = (table, per, lines) => { const q = make(name + '-rack', { ...u, tRack: table }, attrs.replace(/in vec4 i[A-Z](,i[A-Z])*;/g, '') + ' in float aSlot; uniform highp sampler2D tRack; vec4 iA,iB,iC,iT,iM,iW;', `{ int k=int(texelFetch(tRack,ivec2(int(aSlot+.5),${lines}),0).r+.5)+gl_InstanceID; ivec2 q=ivec2((k&255)*${per},k>>8); iA=texelFetch(tRack,q,0); iB=texelFetch(tRack,q+ivec2(1,0),0); iC=texelFetch(tRack,q+ivec2(2,0),0); iT=texelFetch(tRack,q+ivec2(3,0),0);${per > 4 ? '\n#ifndef SHADOW\n iM=texelFetch(tRack,q+ivec2(4,0),0); iW=texelFetch(tRack,q+ivec2(5,0),0);\n#endif\n' : ''} }`); return q; };
+    return out;
   }
   /** Forward effect drawn over the lit scene. Depth-tests by hand so shaders can also read depth. */
   fx({ name, attrs = '', uni = '', vuni = '', vary = '', fns = '', ffns = '', vert, frag, uniforms = {}, blend = 'premul', side = THREE.DoubleSide, defines = {}, soft = true, quick = '0.' }) { // quick: how much of what is drawn here is small and fast, so that the gathering of frames takes it at once instead of averaging it away
@@ -433,7 +436,7 @@ export class Renderer {
       void main(){
         ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(uRes)-1, zc=c; float zd=texelFetch(tD,c,0).r; const ivec2 X[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); for(int i=0;i<4;i++){ ivec2 k=clamp(c+X[i],ivec2(0),mx); float z=texelFetch(tD,k,0).r; if(z<zd){zd=z;zc=k;} }
         vec3 P=worldAt(uv0,zd); vec4 pc=uPNJ*vec4(P,1.); vec2 pu=pc.xy/pc.w*.5+.5+(zd<1.?texelFetch(tOwn,zc,0).xy:vec2(0)); float go=zd<1.?length(texelFetch(tOwn,zc,0).xy*uRes):0.; bool off=uReset>.5||pc.w<.05||any(greaterThan(abs(pu-.5),vec2(.5))); float n=64.; if(!off&&zd<1.&&texture(tPrevZ,pu).r<pc.w*.95-.05) n=0.; // something moved out of the way
-        if(!off&&uStir>.5&&go<.35&&texelFetch(tWas,clamp(ivec2(pu*uRes),ivec2(0),mx),0).w>.6) n=0.; // nor is the rim it dragged along with it any part of what lay behind
+        if(!off&&uStir>.5&&go<.35&&texelFetch(tWas,clamp(ivec2(pu*uRes),ivec2(0),mx),0).w>2.) n=0.; // nor is the rim it dragged along with it any part of what lay behind
         o=vec4(pu-(gl_FragCoord.xy-uJit)/uRes,off?-1.:n,go); }`, { ...U('tD', 'tPrevZ', 'tOwn', 'tWas'), uJit: { value: new THREE.Vector2() }, uReset: { value: 0 } });
     this.pTaa = this.pass('taa', `${COMMON} in vec2 uv0; uniform sampler2D tI,tHist,tM; uniform vec2 uIn,uJit,uRes; out vec4 o;
       vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),c.r-c.b,-.5*c.r+c.g-.5*c.b);} vec3 iY(vec3 c){float t=c.x-c.z*.5;float b=t-c.y*.5;return vec3(b+c.y,c.z+t,b);}
@@ -490,7 +493,7 @@ export class Renderer {
     this.cascades.forEach((c, i) => {
       if (lift && !i) { this.u.uShM.value[0].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
       if (i >= this.q.cascades) { this.u.uShM.value[i].makeScale(0, 0, 0).setPosition(9, 9, 9); return; }
-      if (!force && !c.dirty && (this.frame + [0, 3, 5][i]) % [1, 4, 8][i]) return; // the two wide maps take turns, never in the same frame
+      const late = this.strained; if (!force && !c.dirty && (this.frame + [0, 3, 5][i]) % (late ? [2, 6, 12] : [1, 4, 8])[i]) return; // the two wide maps take turns, never in the same frame
       c.dirty = false;
       const lc = c.cam, centre = this.focus.clone(); if (lift) { const f = this.cam.getWorldDirection(V3()), l = Math.hypot(f.x, f.z) || 1, D = Math.min(H * l / Math.max(-f.y, 0.1), H * 1.1 + c.r * 0.35); centre.set(eye.x + f.x / l * D, gy, eye.z + f.z / l * D); centre.y = this.ground(centre.x, centre.z); } else centre.addScaledVector(fwd, c.r * 0.55);
       lc.matrixWorldAutoUpdate = true; // three leaves the world matrix alone while this is off
@@ -501,7 +504,7 @@ export class Renderer {
       const o = V3(0, 0, 0).applyMatrix4(inv); const sx = o.x - Math.round(o.x / tx) * tx, sy = o.y - Math.round(o.y / tx) * tx;
       lc.position.addScaledVector(r, sx).addScaledVector(u, sy); lc.updateMatrixWorld(); lc.matrixWorldInverse.copy(lc.matrixWorld).invert(); lc.updateProjectionMatrix();
       this.u.uShM.value[i].copy(bias).multiply(lc.projectionMatrix).multiply(lc.matrixWorldInverse); this.u.uShR.value.setComponent(i, tx);
-      (c.at ||= V3()).copy(centre); this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = [0.1, 0.22, 0.36][i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const s of this.casters) s.cast(i, this);
+      (c.at ||= V3()).copy(centre); this._cs.c = i; this._cs.m = lc.matrixWorldInverse.elements; this._cs.r = c.r; this._cs.L.copy(L); this._cs.lean = (late ? [0.18, 0.3, 0.45] : [0.1, 0.22, 0.36])[i]; this._cs.tx = tx; this.onShadow?.(i, centre, c.r); for (const r of this.racks) r.begin(i + 1); for (const s of this.casters) s.cast(i, this); for (const r of this.racks) r.end(i + 1);
       lc.matrixWorldAutoUpdate = false; this.begin(this.shScenes[i], lc, c.rt); this.forget();
     });
   }

@@ -127,7 +127,7 @@ float gone=smoothstep(.35,.95,vBurn); if(tx.a<cut||h31(floor(vL*3.))<gone) disca
   farcut(kind) { return FARCUT[kind] * this.keen || 900; }
   cell(x, z) { return Math.floor((x + EDGE) / 12) + Math.floor((z + EDGE) / 12) * 300; }
   /** Trees and rocks within r of a point. */
-  near(x, z, r, fn) { const c = Math.ceil(r / 12); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) { const l = this.grid.get(this.cell(x + i * 12, z + j * 12)); if (l) for (const t of l) if (Math.hypot(t.x - x, t.z - z) < r) fn(t); } }
+  near(x, z, r, fn) { const c = Math.ceil(r / 12), R = r * r, far = (r + 17) * (r + 17); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) { if ((i * i + j * j) * 144 > far) continue; const l = this.grid.get(this.cell(x + i * 12, z + j * 12)); if (l) for (const t of l) { const a = t.x - x, b = t.z - z; if (a * a + b * b < R) fn(t); } } }
   lift(o) { const l = this.grid.get(this.cell(o.x, o.z)), i = l ? l.indexOf(o) : -1; if (i >= 0) l.splice(i, 1); const b = o.block; if (b) { b.list.splice(b.list.indexOf(o), 1); o.block = null; } this.away.add(o); o.touched = true; this.far?.mark(o); }
   put(o) {
     const k = this.cell(o.x, o.z); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(o); this.away.delete(o); this.fit(o);

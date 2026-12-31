@@ -46,7 +46,7 @@ export class Bench {
   /** As fast as it will go for a while: how long frames really take, and what the processor does in them. */
   async race(ms) {
     const g = this.g, F = this.prof, gaps = [], work = [], draw = []; let last = await this.next(), n = 0; const t0 = last; this.frame(1 / 30); g.prof = F;
-    while (n < 4 || last - t0 < ms * this.k) { const t = await this.next(), raw = t - last; last = t; const a = performance.now(); g.update(clamp(raw / 1000, 0.001, 0.05)); const b = performance.now(); g.render(); const c = performance.now(); if (raw < 1500) gaps.push(raw); work.push(c - a); draw.push(c - b); n++; }
+    while (n < 4 || last - t0 < ms * this.k) { const t = await this.next(), raw = t - last; last = t; const a = performance.now(); g.update(clamp(raw / 1000, 0.001, 0.05)); const b = performance.now(); g.render(); const c = performance.now(); if (raw < 1500) gaps.push(raw); work.push(c - a); draw.push(c - b); n++; g.pace(c - a); }
     g.prof = null; return { gaps, work: mean(work), draw: mean(draw), n };
   }
   /** What the graphics chip needs for a frame, start to finish, with nothing else in the queue. */

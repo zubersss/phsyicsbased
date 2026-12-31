@@ -55,7 +55,7 @@ const mobile = matchMedia('(pointer: coarse)').matches;
 function strong() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno[^0-9]*(7[3-9]\d|8[2-9]\d)|Immortalis|Mali-G7(1[05]|2\d)|Xclipse 9|Apple/i.test(n); } catch { return false; } }
 
 class Game {
-  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.fps = store.get('fps', mobile ? 30 : 0); this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
+  constructor() { this.store = store; this.mobile = mobile; this.test = TEST; this.paused = true; this.time = 0; this.strain = 0; this.clock = { t: 0, v: 0, rate: 1 }; this.focus = V3(); this.found = new Set(); this.obstacles = []; this.fps = store.get('fps', mobile ? 30 : 0); this.ui = new UI(this); this.stats = { fps: 60, ms: 16 }; this.tasks = []; }
 
   async boot() {
     const ui = this.ui, step = async (p, msg, fn) => { ui.progress(p, msg); await nextTask(); return fn(); };
@@ -85,9 +85,9 @@ class Game {
     await step(0.95, 'Tuning the wind', () => { this.audio = new Audio(this); });
     R.ground = (x, z) => Math.max(this.terrain.height(x, z), this.terrain.waterLevel(x, z));
     R.onShadow = (i, c, r) => { this.tmesh.updateShadow(i, R); this.veg.updateShadow(i, R); };
-    R.onView = cam => { R.veil.update(cam, this.terrain, R.reset > 0); this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const s of R.casters) s.see?.(R); this.grass.update(cam.position, R.frustum, this.terrain); };
+    R.onView = cam => { R.veil.update(cam, this.terrain, R.reset > 0); if (this.turned(cam)) { this.tmesh.update(cam.position, R.frustum); this.veg.update(cam.position, R.frustum); } this.destroy.timber.draw(cam.position, R.frustum); this.water.see(); this.far.see(cam.position, R.view.h, cam.fov); for (const r of R.racks) r.begin(0); for (const s of R.casters) s.see?.(R); for (const r of R.racks) r.end(0); this.grass.update(cam.position, R.frustum, this.terrain); };
     this.resize(); addEventListener('resize', () => this.resize()); if (window.ResizeObserver) new ResizeObserver(() => { if (canvas.clientWidth !== this.wide || canvas.clientHeight !== this.tall) this.resize(); }).observe(canvas); // an iPhone says that it was turned before it knows its new size
-    await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, this.blade.clod.main, this.blade.clod.shadow, this.destroy.woods.surf.main, this.destroy.woods.surf.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
+    await step(0.96, 'Letting the light in', () => { this.sky.look(this.terrain.biome(this.focus.x, this.focus.z), 0, R); for (const r of R.racks) r.seal(); this.update(1 / 60); R.later = [this.destroy.rockSurf.main, this.destroy.rockSurf.shadow, this.blade.clod.main, this.blade.clod.shadow, this.destroy.woods.surf.main, this.destroy.woods.surf.shadow, ...this.veg.sawn(), this.fx.simMat, this.fx.emitMat, this.water.sim]; return R.ready(k => ui.progress(0.96 + k * 0.03, 'Letting the light in')); });
     await step(0.99, 'Letting the light in', () => { R.rehearse(); this.blade.limber(); this.render(); const no = R.refused(); if (no.length) { console.warn('Shaders refused:', no.join(', ')); if (no.some(n => R.vital.has(n))) throw new Error('shader refused: ' + no.join(', ')); } });
     if (mobile && !rated && (params.has('rate') || !TEST && !params.has('q') && !store.get('quality', null))) await step(0.99, 'Measuring this phone', () => this.rate());
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.keep(); this.paused = true; if (!document.hidden && rated) store.set('rated2', null); ui.lost(); }); // iOS takes the picture from a game in the background when it needs the memory
@@ -117,8 +117,11 @@ class Game {
     const gap = this.fps ? 1000 / this.fps : 0; if (gap && t - this.last < gap - 4) return; // evenly spaced frames look smoother than more of them, unevenly, and keep a phone cool
     const raw = Math.max(0, t - this.last) / 1000; this.last = t; if (document.hidden) return; const dt = clamp(raw, 0.001, 0.05);
     if (this.paused && !this.menu) { if (this.dirty > 0) { this.dirty--; this.render(); } return; } // a paused world costs nothing
-    const a = performance.now(); this.update(dt); this.render(); this.adapt(raw, performance.now() - a);
+    const a = performance.now(); this.update(dt); this.render(); const ms = performance.now() - a; this.pace(ms); this.adapt(raw, ms);
   }
+  /** How hard the processor is pressed, 0 to 1. Fewer pixels do not help it, so when it falls behind, what nobody would miss is done half as often:
+   *  the shade underfoot, the steps of animals far off, the folds of the robe, the crumbling of the ground. */
+  pace(ms) { if (TEST) return; const gap = 1000 / (this.fps || (mobile ? 30 : 60)), k = clamp((ms / gap - 0.66) / 0.24); this.strain += (k - this.strain) * (k > this.strain ? 0.3 : 0.02); this.R.strained = this.strain > (this.R.strained ? 0.25 : 0.6); }
   /** The most detail worth drawing: past a full-size picture there is nothing left to see. */
   sharpest() { return mobile && this.quality === 'low' ? 1 : 1.3; }
   /** And the least: below this the eye sees the pixels before it sees the pace. */
@@ -160,6 +163,8 @@ class Game {
   life(dt, fast) {
     this.small.tick(dt * Math.max(0, Math.min(2, fast))); this.ships.tick(dt * clamp(fast, 0, 4)); if (fast < 1.2) { this.fauna.tick(dt); this.folk.tick(dt); return; } const h = Math.min(0.1, dt * fast), n = Math.min(24, Math.ceil(dt * fast / h)), t0 = performance.now(); for (let i = 0; i < n; i++) { const last = i === n - 1 || performance.now() - t0 > 7; this.fauna.tick(h, last); this.folk.tick(h, last); if (last) break; }
   }
+  /** Has the view moved enough for the land and the woods to be picked out anew? Always, unless the processor is behind. */
+  turned(cam) { const L = this.sawn ||= { p: V3(1e9), d: V3(), n: 0 }, d = cam.getWorldDirection(V3()); if (this.R.strained && !L.n && !this.R.reset && !this.bend.on && L.p.distanceToSquared(cam.position) < 0.09 && L.d.dot(d) > 0.99985) { L.n = 1; return false; } L.n = 0; L.p.copy(cam.position); L.d.copy(d); return true; }
   render() { const p = this.player.p; this.R.hero?.set(p.x, p.y - 0.05, p.z, this.menu ? 0.6 : 1); this.R.render(); this.R.lights.length = 0; }
   /** What presses the grass down: the wearer, then whoever is nearest. */
   pushers() { const P = this.push; P[0].set(this.player.p.x, this.player.p.y, this.player.p.z, 0.85); let n = 1; const c = this.focus, near = []; for (const a of this.fauna.list) if (a.alive !== false && !a.bird) near.push([a.p.distanceToSquared(c), a.p, a.size * 0.7]); for (const a of this.folk.list) near.push([a.p.distanceToSquared(c), a.p, 0.55]); for (const b of this.phys.list) if (!b.fixed && b.enabled && b.area > 0.3) near.push([b.p.distanceToSquared(c), b.p, 0.8]); near.sort((a, b) => a[0] - b[0]); for (; n < 6; n++) { const q = near[n - 1]; if (q && q[0] < 1600) P[n].set(q[1].x, q[1].y, q[1].z, q[2]); else P[n].set(0, -99, 0, 0.01); } }
