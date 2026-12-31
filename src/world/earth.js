@@ -100,7 +100,13 @@ export class Earth {
       if (o.soft) { if (this.bare(o.x, o.z) > 0.42) { o.alive = false; o.touched = true; S.phys.log(() => { o.alive = true; }); D.regrow.push({ soft: o, at: S.clock.t + 300 }); S.fx.burst(PT.LEAF, V3(o.x, o.y + o.H * 0.5, o.z), 5, { r: 0.4, speed: 2.4, up: 2, life: 3, size: 0.12, hue: o.hue }); } return; }
       if (dd < -0.6 - o.R && !o.elder && D.woods.left > 0) { D.woods.left--; D.woods.uproot(o, V3(rand() - 0.5, 0, rand() - 0.5), { push: 1.2 }); }
     });
-    S.phys.near(V3(x, S.terrain.height(x, z), z), r + 1, b => { if (b.fixed && b.wall && this.at(b.p.x, b.p.z) < -0.7) { b.release(); b.setVel(V3(0, -0.5, 0)); } });
+    S.phys.near(V3(x, S.terrain.height(x, z), z), r + 1, b => { if (b.fixed && b.wall && this.at(b.p.x, b.p.z) < -0.7) { b.release(); b.setVel(V3(0, -0.5, 0)); } else if (b.fixed && b.nailed && !b.wall && !b.dozing && this.undercut(b)) { b.release(); b.setVel(V3(0, -0.4, 0)); } }); S.village?.undermine(x, z, r);
+  }
+
+  /** A stall, a sign or a smithy standing on air: has the ground under more than half of its feet gone? */
+  undercut(b) {
+    const g = b.geom; if (!g || b.giant) return false; if (!g.boundingBox) g.computeBoundingBox(); const B = g.boundingBox, T = this.sim.terrain, p = V3(); let gap = 0, low = 1e9; const C = []; for (let i = 0; i < 8; i++) { p.set(i & 1 ? B.max.x : B.min.x, i & 2 ? B.max.y : B.min.y, i & 4 ? B.max.z : B.min.z).applyQuaternion(b.q).add(b.p); C.push(p.x, p.y, p.z); low = Math.min(low, p.y); }
+    for (let i = 0; i < 24; i += 3) if (C[i + 1] < low + 0.3) { const x = lerp(b.p.x, C[i], 0.8), z = lerp(b.p.z, C[i + 2], 0.8); const d = this.at(x, z), y = T.height(x, z); if (d < -0.4 && y < low - 0.4 && y - d > low - 0.7) gap++; } return gap > 1;
   }
 
   // --- what gravity does with it --------------------------------------------------------------------

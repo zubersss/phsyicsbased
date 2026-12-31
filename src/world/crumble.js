@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { V3, rand, clamp } from '../core/util.js';
 import { RAPIER } from '../physics/world.js';
 import { PT } from '../render/particles.js';
+import { borne } from './house.js';
 
 const C = RAPIER.ColliderDesc, ONE = V3(1, 1, 1), _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const FRAME = /^(post|plate|brace|half|rafter|barge|beam|ppost|pbeam|corbel|dwall)/, TILE = /^(tiles|cap|awn|dtile|hood)/, HANG = { shutter: 0.75, leaf: 0.7, sash: 0.35, hood: 0.5, rail: 0.7 };
@@ -75,7 +76,7 @@ export class Crumble {
   /** The load of every nailed part finds its way down, and what finds none is told to go. */
   settle(H) {
     const S = this.S, L = H.nails; let any = false; for (const o of L) { o.cost = o.nb.lo.y < 0.24 ? 0 : 1e3; o.lean = null; }
-    for (const o of L) if (!o.going && up(o)) for (const [q, at] of o.nails) if (q.of === undefined && q.at && q.enabled && up(q) && !q.failing) { const dy = o.nb.mid.y - at.y, c = 0.3 + (dy < -0.25 ? -dy * 0.45 : 0) + Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) * 0.35; if (c < o.cost) { o.cost = c; o.lean = q; } }
+    for (const o of L) if (!o.going && up(o)) for (const [q, at] of o.nails) if (q.of === undefined && q.at && q.enabled && up(q) && !q.failing && !(q.roof && !borne(this.V, H, q.at))) { const dy = o.nb.mid.y - at.y, c = 0.3 + (dy < -0.25 ? -dy * 0.45 : 0) + Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) * 0.35; if (c < o.cost) { o.cost = c; o.lean = q; } }
     for (let k = 0, more = true; more && k < 14; k++) { more = false; for (const o of L) { if (o.going || !up(o) || o.gone) continue; for (const [q, at] of o.nails) { if (q.of === undefined || q.going || !up(q) || q.gone || !q.enabled || q.cost > 50) continue; const dy = o.nb.mid.y - at.y, out = Math.hypot(o.nb.mid.x - at.x, o.nb.mid.z - at.z) + Math.hypot(q.nb.mid.x - at.x, q.nb.mid.z - at.z) * 0.5; let c = q.cost + 0.06 + out * 0.33 + (q.frame ? 0 : 0.55); if (dy < -0.2) c += (o.stone ? 9 : o.dusty ? 0.9 : 0.42) * -dy; else if (at.y < q.nb.mid.y - 0.2) c += 0.35 * (q.nb.mid.y - at.y); if (c < o.cost - 0.01) { o.cost = c; o.lean = q; more = true; } } } }
     for (const o of L) { if (o.going || !up(o) || o.gone || !o.enabled || o.held) continue; const far = reach(o.part); if (o.cost <= far) continue; any = true; o.dangle = o.cost < 50; this.give(o, o.cost > 50 ? 0.04 + rand() * 0.5 : 0.25 + rand() * 1.7); } void S; return any;
   }

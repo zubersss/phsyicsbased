@@ -1,7 +1,8 @@
 // Hollowford village and the outposts. Houses are kits of nailed-together panels: strong enough for
 // weather, not for a tornado. The carpenter puts them back afterwards; so does rewinding time.
 import * as THREE from 'three';
-import { V3, TAU, rng, linArr, damp, clamp } from '../core/util.js';
+import { V3, TAU, rng, rand, linArr, damp, clamp } from '../core/util.js';
+import { PT } from '../render/particles.js';
 import { RAPIER, PropBatch } from '../physics/world.js';
 import { Shape, M } from './props.js';
 import { VILLAGE as VC, LAKE, OVERLOOK, OBSERVATORY, ELDER } from './terrain.js';
@@ -46,10 +47,21 @@ export class Village {
     const S = this.sim, y = this.y(x, z) + 0.02, ry = Math.atan2((by || VC).x - x, (by || VC).z - z), Q = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), ry), W = w * 2, D = 5, H = { id, x, z, ry, dye, pieces: [], walls: 0, get down() { if (H.at !== S.time) H.look(); return H.fell; }, get open() { if (H.at !== S.time) H.look(); return H.bare; }, look() { H.at = S.time; H.fell = 0; H.bare = false; for (const b of H.pieces) if (!b.fixed) { if (b.wall && !H.cut) H.fell++; if (b.roof) H.bare = true; } } };
     build(this, H, w, st, roof, Q, y, more); H.inside = V3(0, 0.2, 0).add(V3(x, y, z)); H.lamp = V3(0, 1.5, 3.2).applyQuaternion(Q).add(V3(x, y, z)); this.houses.push(H); if (!by) this.sites.homes.push(H);
     H.parts = [this.one('floor' + id, s => s.at(0, -0.1, 0).box(W + 0.4, 0.34, D + 0.4, '#8c8286', 6, 0.05).at(0, 0.075, 0).box(W - 0.3, 0.04, D - 0.3, '#8a6244', 1, 0.01), V3(x, y, z), ry)];
+    H.floor = { part: H.parts[0], p: V3(x, y, z), q: Q, W, D, gone: false };
     // a bin, and what raccoons love about it
     const bp = V3(W / 2 + 0.7, 0.5, 1.4).applyQuaternion(Q).add(V3(x, y, z)); bp.y = this.y(bp.x, bp.z) + 0.47; if (!by) this.bin(bp);
     if (!more.includes('shed')) for (let i = 0; i < 2; i++) { const c = V3(-W / 2 - 0.9, 0.5 + i * 0.9, -0.8).applyQuaternion(Q).add(V3(x, y, z)); this.sim.props.spawn(i ? 'crate' : this.r() < 0.5 ? 'barrel' : 'crate', c, { ry: this.r() * 3 }); }
     this.sim.obstacles.push([x, z, Math.hypot(W, D) * 0.46, H]); if (!by) this.yard(H, w, Q, more, id);
+  }
+  /** How much of the ground a house's floor lies on is gone. */
+  hollow(H) { const E = this.sim.earth, F = H.floor, c = Math.cos(H.ry), s = Math.sin(H.ry); let n = 0; for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) { const a = (i / 4 - 0.5) * F.W * 0.92, b = (j / 3 - 0.5) * F.D * 0.92; if (E.at(H.x + a * c + b * s, H.z - a * s + b * c) < -0.35) n++; } return n / 20; }
+  /** The ground beneath a floor has been blown or washed away: boards and footings go down after it. */
+  undermine(x, z, r) {
+    const S = this.sim; if (S.clock.rate <= 0) return; for (const H of this.houses) {
+      const F = H.floor; if (!F || F.part.cut || Math.hypot(H.x - x, H.z - z) > r + F.W * 0.5 + 2.5 || this.hollow(H) < 0.3) continue; F.part.cut = true; F.part.hide(); const b = { p: F.p, q: F.q, scale: V3(1, 1, 1), tint: 0.3, burn: 0, cold: 0 }, made = [], step = S.mobile ? 0.86 : 0.58, put = (n, a, y, c, ry) => { const o = this.crumble.bit(b, [n, a, y, c, 0, ry, 0], { v: V3((rand() - 0.5) * 0.8, -0.3 - rand() * 0.7, (rand() - 0.5) * 0.8), w: V3() }); if (o) made.push(o); }; let k = 0;
+      for (let a = -F.W / 2 + 1; a < F.W / 2; a += 2) for (let c = -F.D / 2 + 0.3; c < F.D / 2; c += step) put('deck' + (k++ & 1), a, 0.1, c, 0); for (let a = -F.W / 2 + 0.6; a < F.W / 2; a += S.mobile ? 1.9 : 1.2) for (const c of [-1, 1]) put('block' + (k++ & 1), a, -0.05, c * F.D / 2, 0); for (const c of [-1.4, 0, 1.4]) for (const e of [-1, 1]) put('block' + (k++ & 1), e * F.W / 2, -0.05, c, Math.PI / 2);
+      for (let i = 0; i < (S.mobile ? 7 : 14); i++) S.fx.emit(PT.DUST, V3(H.x + (rand() - 0.5) * F.W, F.p.y + 0.2, H.z + (rand() - 0.5) * F.D), V3((rand() - 0.5) * 2, 0.8 + rand(), (rand() - 0.5) * 2), 3, 1.1, 1); S.audio?.at('crack', F.p, 0.9); F.gone = true; S.phys.log(() => { for (const o of made) if (!o.gone) S.phys.remove(o); F.gone = F.part.cut = false; F.part.show(); });
+    }
   }
   /** What people put round a house: a low painted fence with a gap to walk in by, beds of cabbages and flowers, bees, a bench under the window. */
   yard(H, w, Q, more, k) {
@@ -127,6 +139,7 @@ export class Village {
     sim.fields.windAt(P.p, w); const drive = Math.abs(w.dot(P.dir)) * 0.6 + Math.hypot(w.x, w.z) * 0.4, ts = sim.fields.timeAt(P.p); P.w = damp(P.w, Math.min(9, drive * 0.17), 0.7, dt); P.a += P.w * dt * ts * sim.clock.rate; this._m ||= new THREE.Matrix4(); P.m.compose(P.p, new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), P.ry).multiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), P.a)), V3(1, 1, 1)); if (!P.cut) P.show(); if (P.w > 6.5) sim.note('mill');
     for (const l of this.sites.lamps) { const on = l.lit && night && l.fixed; l.ts = on ? 1 : 0.2; if (l.wasOn !== on) { l.wasOn = on; l.draw(); } if (on) sim.R.light(l.head, 11, 5.2, 3.1, 1.1); }
     for (const b of this.ph.list) if (b.kind === 'lantern' && !b.inWater) sim.R.light(b.p, 9, 3.6, 2.1, 0.8);
+    if ((this.mendT = (this.mendT || 0) + dt) > 2) { this.mendT = 0; if (sim.clock.rate > 0) for (const h of this.houses) if (h.floor?.gone && this.hollow(h) === 0) { const F = h.floor; F.gone = F.part.cut = false; F.part.show(); } }
     for (const h of this.houses) { if (h.chimney && Math.abs(h.x - sim.focus.x) + Math.abs(h.z - sim.focus.z) < 420 && (!h.pieces.length || h.down < 3) && !h.cut && Math.random() < dt * 2.2) sim.fx.emit(2, h.chimney, w.set((Math.random() - 0.5) * 0.3, 0.9, (Math.random() - 0.5) * 0.3), 5, 0.32, 0.8); if (h.lamp && night && !(h.down > 4) && !h.cut) sim.R.light(h.lamp, 8, 2.8, 1.6, 0.6); }
     this.wilds.tick(dt, sim, night); if (night && this.towerLight.b.fixed) sim.R.light(this.towerLight, 14, 4, 2.4, 0.9); if (this.sites.orrery) sim.R.light(this.sites.orrery, 8, 0.7, 2.2, 1.7);
     const S = this.sites, wet = sim.ground.get(sim.ground.wet, S.fire.x, S.fire.z); if (this.fireLit && (wet > 0.55 || sim.fields.windAt(S.fire, w).length() > 22)) { this.fireLit = false; for (let i = 0; i < 14; i++) sim.fx.emit(2, S.fire, V3((Math.random() - 0.5), 1.6, Math.random() - 0.5), 3, 0.4, 1); } if (this.fireLit) { const p = V3(S.fire.x + (Math.random() - 0.5) * 0.5, S.fire.y + 0.2, S.fire.z + (Math.random() - 0.5) * 0.5); if (Math.random() < dt * 34) sim.fx.flame(p, 0.62); p.set(S.fire.x, S.fire.y + 1.1, S.fire.z); const f = 1 + Math.sin(sim.time * 11) * 0.09 + Math.sin(sim.time * 23) * 0.06; { const d = night ? 1 : 0.4; sim.R.light(p, 16, 13 * f * d, 5.6 * f * d, 1.4 * f * d); }; }

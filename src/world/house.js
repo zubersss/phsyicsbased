@@ -102,10 +102,14 @@ export function kits(V) {
 export const bust = (V, b, push = null, burnt = false) => V.crumble.crack(b, push, burnt);
 export function drop(V, o) { V.sim.phys.remove(o); }
 
+const ALOFT = /^(roof|gable|chimney|dormer)$/;
+/** What is up on the roof may hold hands as much as it likes: is there still a wall, or enough of one, under that end of the house? */
+export function borne(V, H, a) { const top = H.top || 0; for (const q of H.pieces) { const w = q.at; if (w && (w.t === 'wall' || w.t === 'side') && (w.f || 0) === top && Math.abs(w.x - a.x) < 2.4 && (q.fixed && q.enabled || q.nails && V.crumble.bears(q) > 0.3)) return true; } return false; }
 /** How well something is held up, by what is still nailed around it: below 1 it will not stay. */
 function hold(V, H, b) {
   const a = b.at; let k = 0; const L = H.pieces, on = (t, f) => { for (const q of L) { if (q === b || q.at?.t !== t || !f(q.at)) continue; if (q.fixed && q.enabled) k += on.k; else if (q.nails) k += on.k * V.crumble.bears(q); } };
   const f = a.f || 0, F = o => (o.f || 0) === f, top = o => (o.f || 0) === (H.top || 0);
+  if (ALOFT.test(a.t) && !borne(V, H, a)) return 0;
   if (a.t === 'roof') { on.k = 0.6; on('wall', o => top(o) && o.face === a.s && Math.abs(o.x - a.x) < 1.35); on.k = 0.2; on('roof', o => o.s === a.s && Math.abs(o.x - a.x) < 2.3); on.k = 0.2; on('roof', o => o.s !== a.s && Math.abs(o.x - a.x) < 0.5); on.k = 0.2; on('gable', o => Math.abs(o.x - a.x) < 0.6); return k; }
   if (a.t === 'gable') { on.k = 0.8; on('side', o => top(o) && Math.sign(o.x) === Math.sign(a.x)); on.k = 0.25; on('roof', o => Math.abs(o.x - a.x) < 0.6); return k; }
   if (a.t === 'chimney') { on.k = 0.7; on('roof', o => o.s < 0 && Math.abs(o.x - a.x) < 1.4); on.k = 0.5; on('wall', o => top(o) && o.face < 0 && Math.abs(o.x - a.x) < 1.4); return k; }
